@@ -25,6 +25,8 @@
 - **Command language and CLI.** Everything can be controlled with plain text commands, from the editor's console or the `lumencast-cli` lite player.
 - **Bring your own AI** *(in progress)*. Connect any provider (Anthropic, OpenAI, Gemini, OpenRouter, Ollama, LM Studio, fal, …) to generate shaders and visuals. Keys stay in your OS keychain.
 
+User guide and tutorials: [docs/guide/README.md](docs/guide/README.md)
+
 ## Install and run
 
 You need [Rust](https://rustup.rs) 1.95 or newer.

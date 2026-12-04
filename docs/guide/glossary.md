@@ -1,0 +1,29 @@
+# Glossary
+
+**Blackout.** Turns every projector black at once. Button **BLACKOUT** in the top bar, key B or ⌘B. Not saved in the project. See [Show day](10-show-day.md#blackout).
+
+**Corner pin.** Dragging the four corners of a flat shape so a picture fits a real surface seen at an angle. A Rectangle surface is a corner pin. The picture is warped in perspective between the corners. See also homography.
+
+**Guides (projector guides).** Lines the projector draws on the wall while you edit: the outline of the selected surface, a ring on each point and a crosshair through the point you are moving. Switch them with **Guides on projector** or G. Never shown in Show or during Blackout. See [Tutorial: your first wall](02-tutorial-first-wall.md#5-fit-the-corners-to-the-wall).
+
+**Homography.** The mathematical rule that maps one flat four-sided area onto another in perspective. It is what a corner pin does, and what the planned camera calibration uses to relate the camera's picture to the projector's.
+
+**Lens shift.** A projector lens feature that moves the picture up or down without tilting the projector, so the picture stays square. In Lumencast it is the vertical shift in picture heights (-0.6 to 0.6), an Advanced setting. See [The 3D practice room](09-3d-practice-room.md#throw-ratio-and-lens-shift).
+
+**Mask.** A shape that lights nothing, to hide what is under it. A Mask surface (M key) is **coming before the show**. See [Surfaces](04-surfaces.md#masks-coming-before-the-show).
+
+**Output.** See projector.
+
+**Projector.** In Lumencast, one picture of a fixed size with its own surfaces, sent to a real projector, a preview window, or only the 3D room. Called P1, P2 and so on. Also called an output. See [Projectors and outputs](03-projectors-and-outputs.md).
+
+**Raster.** The whole rectangle of pixels a projector sends out, for example 1920×1080. The canvas shows the raster, and surfaces sit on it. The test card is drawn over the raster so you can see its edges on the wall.
+
+**Show lock.** The Show view. It locks the project against changes during a performance; only Blackout, looking and saving still work. See [Show day](10-show-day.md#the-show-view-lock).
+
+**Surface.** A shape on a projector's raster that shows a look. Called S1, S2 and so on. A rectangle (four corners, warped) or a drawn shape (any outline).
+
+**Sweet spot.** The one place from which a depth illusion looks correct: the position of the viewer's eye. See [Trompe-l'œil](08-trompe-loeil.md).
+
+**Throw ratio.** The distance from projector to wall divided by the width of the picture. Picture width = distance ÷ throw ratio. Found on the projector's spec sheet. See [The 3D practice room](09-3d-practice-room.md#throw-ratio-and-lens-shift).
+
+**Trompe-l'œil.** "Fools the eye": a picture that looks like real depth from the right position. See [Trompe-l'œil](08-trompe-loeil.md).

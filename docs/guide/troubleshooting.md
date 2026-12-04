@@ -1,0 +1,87 @@
+# Troubleshooting
+
+Contents: [Camera prompt never appears](#the-camera-prompt-never-appears) · [No camera found](#no-camera-found) · [Projector shows the menu bar](#the-projector-shows-the-menu-bar-or-dock) · [Wrong screen](#output-on-the-wrong-screen) · [AirPlay lag](#airplay-is-laggy) · [Blank preview window](#a-preview-window-is-blank) · [Name changed](#the-projector-name-changed) · [Port busy](#port-7878-is-busy) · [Other](#other-things-people-hit)
+
+## The camera prompt never appears
+
+**Symptom:** you chose **Camera** or switched on **React to movement**, and macOS never asked. The Look section says "macOS didn't show the camera prompt. Open Lumencast from its app icon, or allow it in System Settings → Privacy & Security → Camera." (after "Asking macOS…" for about 5 seconds).
+
+**Cause:** macOS only asks on behalf of a real app. If you started Lumencast from a terminal, or from another app, macOS attributes the request to that program (and often shows nothing).
+
+**Fix:**
+
+1. Quit Lumencast.
+2. Build the app bundle and open it: `scripts/bundle-macos.sh`, then `open target/Lumencast.app --args show.ron`. See [Install and first run](01-install-and-first-run.md#macos-use-the-app-bundle-for-shows-and-cameras).
+3. Click **Allow camera** again.
+4. If you answered "Don't Allow" earlier, Lumencast says "Camera access is turned off for Lumencast." Click **Open system settings** (or open System Settings, Privacy & Security, Camera) and switch Lumencast on.
+5. If it still does not ask, click **Try again**.
+
+Never trigger the prompt while a projector window is full screen. Click **Allow camera** in the editor before you start the show.
+
+Details for the curious: start with `RUST_LOG=info` to see in the terminal log whether Lumencast was launched from an app bundle.
+
+## No camera found
+
+"No camera found. Plug one in or pick another source." means no camera is connected to the computer at all. Plug one in, check the cable, close other apps that might be using it (video calls), and pick it in the **Camera** list. Other camera problems are shown with their real text ("Camera problem: …"). A camera that disappears while running shows "Camera disconnected. Showing the last picture." and is retried every two seconds.
+
+## The projector shows the menu bar or Dock
+
+The projector window should go truly full screen on the projector, with no menu bar or Dock. Lumencast first places a borderless window on the projector's display and then asks for full screen, retrying until it works.
+
+1. Wait a few seconds.
+2. Open the projector's chip and choose the display again under **Send to**. This reopens the window.
+3. On macOS, check the setting Displays have separate Spaces in System Settings, Desktop & Dock (its exact place varies by macOS version). This is a general macOS setting that affects full-screen windows on a second display.
+4. If the projector window is on the laptop instead of the projector, see the next item.
+
+## Output on the wrong screen
+
+- Open the projector's chip, and under **Send to** choose the right display (they are listed by name and size, for example `EPSON PJ — 1920×1080`).
+- If the projector picture covers your only screen, press **Esc** on it. The projector goes back to **Preview window (this screen)**. (Esc does nothing while the show is locked: hold **Hold to unlock** first.)
+- If your displays are mirrored, Lumencast cannot use the projector separately. Set the projector to **Extended**: macOS System Settings, Displays, **Use as: Extended display**; Windows Win+P, Extend; Linux Join displays.
+- The editor window always opens on your main display.
+
+## AirPlay is laggy
+
+AirPlay and other wireless displays add delay and can drop the picture. This is not something Lumencast can fix. Use an HDMI (or USB-C / DisplayPort) cable. AirPlay is fine for practice, not for a show with a camera or timing.
+
+## A preview window is blank
+
+A black preview window, or black light on a wall, usually has a simple cause:
+
+- **Blackout is on.** Look at the top bar: **BLACKOUT ON**. Press B.
+- **The projector has Blackout on** (the chip says **Blackout**). Open its popover and turn off **Black out this projector**.
+- **No visible surface:** the surfaces are hidden (the eye icon) or at Brightness 0, or you are looking at a different projector than the one that shows the surfaces. Select each chip to check. A projector with no surfaces at all shows the test card, not black.
+- **The window was closed:** the chip says **Preview closed**. Open its popover and click **Open preview window**.
+- **A surface shows an image that is missing.** It shows a dim test card until you **Locate…** it.
+
+If the window stays blank in a build you made yourself, try a release build (`--release`) and check your graphics driver is current.
+
+## The projector name changed
+
+Lumencast finds a projector by its **display name**. If the operating system names the display differently after a reconnect, or you plug a different projector in, the chip says **Missing** and its picture shows in a preview window.
+
+1. Open the chip.
+2. Under **Send to**, choose the display now listed.
+
+Two displays with the same name appear as `NAME (left)` and `NAME (right)`, by their position. If you swap them, choose again. On the command line, `lumencast-cli displays` lists the names and `output 1 display EPSON PJ` sets one.
+
+## Port 7878 is busy
+
+The editor, and the live player (`lumencast-cli run`), listen on a local control port for the command line and for agents.
+
+- The **editor** takes the first free port from 7878 to 7889. In Advanced mode the bottom bar shows which: `Control 127.0.0.1:7878`. If all of them are in use, the chip says "Control port busy" and the Settings window says "Agent control is off: ports … are busy". Close other copies of Lumencast, or programs using those ports.
+- The **player** uses `127.0.0.1:7878` unless you give another address: `lumencast-cli run show.ron --control 127.0.0.1:7900`.
+- To talk to a different port: `lumencast-cli send --addr 127.0.0.1:7879 status` (and `lumencast-cli mcp --connect 127.0.0.1:7879`).
+- If you run the editor and the player at the same time, the editor takes the next free port, so `send` with no address may talk to the player. Use `--addr`.
+- To not open the port at all, start the editor with `--no-control`.
+
+## Other things people hit
+
+- **Everything is locked and nothing changes.** You are in the Show view. Hold **Hold to unlock** or press ⌘L.
+- **A key does nothing.** Single-letter keys do not work while you are typing in a text field. Click the canvas first. V, R and P work in the Map view only.
+- **The sample reappears.** The first-run screen shows only when there is no recent project. Opening or saving a project makes it the recent one.
+- **Images go missing on another computer.** Save the project, put the pictures in the same folder as the project, and copy the whole folder.
+- **"was changed outside Lumencast".** Another program changed the file. Choose **Reload** to take its version, or **Keep mine**.
+- **The surface looks squashed on a drawn shape.** A drawn shape's content fills its bounding box and is not warped. Use a Rectangle for a wall seen at an angle.
+
+Still stuck? Open an issue at <https://github.com/ryyansafar/lumencast> and include what the bottom bar and the Health pill say.

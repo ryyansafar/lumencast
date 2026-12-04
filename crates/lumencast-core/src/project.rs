@@ -24,6 +24,9 @@ pub struct Project {
     pub projectors: Vec<Projector>,
     #[serde(default)]
     pub room: RoomConfig,
+    /// Cameras watching people, their tracking settings, sensors and the people simulation.
+    #[serde(default, skip_serializing_if = "crate::people_setup::PeopleSetup::is_default")]
+    pub people: crate::people_setup::PeopleSetup,
     /// Next projector id (P1, P2, ...). Projectors and surfaces are numbered separately. Older
     /// files without these fields get them from the ids already in use when they are loaded.
     #[serde(default)]
@@ -112,6 +115,7 @@ impl Default for Project {
             name: "Untitled".into(),
             projectors: Vec::new(),
             room: RoomConfig::default(),
+            people: Default::default(),
             next_projector_id: 1,
             next_surface_id: 1,
             space: Default::default(),
@@ -303,16 +307,22 @@ impl Project {
                         .map_err(CoreError::Invalid)?;
                 }
                 check_placement(&format!("surface {}", s.id), &s.world).map_err(CoreError::Invalid)?;
+                s.source.kind.check(&format!("surface {}", s.id)).map_err(CoreError::Invalid)?;
             }
         }
-        Ok(())
+        self.people.check().map_err(CoreError::Invalid)
     }
 
-    /// Every camera a surface needs (the one it shows or the one driving React), without
-    /// duplicates. `None` is "the first camera found".
+    /// Every camera the camera hub must run for this project, without duplicates: the ones the
+    /// surfaces show or watch (React, people effects) and the ones tracking was turned on for.
+    /// `None` is "the first camera found". Movie files and virtual cameras are not hub cameras.
     pub fn cameras_in_use(&self) -> Vec<Option<String>> {
         let mut out: Vec<Option<String>> = Vec::new();
-        for cam in self.surfaces().filter_map(Surface::camera) {
+        let tracked = self.people.cameras.iter().filter(|c| c.tracking).map(|c| c.camera.as_deref());
+        for cam in self.surfaces().filter_map(Surface::camera).chain(tracked) {
+            if !crate::people_setup::is_hub_camera(cam) {
+                continue;
+            }
             let cam = cam.map(str::to_string);
             if !out.contains(&cam) {
                 out.push(cam);
@@ -326,11 +336,16 @@ impl Project {
     pub fn media_warnings(&self, base: Option<&Path>) -> Vec<String> {
         self.surfaces()
             .filter(|s| !s.is_mask())
-            .filter_map(|s| match &s.source.kind {
-                SourceKind::Image { path } if !resolve_media(base, path).is_file() => {
-                    Some(format!("S{}: image '{path}' can't be found; the surface shows the test card", s.id))
+            .flat_map(|s| s.source.media_paths().into_iter().map(move |p| (s, p)))
+            .filter(|(_, path)| !resolve_media(base, path).is_file())
+            .map(|(s, path)| match &s.source.kind {
+                SourceKind::Image { .. } => {
+                    format!("S{}: image '{path}' can't be found; the surface shows the test card", s.id)
                 }
-                _ => None,
+                SourceKind::Video { .. } => {
+                    format!("S{}: video '{path}' can't be found; the surface shows the test card", s.id)
+                }
+                _ => format!("S{}: backdrop '{path}' can't be found; the pattern shows instead", s.id),
             })
             .collect()
     }
@@ -340,7 +355,7 @@ impl Project {
     pub fn rebase_media(&mut self, from: Option<&Path>, to: &Path) {
         for p in &mut self.projectors {
             for s in &mut p.surfaces {
-                if let SourceKind::Image { path } = &mut s.source.kind {
+                for path in s.source.media_paths_mut() {
                     let file = resolve_media(from, path);
                     let file = if file.is_relative() {
                         std::env::current_dir().map(|d| d.join(&file)).unwrap_or(file)

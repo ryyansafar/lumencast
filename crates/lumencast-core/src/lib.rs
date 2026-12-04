@@ -4,10 +4,14 @@
 //! share it.
 
 pub mod command;
+mod command_people;
 mod command_scene;
 mod command_source;
+pub mod effects;
 pub mod error;
 pub mod homography;
+pub mod people;
+pub mod people_setup;
 pub mod project;
 pub mod sample;
 pub mod scene;
@@ -20,11 +24,14 @@ pub use error::CoreError;
 pub use homography::Homography;
 pub use project::{OutputTarget, Placement, Project, Projector, RoomConfig};
 pub use scene::{QuickPlacement, SceneParam, ScenePreset, Viewer};
-pub use source::{React, ReactTarget, Source, SourceKind};
+pub use people::PeopleFrame;
+pub use source::{React, ReactInput, ReactTarget, Source, SourceKind};
 pub use surface::{clamp_point, Pattern, Role, Shape, Surface};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_people;
 #[cfg(test)]
 mod tests_scene;
 #[cfg(test)]

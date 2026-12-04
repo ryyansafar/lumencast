@@ -94,7 +94,10 @@ impl Surface {
         }
         match (&self.source.kind, &self.react) {
             (SourceKind::Camera { device, .. }, _) => Some(device.as_deref()),
-            (SourceKind::Pattern | SourceKind::Scene { .. }, Some(r)) => Some(r.device.as_deref()),
+            (kind, _) if kind.follows_people() => kind.camera_view().map(|v| v.camera.as_deref()),
+            (SourceKind::Pattern | SourceKind::Scene { .. } | SourceKind::Video { .. }, Some(r)) => {
+                Some(r.device.as_deref())
+            }
             _ => None,
         }
     }

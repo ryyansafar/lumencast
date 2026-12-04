@@ -170,6 +170,9 @@ pub struct QuickPlacement {
     /// the height that matches the surface's shape on the projector image.
     pub size: Option<[f32; 2]>,
     pub viewer: Viewer,
+    /// Head-coupled: the viewer follows the primary viewer's tracked head (needs a calibrated
+    /// camera and the room's wall size); `viewer` is used while nobody is tracked.
+    pub follow_viewer: bool,
 }
 
 /// Checks a viewer and a wall size, naming what is wrong (`what` starts each message).

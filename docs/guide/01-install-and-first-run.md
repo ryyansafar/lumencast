@@ -83,7 +83,7 @@ Example: `cargo run --release -p lumencast-app -- show.ron --room`.
 Install the windowing libraries first (Debian or Ubuntu):
 
 ```bash
-sudo apt install pkg-config libx11-dev libxcb1-dev libxcb-randr0-dev libxrandr-dev libxkbcommon-dev libwayland-dev libdbus-1-dev
+sudo apt install pkg-config libx11-dev libxcb1-dev libxcb-randr0-dev libxrandr-dev libxkbcommon-dev libwayland-dev libdbus-1-dev libasound2-dev
 ```
 
 Camera support also needs `clang` and the kernel headers (`libclang-dev`, `linux-libc-dev`). Then use `cargo run --release -p lumencast-app` as above. To extend your desktop onto a projector, use your desktop's display settings and choose "Join displays".

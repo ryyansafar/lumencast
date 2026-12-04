@@ -56,6 +56,7 @@ impl Scope {
             Scope::Always => true,
             Scope::Global => global,
             Scope::Edit => global && w.view != View::Show,
+            Scope::Show => global && w.view == View::Show,
             Scope::Select => global && !w.drawing && (adjust || w.view == View::Room || w.view == View::Show),
             Scope::Points => global && adjust && w.points,
             Scope::Nudge => global && adjust && w.arrows_free,
@@ -160,6 +161,44 @@ pub fn pressed(input: &mut egui::InputState, w: &When, clipboard: &mut Clipboard
     out
 }
 
+/// The Show view's cue number entry: digits and a point type a cue number (it is shown on
+/// screen), Enter jumps to it, Backspace removes a digit and Esc cancels. Enter, Backspace and Esc
+/// are only taken while a number is shown, so Backspace can never fire a cue. Returns true when
+/// Enter asked for the jump.
+pub fn cue_entry(input: &mut egui::InputState, cues: &mut crate::cues::CueState) -> bool {
+    let mut jump = false;
+    let mut typed = false;
+    input.events.retain(|e| {
+        let Event::Key { key, pressed: true, modifiers, .. } = e else { return true };
+        if !modifiers.is_none() {
+            return true;
+        }
+        match key {
+            _ if digit(*key).is_some() => cues.type_char(digit(*key).unwrap_or('0')),
+            Key::Period => cues.type_char('.'),
+            Key::Enter if !cues.typed.is_empty() => jump = true,
+            Key::Backspace if !cues.typed.is_empty() => {
+                cues.typed.pop();
+            }
+            Key::Escape if !cues.typed.is_empty() => cues.typed.clear(),
+            _ => return true,
+        }
+        typed = true;
+        false
+    });
+    if typed {
+        // The same digits also arrive as text; nothing in the Show view takes text.
+        input.events.retain(|e| !matches!(e, Event::Text(t) if t.chars().all(|c| c.is_ascii_digit() || c == '.')));
+    }
+    jump
+}
+
+fn digit(key: Key) -> Option<char> {
+    const DIGITS: [Key; 10] =
+        [Key::Num0, Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
+    DIGITS.iter().position(|k| *k == key).and_then(|i| char::from_digit(i as u32, 10))
+}
+
 /// The keys of a projector's output window (Blackout, Unlock, Esc to leave the projector).
 pub fn output_window_keys(input: &mut egui::InputState) -> Vec<Action> {
     let mut out = Vec::new();
@@ -202,6 +241,9 @@ impl App {
 
     pub fn keys(&mut self, ctx: &egui::Context) {
         let w = self.when(ctx);
+        if Scope::Show.active(&w) && ctx.input_mut(|i| cue_entry(i, &mut self.st.cues)) {
+            self.run_action(ctx, Action::CueJump);
+        }
         let actions = ctx.input_mut(|i| pressed(i, &w, &mut self.st.clipboard));
         for action in actions {
             self.run_action(ctx, action);

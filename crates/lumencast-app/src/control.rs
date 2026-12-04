@@ -2,8 +2,9 @@
 //! Connection threads only queue command lines; the UI thread applies them each frame, so a
 //! human edit is never lost to a stale client.
 //!
-//! While the show is locked every client is read-only: reads, snapshots and blackout still
-//! work, anything else is refused with [`LOCKED_REPLY`].
+//! While the show is locked every client is read-only: reads, snapshots, blackout and cue
+//! playback (`go`, `back`, `cue <n>`, `release`) still work, anything else is refused with
+//! [`LOCKED_REPLY`].
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -67,12 +68,15 @@ pub enum Gate {
     Allow,
     /// Only blackout commands: always allowed, they set the editor's live blackout.
     Blackout(Vec<Command>),
+    /// Cue playback and `cues` (with blackouts, if any): always allowed; they change what the
+    /// outputs show, never the project.
+    Cue(Vec<Command>),
     /// Refuse with this reply.
     Refuse(String),
 }
 
-/// Decides how to treat `line`. Blackout is always allowed; while `locked`, anything else that
-/// would change the project or the file is refused.
+/// Decides how to treat `line`. Blackout and cue playback are always allowed; while `locked`,
+/// anything else that would change the project or the file is refused.
 pub fn gate(line: &str, locked: bool) -> Gate {
     let verb = line.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
     if matches!(verb.as_str(), "reload" | "quit" | "exit") {
@@ -82,6 +86,9 @@ pub fn gate(line: &str, locked: bool) -> Gate {
     if let Ok(HostCommand::Core(cmds)) = &parsed {
         if cmds.iter().all(|c| matches!(c, Command::Blackout { .. })) {
             return Gate::Blackout(cmds.clone());
+        }
+        if cmds.iter().all(|c| c.is_cue_playback() || matches!(c, Command::Blackout { .. } | Command::CueList)) {
+            return Gate::Cue(cmds.clone());
         }
     }
     let writes = verb == "save" || parsed.as_ref().is_ok_and(HostCommand::mutates);
@@ -191,6 +198,10 @@ impl App {
             Gate::Refuse(reply) => return req.reply(reply),
             Gate::Blackout(cmds) => {
                 return req.reply(apply_blackout(&mut self.st, &cmds).unwrap_or_else(|e| format!("error: {e}")))
+            }
+            Gate::Cue(cmds) => {
+                return req
+                    .reply(crate::cues::apply_commands(&mut self.st, &cmds).unwrap_or_else(|e| format!("error: {e}")))
             }
             Gate::Allow => {}
         }
@@ -324,6 +335,15 @@ mod tests {
         }
         let shot = std::env::temp_dir().join("shot.png");
         assert_eq!(gate(&format!("snapshot 1 {}", shot.display()), true), Gate::Allow);
+        // The point of the Show view: cue playback works while locked, editing cues does not.
+        for line in ["go", "back", "cue 2.5", "release", "cues", "batch go ; blackout on"] {
+            assert!(matches!(gate(line, true), Gate::Cue(_)), "{line} works in Show");
+            assert!(matches!(gate(line, false), Gate::Cue(_)), "{line}");
+        }
+        for line in ["cue-record", "cue-record 3 Finale", "cue-update 2", "cue-fade 2 4", "batch go ; opacity 1 0.5"] {
+            assert_eq!(gate(line, true), Gate::Refuse(LOCKED_REPLY.into()), "{line} edits the cue list");
+            assert_eq!(gate(line, false), Gate::Allow, "{line}");
+        }
         for line in ["blackout on", "blackout off 1", "batch blackout on ; blackout off 1"] {
             assert!(matches!(gate(line, true), Gate::Blackout(_)), "{line}");
             assert!(matches!(gate(line, false), Gate::Blackout(_)), "{line}");

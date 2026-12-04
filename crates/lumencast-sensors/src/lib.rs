@@ -33,8 +33,8 @@ pub use glam::{Vec2, Vec3};
 pub use merger::{MergerConfig, PeopleMerger, SourceWeights};
 pub use mount::Mount;
 pub use osc::parse_osc;
-pub use protocol::{Message, ProtocolError};
-pub use state::{Event, Listener, PeopleFrame, PoseFrame, Snapshot, TouchEvent, ValueReading, MAX_DEVICES};
+pub use protocol::{CueAction, CueMsg, Message, ProtocolError};
+pub use state::{CueEvent, Event, Listener, PeopleFrame, PoseFrame, Snapshot, TouchEvent, ValueReading, MAX_DEVICES};
 pub use types::{
     Joint, Keypoint, KeypointLayout, Keypoints2D, RoomPerson, SourceId, SourceKind, Touch, TouchAt, TouchPhase, Value,
 };

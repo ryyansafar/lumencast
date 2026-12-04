@@ -254,6 +254,22 @@ printf 'status\npattern 2 stripes\nlist\n' | nc -w 1 127.0.0.1 7878
 
 There is no password. Any program running as your user on this computer can send commands.
 
+## Example: cues from a script
+
+Record cues once (the editor, or `send` against a running player), then step through them:
+
+```bash
+lumencast-cli send "cue-record 1 Opening"   # every surface's look as cue 1
+lumencast-cli send "pattern 2 plasma"
+lumencast-cli send "cue-record 2 Storm"
+lumencast-cli send "cue-fade 2 4"           # cue 2 fades in over 4 s
+lumencast-cli send "cue 1"                  # jump to cue 1
+lumencast-cli send go                       # fade to cue 2
+lumencast-cli send cues                     # the list, > marks the current cue
+```
+
+`go`, `back`, `cue <n>` and `release` need a running editor or player (`lumencast-cli run` plays cues too, without changing the project) and work while the editor's show is locked. See [Cues](14-cues.md).
+
 ## Example: a small cue script
 
 ```bash

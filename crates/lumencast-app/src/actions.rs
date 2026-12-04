@@ -107,6 +107,20 @@ pub enum Action {
     CloseOverlay,
     UserGuide,
     ReportProblem,
+    /// GO: the next cue.
+    CueGo,
+    /// Back: the cue before the current one.
+    CueBack,
+    /// Stop the follow timers until the next GO.
+    CueRelease,
+    /// Jump to the cue number typed in the Show view.
+    CueJump,
+    /// Record a new cue from every surface (`true`: only the selected surfaces).
+    CueRecord(bool),
+    /// Record into the picked cue from every surface (`true`: add only the selected surfaces).
+    CueUpdate(bool),
+    /// Show or hide the Cues panel.
+    ToggleCuesPanel,
 }
 
 /// The overlay's groups, in the order it lists them.
@@ -118,18 +132,20 @@ pub enum Group {
     Points,
     Drawing,
     Show,
+    Cues,
     Outputs,
     Room,
 }
 
 impl Group {
-    pub const ALL: [Group; 8] = [
+    pub const ALL: [Group; 9] = [
         Group::Global,
         Group::Map,
         Group::Selection,
         Group::Points,
         Group::Drawing,
         Group::Show,
+        Group::Cues,
         Group::Outputs,
         Group::Room,
     ];
@@ -142,6 +158,7 @@ impl Group {
             Group::Points => "Points & guides",
             Group::Drawing => "Pen / Rectangle / Mask",
             Group::Show => "Show view",
+            Group::Cues => "Cues",
             Group::Outputs => "Output windows",
             Group::Room => "Room view",
         }
@@ -157,6 +174,8 @@ pub enum Scope {
     Global,
     /// Like `Global`, but not in the locked Show view.
     Edit,
+    /// Like `Global`, but only in the locked Show view (GO, Back).
+    Show,
     /// The selection keys: Map with the Adjust tool (not while drawing), the Room view, and
     /// Show (where they only say the show is locked).
     Select,
@@ -447,12 +466,14 @@ pub static REGISTRY: &[Entry] = &[
     Entry::new("app.system", "Hide", G::Global, S::Global, &[]).sub(Sub::System).mac_menu(M::App, 2).mac(),
     Entry::new("edit.undo", "Undo", G::Global, S::Global, &[cmd(Key::Z)]).does(Action::Undo).menu(M::Edit, 0),
     Entry::new("edit.redo", "Redo", G::Global, S::Global, &[cmd(Key::Z).shift()]).does(Action::Redo).menu(M::Edit, 0),
-    Entry::new("view.map", "Map", G::Global, S::Global, &[k(Key::Num1)]).does(Action::View(0)).menu(M::View, 0),
-    Entry::new("view.room", "Room", G::Global, S::Global, &[k(Key::Num2)]).does(Action::View(1)).menu(M::View, 0),
-    Entry::new("view.show", "Show (locks the show)", G::Global, S::Global, &[k(Key::Num3)])
+    // Not in the locked Show view, where the digits type a cue number.
+    Entry::new("view.map", "Map", G::Global, S::Edit, &[k(Key::Num1)]).does(Action::View(0)).menu(M::View, 0),
+    Entry::new("view.room", "Room", G::Global, S::Edit, &[k(Key::Num2)]).does(Action::View(1)).menu(M::View, 0),
+    Entry::new("view.show", "Show (locks the show)", G::Global, S::Edit, &[k(Key::Num3)])
         .does(Action::View(2))
         .menu(M::View, 0),
     Entry::new("view.advanced", "Advanced", G::Global, S::Global, &[]).does(Action::ToggleAdvanced).menu(M::View, 1),
+    Entry::new("view.cues", "Cues Panel", G::Global, S::Global, &[]).does(Action::ToggleCuesPanel).menu(M::View, 1),
     Entry::new("view.zoom_fit", "Zoom to Fit", G::Global, S::Global, &[cmd(Key::Num0)])
         .does(Action::ZoomToFit)
         .menu(M::View, 2),
@@ -674,6 +695,40 @@ pub static REGISTRY: &[Entry] = &[
         .menu(M::View, 0)
         .show(),
     mouse("mouse.unlock", G::Show, "Press and hold \"Hold to unlock\"", "Unlock and go back to the Map view (0.8 s)"),
+    // Cues: GO and Back work in the locked Show view (that is what it is for); editing cues
+    // does not. Backspace never fires a cue.
+    Entry::new("cue.go", "GO: the next cue", G::Cues, S::Show, &[k(Key::Space)])
+        .does(Action::CueGo)
+        .menu(M::Output, 3)
+        .show(),
+    Entry::new("cue.back", "Back: the cue before", G::Cues, S::Show, &[k(Key::Space).shift()])
+        .does(Action::CueBack)
+        .menu(M::Output, 3)
+        .show(),
+    Entry::new("cue.release", "Release Follow Timers", G::Cues, S::Show, &[])
+        .does(Action::CueRelease)
+        .menu(M::Output, 3)
+        .show(),
+    Entry::new("cue.jump", "Jump to the typed cue", G::Cues, S::Show, &[]).does(Action::CueJump).show(),
+    mouse(
+        "cue.type",
+        G::Cues,
+        "Type a cue number, then Enter (Show view)",
+        "Jump to that cue (Backspace removes a digit, Esc cancels)",
+    ),
+    Entry::new("cue.record", "Record Cue", G::Cues, S::Edit, &[]).does(Action::CueRecord(false)).menu(M::Output, 4),
+    Entry::new("cue.record_selected", "Record Cue from Selected Surfaces", G::Cues, S::Edit, &[])
+        .does(Action::CueRecord(true))
+        .menu(M::Output, 4),
+    Entry::new("cue.update", "Update Cue", G::Cues, S::Edit, &[]).does(Action::CueUpdate(false)).menu(M::Output, 4),
+    mouse(
+        "cue.click",
+        G::Cues,
+        "Click a cue in the Cues list",
+        "Fire it on the outputs (LIVE; with Blind it is only picked)",
+    ),
+    mouse("cue.drag", G::Cues, "Drag a cue in the Cues list", "Reorder it (it is renumbered to fit)"),
+    mouse("cue.shift", G::Cues, "Shift-click Record or Update", "Use only the selected surfaces"),
     // Output windows (their own keys, while one has the keyboard).
     Entry::new("outwin.blackout", "Blackout on / off", G::Outputs, S::OutputWindow, &[k(Key::B), cmd(Key::B)])
         .does(Action::Blackout)
@@ -726,6 +781,12 @@ mod tests {
         assert_eq!(entry_of(Action::Blackout).map(|e| e.id), Some("output.blackout_always"), "the menu's entry first");
         assert!(allowed_in_show(Action::Blackout) && allowed_in_show(Action::Unlock) && allowed_in_show(Action::Quit));
         assert!(!allowed_in_show(Action::Duplicate) && !allowed_in_show(Action::ResetPoint(1, 0)));
+        for a in [Action::CueGo, Action::CueBack, Action::CueRelease, Action::CueJump] {
+            assert!(allowed_in_show(a), "{a:?} works in Show");
+        }
+        for a in [Action::CueRecord(false), Action::CueRecord(true), Action::CueUpdate(false)] {
+            assert!(!allowed_in_show(a), "{a:?} edits, so not in Show");
+        }
         let quit = entry("app.quit").unwrap();
         assert_eq!((quit.label_for(true), quit.label_for(false)), ("Quit Lumencast", "Exit"));
         assert_eq!(quit.slot(true), Some((MenuId::App, 3)));

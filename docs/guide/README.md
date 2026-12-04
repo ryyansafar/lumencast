@@ -27,6 +27,7 @@ Pick the line that matches you.
 - **I want depth illusions (a hole in the wall, a window into space).** Read [Trompe-l'œil](08-trompe-loeil.md). It is a plan, not a feature yet.
 - **I have no projector.** Open Lumencast, choose "This screen", and practise in a preview window or the [3D practice room](09-3d-practice-room.md).
 - **It is show day.** Go straight to [Show day](10-show-day.md). Print its checklist.
+- **My show has several moments.** Record them as [cues](14-cues.md) and step through them with GO.
 - **I want to script it or connect another program.** Read [Command line](11-command-line.md) and [Agents and MCP](12-ai-agents-mcp.md).
 - **Something is wrong.** Open [Troubleshooting](troubleshooting.md).
 
@@ -46,6 +47,7 @@ Pick the line that matches you.
 | [10 Show day](10-show-day.md) | The locked Show view, Blackout, autosave, backups, recovery, checklist and runbook. |
 | [11 Command line](11-command-line.md) | `lumencast-cli`, the text command language, controlling a running editor. |
 | [12 Agents and MCP](12-ai-agents-mcp.md) | The MCP server, what other programs can and cannot do. |
+| [14 Cues](14-cues.md) | Making cues, fades, running a show with GO, OSC / WebSocket, MIDI and the phone remote. |
 | [Shortcuts](shortcuts.md) | One printable keyboard and mouse reference. |
 | [Troubleshooting](troubleshooting.md) | Fixes for the problems people hit most. |
 | [Glossary](glossary.md) | Words used in this guide. |

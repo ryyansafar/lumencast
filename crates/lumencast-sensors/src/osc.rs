@@ -4,13 +4,18 @@
 //!   room metres (`y` is the feet height, 0 on the floor). No people after the name = nobody.
 //! - `/lumencast/value/<name> <value:f>`: a named value from the sender.
 //! - `/lumencast/touch <u:f> <v:f> [<pressure:f>]`: a touch on surface coordinates.
+//! - `/lumencast/go`, `/lumencast/back`, `/lumencast/release`: cue list triggers. A button that
+//!   sends 1 when pressed and 0 when let go triggers once: a 0 is ignored.
+//! - `/lumencast/cue <number:f>`: jump to that cue (0 is ignored, as above).
+//! - `/lumencast/blackout <on:i>`: blackout on (non-zero) or off (0).
 //!
 //! Numbers may be sent as int, float, double, long or bool. Bundles are unpacked.
 
 use rosc::{OscMessage, OscPacket, OscType};
 
 use crate::protocol::{
-    Attributed, FrameSpace, Message, PeopleMsg, ProtocolError, TouchMsg, ValueMsg, WirePerson, MAX_MESSAGE_BYTES,
+    Attributed, CueAction, CueMsg, FrameSpace, Message, PeopleMsg, ProtocolError, TouchMsg, ValueMsg, WirePerson,
+    MAX_MESSAGE_BYTES,
 };
 
 /// Messages in one OSC packet (bundles nest at most this deep).
@@ -32,12 +37,49 @@ fn malformed(why: impl Into<String>) -> ProtocolError {
     ProtocolError::Malformed(why.into())
 }
 
-fn convert(m: &OscMessage) -> Result<Message, ProtocolError> {
+const CUE_ADDRESSES: [&str; 5] =
+    ["/lumencast/go", "/lumencast/back", "/lumencast/release", "/lumencast/cue", "/lumencast/blackout"];
+
+/// The cue trigger at `m`'s address, if it is one. `Ok(None)`: a button let go (ignored).
+fn convert_cue(m: &OscMessage, nums: &[f64]) -> Option<Result<Option<Message>, ProtocolError>> {
+    let cue = |action, number, on| Ok(Some(Message::Cue(CueMsg { number, on, ..CueMsg::new(action) })));
+    let first = nums.first().copied();
+    Some(match m.addr.as_str() {
+        "/lumencast/go" | "/lumencast/back" | "/lumencast/release" if first == Some(0.0) => Ok(None),
+        "/lumencast/go" => cue(CueAction::Go, None, None),
+        "/lumencast/back" => cue(CueAction::Back, None, None),
+        "/lumencast/release" => cue(CueAction::Release, None, None),
+        "/lumencast/cue" => match nums {
+            [n] if *n == 0.0 => Ok(None),
+            [n] => cue(CueAction::Jump, Some(*n as f32), None),
+            _ => Err(malformed("/lumencast/cue takes one number")),
+        },
+        "/lumencast/blackout" => match nums {
+            [v] => cue(CueAction::Blackout, None, Some(*v != 0.0)),
+            _ => Err(malformed("/lumencast/blackout takes 1 (on) or 0 (off)")),
+        },
+        _ => return None,
+    })
+}
+
+fn convert(m: &OscMessage) -> Result<Option<Message>, ProtocolError> {
     let nums = |args: &[OscType]| -> Result<Vec<f64>, ProtocolError> {
         args.iter()
             .map(|a| number(a).ok_or_else(|| malformed(format!("{}: arguments must be numbers", m.addr))))
             .collect()
     };
+    if CUE_ADDRESSES.contains(&m.addr.as_str()) {
+        if let Some(cue) = convert_cue(m, &nums(&m.args)?) {
+            return cue;
+        }
+    }
+    convert_sensor(m, nums).map(Some)
+}
+
+fn convert_sensor(
+    m: &OscMessage,
+    nums: impl Fn(&[OscType]) -> Result<Vec<f64>, ProtocolError>,
+) -> Result<Message, ProtocolError> {
     if m.addr == "/lumencast/people" {
         let Some(OscType::String(device)) = m.args.first() else {
             return Err(malformed("/lumencast/people starts with the device name"));
@@ -82,9 +124,11 @@ fn convert(m: &OscMessage) -> Result<Message, ProtocolError> {
 
 fn walk(p: &OscPacket, depth: usize, out: &mut Vec<Attributed>) {
     match p {
-        OscPacket::Message(m) if out.len() < MAX_OSC_MESSAGES => {
-            out.push(convert(m).and_then(|msg| msg.validate().map(|()| msg)).map_err(|e| (e, None)));
-        }
+        OscPacket::Message(m) if out.len() < MAX_OSC_MESSAGES => match convert(m) {
+            Ok(None) => {}
+            Ok(Some(msg)) => out.push(msg.validate().map(|()| msg).map_err(|e| (e, None))),
+            Err(e) => out.push(Err((e, None))),
+        },
         OscPacket::Message(_) => {}
         OscPacket::Bundle(_) if depth >= MAX_BUNDLE_DEPTH => {
             out.push(Err((malformed("OSC bundles nested too deep"), None)));
@@ -152,6 +196,41 @@ mod tests {
         assert!(matches!(&parse_osc(&t)[0], Ok(Message::Touch(t)) if t.v == Some(0.25) && t.pressure == Some(0.8)));
         let nobody = packet("/lumencast/people", vec!["td".to_string().into()]);
         assert!(matches!(&parse_osc(&nobody)[0], Ok(Message::People(m)) if m.people.is_empty()));
+    }
+
+    #[test]
+    fn cue_triggers() {
+        let cue = |addr: &str, args: Vec<OscType>| parse_osc(&packet(addr, args));
+        let action = |r: &[Result<Message, ProtocolError>]| match r {
+            [Ok(Message::Cue(c))] => Some((c.action, c.number, c.on)),
+            _ => None,
+        };
+        assert_eq!(action(&cue("/lumencast/go", vec![])), Some((CueAction::Go, None, None)));
+        assert_eq!(action(&cue("/lumencast/go", vec![1.0f32.into()])), Some((CueAction::Go, None, None)));
+        assert!(cue("/lumencast/go", vec![0.0f32.into()]).is_empty(), "a button let go does not fire");
+        assert_eq!(action(&cue("/lumencast/back", vec![true.into()])), Some((CueAction::Back, None, None)));
+        assert_eq!(action(&cue("/lumencast/release", vec![])), Some((CueAction::Release, None, None)));
+        assert_eq!(action(&cue("/lumencast/cue", vec![2.5f32.into()])), Some((CueAction::Jump, Some(2.5), None)));
+        assert_eq!(action(&cue("/lumencast/cue", vec![3i32.into()])), Some((CueAction::Jump, Some(3.0), None)));
+        assert!(cue("/lumencast/cue", vec![0i32.into()]).is_empty());
+        assert_eq!(
+            action(&cue("/lumencast/blackout", vec![1i32.into()])),
+            Some((CueAction::Blackout, None, Some(true)))
+        );
+        assert_eq!(
+            action(&cue("/lumencast/blackout", vec![0i32.into()])),
+            Some((CueAction::Blackout, None, Some(false)))
+        );
+        for (addr, args) in [
+            ("/lumencast/cue", vec![]),
+            ("/lumencast/cue", vec![(-2.0f32).into()]),
+            ("/lumencast/cue", vec![f32::NAN.into()]),
+            ("/lumencast/cue", vec!["three".to_string().into()]),
+            ("/lumencast/blackout", vec![]),
+        ] {
+            let got = cue(addr, args.clone());
+            assert!(got.len() == 1 && got[0].is_err(), "{addr} {args:?}: {got:?}");
+        }
     }
 
     #[test]

@@ -255,6 +255,15 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                is accepted and shows in a virtual window for now)
   resolution <projector> <w> <h>  projector image size in pixels (64..8192)
   blackout on|off [projector]  black out every projector (or just one)
+  go                           the next cue (the first one before any has gone)
+  back                         the cue before the current one
+  cue <number>                 jump to that cue, e.g. cue 2.5
+  release                      stop the follow timers until the next go
+  cues                         list the cues (> marks the current one in a running show)
+  cue-record [number] [name]   record a cue from every surface's current look
+                               (no number: after the last cue)
+  cue-update <number>          record every surface's current look into that cue
+  cue-fade <number> <seconds>  how long that cue's fade takes (0..30, 0 = a cut)
   help                         this text
 
 agent commands:

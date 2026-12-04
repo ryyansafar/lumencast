@@ -48,8 +48,15 @@ impl Console {
 
 /// Runs one line on the project as one undo step. Returns the reply and whether it failed.
 pub fn run(line: &str, st: &mut EditorState) -> (String, bool) {
-    if let Gate::Blackout(cmds) = gate(line, st.locked()) {
-        return apply_blackout(st, &cmds).map_or_else(|e| (format!("error: {e}"), true), |r| (r, false));
+    match gate(line, st.locked()) {
+        Gate::Blackout(cmds) => {
+            return apply_blackout(st, &cmds).map_or_else(|e| (format!("error: {e}"), true), |r| (r, false))
+        }
+        Gate::Cue(cmds) => {
+            return crate::cues::apply_commands(st, &cmds)
+                .map_or_else(|e| (format!("error: {e}"), true), |r| (r, false))
+        }
+        _ => {}
     }
     if line
         .split_whitespace()

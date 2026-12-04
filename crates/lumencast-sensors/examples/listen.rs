@@ -55,6 +55,7 @@ fn describe(m: &Message) -> String {
             _ => format!("touch {:?} id {} room ({:?}, {:?}, {:?})", t.phase, t.id, t.x, t.y, t.z),
         },
         Message::Value(v) => format!("value {} = {:.3}", v.name, v.value),
+        Message::Cue(c) => format!("cue {:?} number {:?} on {:?}", c.action, c.number, c.on),
     }
 }
 

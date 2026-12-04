@@ -60,6 +60,52 @@ pub enum Message {
     Pose(PoseMsg),
     Touch(TouchMsg),
     Value(ValueMsg),
+    Cue(CueMsg),
+}
+
+/// What a `cue` message asks the show to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CueAction {
+    /// The next cue.
+    Go,
+    /// The cue before the current one.
+    Back,
+    /// The cue `number`.
+    Jump,
+    /// Stop the follow timers.
+    Release,
+    /// Blackout `on` (true) or off (false).
+    Blackout,
+}
+
+/// A remote trigger for the cue list (show control desks, OSC apps, the phone remote).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CueMsg {
+    /// Optional: without it the sender's address names the device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    pub action: CueAction,
+    /// The cue number, for `jump`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<f32>,
+    /// For `blackout`: on or off (never a toggle, so a repeated message is harmless).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+    /// The phone remote's PIN. The host decides whether triggers need one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin: Option<String>,
+}
+
+/// Cue numbers run up to this.
+pub const MAX_CUE_NUMBER: f32 = 9999.0;
+/// A PIN is at most this many digits.
+pub const MAX_PIN_DIGITS: usize = 12;
+
+impl CueMsg {
+    pub fn new(action: CueAction) -> Self {
+        Self { device: None, action, number: None, on: None, pin: None }
+    }
 }
 
 /// A device introduces itself (every couple of seconds, so it is listed even when idle).
@@ -191,6 +237,7 @@ impl Message {
             Message::Pose(p) => Some(&p.camera),
             Message::Touch(t) => t.device.as_deref(),
             Message::Value(v) => v.device.as_deref(),
+            Message::Cue(c) => c.device.as_deref(),
         }
     }
 
@@ -305,6 +352,23 @@ impl Message {
                 }
                 name("name", &v.name)?;
                 range("value", v.value, -MAX_VALUE, MAX_VALUE)
+            }
+            Message::Cue(c) => {
+                if let Some(d) = &c.device {
+                    name("device", d)?;
+                }
+                if let Some(pin) = &c.pin {
+                    if pin.is_empty() || pin.len() > MAX_PIN_DIGITS || !pin.bytes().all(|b| b.is_ascii_digit()) {
+                        return invalid(format!("pin must be 1..={MAX_PIN_DIGITS} digits"));
+                    }
+                }
+                match (c.action, c.number, c.on) {
+                    (CueAction::Jump, Some(n), _) if n.is_finite() && n > 0.0 && n <= MAX_CUE_NUMBER => Ok(()),
+                    (CueAction::Jump, Some(n), _) => invalid(format!("cue number {n} is outside 0..={MAX_CUE_NUMBER}")),
+                    (CueAction::Jump, None, _) => invalid("jump needs a cue number"),
+                    (CueAction::Blackout, _, None) => invalid("blackout needs on: true or false"),
+                    _ => Ok(()),
+                }
             }
         }
     }

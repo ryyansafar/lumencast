@@ -27,6 +27,7 @@ mod icons;
 mod keys;
 mod left_panel;
 mod look;
+mod masks;
 mod menu_items;
 mod menubar;
 mod menus;
@@ -39,6 +40,8 @@ mod prefs;
 mod project_io;
 mod room;
 mod room_panel;
+mod room_viewer;
+mod scene_ui;
 mod selection;
 mod shortcuts;
 mod show_view;
@@ -55,6 +58,8 @@ mod widgets;
 mod windows;
 
 #[cfg(test)]
+mod scene_mask_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod ui_checks;
@@ -62,6 +67,8 @@ mod ui_checks;
 mod ui_guides;
 #[cfg(test)]
 mod ui_harness;
+#[cfg(test)]
+mod ui_masks;
 #[cfg(test)]
 mod ui_menus;
 #[cfg(test)]

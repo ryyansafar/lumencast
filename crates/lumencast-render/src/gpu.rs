@@ -164,9 +164,12 @@ pub struct PipelineDesc<'a> {
     pub blend: Option<wgpu::BlendState>,
     /// MSAA sample count of the colour target (1 = no multisampling).
     pub samples: u32,
+    /// Values for the shader's pipeline-overridable constants (`override` in WGSL).
+    pub constants: &'a [(&'a str, f64)],
 }
 
 pub fn pipeline(device: &wgpu::Device, d: PipelineDesc) -> wgpu::RenderPipeline {
+    let options = || wgpu::PipelineCompilationOptions { constants: d.constants, ..Default::default() };
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(d.label),
         bind_group_layouts: &[Some(d.layout)],
@@ -178,7 +181,7 @@ pub fn pipeline(device: &wgpu::Device, d: PipelineDesc) -> wgpu::RenderPipeline 
         vertex: wgpu::VertexState {
             module: d.module,
             entry_point: Some(d.entries[0]),
-            compilation_options: Default::default(),
+            compilation_options: options(),
             buffers: d.buffers,
         },
         primitive: wgpu::PrimitiveState { topology: d.topology, ..Default::default() },
@@ -200,7 +203,7 @@ pub fn pipeline(device: &wgpu::Device, d: PipelineDesc) -> wgpu::RenderPipeline 
         fragment: Some(wgpu::FragmentState {
             module: d.module,
             entry_point: Some(d.entries[1]),
-            compilation_options: Default::default(),
+            compilation_options: options(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: d.format,
                 blend: d.blend,

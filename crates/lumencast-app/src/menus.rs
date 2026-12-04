@@ -6,8 +6,8 @@
 
 use glam::Vec2;
 
-use crate::app::App;
 pub use crate::actions::Action;
+use crate::app::App;
 pub use crate::menu_items::{items_for, show_items, surface_items};
 use crate::toasts::Toast;
 

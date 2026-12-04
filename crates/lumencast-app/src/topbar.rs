@@ -77,7 +77,8 @@ impl App {
             self.in_window_menu_bar(ui, bar);
             bar.right() + GAP_8
         } else {
-            let logo_rect = Rect::from_center_size(Pos2::new(rect.left() + PANEL_PADDING + 12.0, cy), Vec2::splat(24.0));
+            let logo_rect =
+                Rect::from_center_size(Pos2::new(rect.left() + PANEL_PADDING + 12.0, cy), Vec2::splat(24.0));
             ui.painter().image(
                 logo(ui.ctx()).id(),
                 logo_rect,

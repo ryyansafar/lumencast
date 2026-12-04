@@ -15,6 +15,7 @@ pub mod projector_model;
 pub mod raycast;
 pub mod scene;
 pub mod snapshot;
+pub mod trompe;
 
 pub use engine::Engine;
 pub use gpu::{RenderTarget, COLOR_FORMAT};

@@ -72,6 +72,7 @@ impl App {
             Action::SelectSameSource => st.select_same_source(),
             Action::ToggleHidden => st.toggle_hidden(),
             Action::ToggleLocked => st.toggle_locked(),
+            Action::ToggleMask => st.toggle_mask(),
             Action::Order(o) => st.reorder(o),
             Action::FitToRaster => st.fit_to_raster(),
             Action::ConvertToPolygon => st.convert_to_polygon(),
@@ -189,7 +190,9 @@ impl App {
             Action::ImportImage => self.import_image(),
             Action::ExportSnapshot => self.export_snapshot(),
             // Closing the editor window quits; during the show it asks first (`on_close_request`).
-            Action::CloseWindow | Action::Quit => ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, ViewportCommand::Close),
+            Action::CloseWindow | Action::Quit => {
+                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, ViewportCommand::Close)
+            }
             _ => return false,
         }
         true
@@ -200,7 +203,9 @@ impl App {
         let root = egui::ViewportId::ROOT;
         let (fullscreen, maximized) = ctx.input(|i| (i.viewport().fullscreen, i.viewport().maximized));
         match action {
-            Action::Fullscreen => ctx.send_viewport_cmd_to(root, ViewportCommand::Fullscreen(!fullscreen.unwrap_or(false))),
+            Action::Fullscreen => {
+                ctx.send_viewport_cmd_to(root, ViewportCommand::Fullscreen(!fullscreen.unwrap_or(false)))
+            }
             Action::Minimize => ctx.send_viewport_cmd_to(root, ViewportCommand::Minimized(true)),
             Action::Zoom => ctx.send_viewport_cmd_to(root, ViewportCommand::Maximized(!maximized.unwrap_or(false))),
             Action::FocusOutput(id) => {
@@ -233,7 +238,9 @@ impl App {
         let now = self.now;
         match (edge, points.is_empty()) {
             (Some((id, e)), _) => self.fx.start(Target::Edge(id, e), Kind::Nudge, now),
-            (None, false) => points.into_iter().for_each(|(id, i)| self.fx.start(Target::Point(id, i), Kind::Nudge, now)),
+            (None, false) => {
+                points.into_iter().for_each(|(id, i)| self.fx.start(Target::Point(id, i), Kind::Nudge, now))
+            }
             (None, true) => surfaces.into_iter().for_each(|id| self.fx.start(Target::Surface(id), Kind::Nudge, now)),
         }
     }

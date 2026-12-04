@@ -16,6 +16,7 @@ use nokhwa::utils::{CameraFormat, FrameFormat, RequestedFormat, RequestedFormatT
 
 use crate::convert::{self, SUPPORTED};
 use crate::motion::{thumbnail, MotionMeter};
+use crate::network::{self, CameraSpec, NetOptions};
 use crate::permission::{permission, Permission};
 use crate::{list_devices, DeviceInfo, Frame, Status};
 
@@ -48,12 +49,13 @@ pub(crate) fn with_pool<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// What a camera's threads share with its [`Camera`] handle (local and network cameras alike).
 #[derive(Default)]
-struct Shared {
+pub(crate) struct Shared {
     status: Mutex<Status>,
     frame: Mutex<Option<Arc<Frame>>>,
     meter: Mutex<MotionMeter>,
-    name: Mutex<String>,
+    pub(crate) name: Mutex<String>,
     clock: Mutex<Clock>,
 }
 
@@ -66,16 +68,16 @@ struct Clock {
 }
 
 impl Shared {
-    fn set_status(&self, status: Status) {
+    pub(crate) fn set_status(&self, status: Status) {
         *lock(&self.status) = status;
     }
 
-    fn has_frame(&self) -> bool {
+    pub(crate) fn has_frame(&self) -> bool {
         lock(&self.frame).is_some()
     }
 
     /// The worker went quiet or failed after streaming: keep the last picture, report it.
-    fn lost(&self) {
+    pub(crate) fn lost(&self) {
         self.set_status(Status::Missing);
         lock(&self.meter).reset();
     }
@@ -91,7 +93,7 @@ impl Shared {
 
     /// Stores a new picture and returns a buffer to convert the next one into (the previous
     /// picture's, when nobody else holds it any more).
-    fn publish(&self, width: u32, height: u32, rgba: Vec<u8>, capture_age: Option<Duration>) -> Vec<u8> {
+    pub(crate) fn publish(&self, width: u32, height: u32, rgba: Vec<u8>, capture_age: Option<Duration>) -> Vec<u8> {
         let now = Instant::now();
         lock(&self.meter).push(&thumbnail(&rgba, width, height), now);
         let fps = {
@@ -128,20 +130,50 @@ pub struct Camera {
 
 impl Camera {
     /// Starts capturing from the camera called `device` (`None` = the first camera found).
-    /// Returns at once; nothing is opened until camera access has been granted.
+    /// Returns at once; nothing is opened until camera access has been granted. An `http://`
+    /// address instead of a name opens a network camera ([`Camera::open`]).
     pub fn start(device: Option<String>) -> Camera {
+        Camera::open(CameraSpec::from_wanted(device.as_deref()))
+    }
+
+    /// Starts a local or network camera. Returns at once.
+    pub fn open(spec: CameraSpec) -> Camera {
+        match spec {
+            CameraSpec::Local(device) => {
+                Camera::spawn(device.clone(), device.unwrap_or_else(|| "camera".into()), |s, st, d| {
+                    supervise(s, st, d.as_deref())
+                })
+            }
+            CameraSpec::Url(url) => Camera::open_url(&url, NetOptions::default()),
+        }
+    }
+
+    /// Starts a network camera (MJPEG stream or still-picture address) with these timeouts.
+    /// Needs no camera permission.
+    pub fn open_url(url: &str, options: NetOptions) -> Camera {
+        Camera::spawn(Some(url.to_string()), url.to_string(), move |s, st, d| {
+            network::supervise(s, st, d.as_deref().unwrap_or_default(), &options)
+        })
+    }
+
+    fn spawn(
+        device: Option<String>,
+        name: String,
+        run: impl FnOnce(&Arc<Shared>, &Arc<AtomicBool>, Option<String>) + Send + 'static,
+    ) -> Camera {
         let shared = Arc::new(Shared::default());
-        *lock(&shared.name) = device.clone().unwrap_or_else(|| "camera".into());
+        *lock(&shared.name) = name;
         let stop = Arc::new(AtomicBool::new(false));
         let (s, st, d) = (shared.clone(), stop.clone(), device.clone());
-        let spawned = thread::Builder::new().name("camera".into()).spawn(move || supervise(&s, &st, d.as_deref()));
+        let spawned = thread::Builder::new().name("camera".into()).spawn(move || run(&s, &st, d));
         if let Err(e) = spawned {
             shared.set_status(Status::Error(format!("could not start the camera thread: {e}")));
         }
         Camera { device, shared, stop }
     }
 
-    /// The camera that was asked for (`None` = the first camera found).
+    /// The camera that was asked for (`None` = the first camera found; the address for a
+    /// network camera).
     pub fn device(&self) -> Option<&str> {
         self.device.as_deref()
     }
@@ -190,10 +222,10 @@ impl Drop for Camera {
 }
 
 /// Sleeps for `d`, waking early when `stop` is set.
-fn nap(stop: &AtomicBool, d: Duration) {
+pub(crate) fn nap(stop: &AtomicBool, d: Duration) {
     let until = Instant::now() + d;
     while !stop.load(Ordering::Relaxed) && Instant::now() < until {
-        thread::sleep(Duration::from_millis(50));
+        thread::sleep(until.saturating_duration_since(Instant::now()).min(Duration::from_millis(50)));
     }
 }
 

@@ -110,11 +110,6 @@ impl Effects {
         out
     }
 
-    /// True while any highlight is running.
-    pub fn running(&self, now: f64) -> bool {
-        self.effects.iter().any(|e| now - e.start < e.kind.duration() - 1e-6)
-    }
-
     /// Forgets highlights that are over. Call once per frame.
     pub fn retain(&mut self, now: f64) {
         self.effects.retain(|e| now - e.start < e.kind.duration() - 1e-6);
@@ -140,7 +135,6 @@ mod tests {
         assert!((fx.level(Kind::Identify, s, 20.2).unwrap() - 1.0).abs() < 1e-3, "peaks at 200 ms");
         assert!(fx.level(Kind::Identify, s, 20.39).is_some() && fx.level(Kind::Identify, s, 20.4).is_none());
         assert_eq!(fx.surfaces(Kind::Identify, 20.2).len(), 1);
-        assert!(fx.running(20.3) && !fx.running(20.5));
         fx.retain(20.5);
         assert!(fx.surfaces(Kind::Identify, 20.2).is_empty(), "finished highlights are dropped");
     }

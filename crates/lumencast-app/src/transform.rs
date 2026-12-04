@@ -55,7 +55,15 @@ const MIN_FACTOR: f32 = 0.01;
 /// scale both axes (`keep_aspect`: by the same factor), sides only theirs; `from_centre`
 /// scales about the centre instead of the opposite corner or side. `size` is the projector's
 /// size in pixels.
-pub fn scale(handle: BoxHandle, lo: Vec2, hi: Vec2, delta: Vec2, keep_aspect: bool, from_centre: bool, size: Vec2) -> Scale {
+pub fn scale(
+    handle: BoxHandle,
+    lo: Vec2,
+    hi: Vec2,
+    delta: Vec2,
+    keep_aspect: bool,
+    from_centre: bool,
+    size: Vec2,
+) -> Scale {
     let grabbed = handle_point(handle, lo, hi);
     let anchor = match handle {
         _ if from_centre => (lo + hi) / 2.0,

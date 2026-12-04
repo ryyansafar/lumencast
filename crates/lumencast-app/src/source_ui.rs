@@ -25,17 +25,26 @@ fn pending_image(surface: u32) -> egui::Id {
     egui::Id::unique(("lumencast-image-pending", surface))
 }
 
-/// The segmented `Pattern | Image | Camera` row. Returns true while Image is picked without a
-/// file yet.
+/// The last scene a surface showed in this session, so Scene brings back its settings.
+fn last_scene(surface: u32) -> egui::Id {
+    egui::Id::unique(("lumencast-last-scene", surface))
+}
+
+/// The segmented `Pattern | Image | Camera | Scene` row. Returns true while Image is picked
+/// without a file yet.
 pub fn source_row(ui: &mut egui::Ui, s: &mut Surface, env: &mut SourceEnv) -> bool {
     let pending_id = pending_image(s.id);
     let mut pending = ui.data(|d| d.get_temp::<bool>(pending_id)).unwrap_or(false)
         && !matches!(s.source.kind, SourceKind::Image { .. });
+    if matches!(s.source.kind, SourceKind::Scene { .. }) {
+        let kind = s.source.kind.clone();
+        ui.data_mut(|d| d.insert_temp(last_scene(s.id), kind));
+    }
     let current = if pending { "Image" } else { s.source.kind.label() };
     ui.label(RichText::new("Source").color(TEXT_2));
-    let labels = ["Pattern", "Image", "Camera"];
+    let labels = ["Pattern", "Image", "Camera", "Scene"];
     let selected = labels.iter().position(|l| *l == current);
-    if let Some(label) = widgets::segmented(ui, &labels, selected, Vec2::new(93.0, CONTROL_H)).map(|i| labels[i]) {
+    if let Some(label) = widgets::segmented(ui, &labels, selected, Vec2::new(70.0, CONTROL_H)).map(|i| labels[i]) {
         pending = false;
         match label {
             "Pattern" => s.source.kind = SourceKind::Pattern,
@@ -43,6 +52,10 @@ pub fn source_row(ui: &mut egui::Ui, s: &mut Surface, env: &mut SourceEnv) -> bo
                 s.source.kind = SourceKind::camera();
                 // A click in the editor is the right moment for the OS camera prompt.
                 env.cameras.request_access();
+            }
+            "Scene" => {
+                let remembered = ui.data(|d| d.get_temp::<SourceKind>(last_scene(s.id)));
+                s.source.kind = remembered.unwrap_or_else(|| SourceKind::scene(lumencast_core::ScenePreset::Window));
             }
             _ => pending = true,
         }

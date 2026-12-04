@@ -50,6 +50,8 @@ pub struct MenuState {
     pub surfaces: bool,
     pub movable: bool,
     pub quads: bool,
+    /// Every selected surface is a mask (Make Content instead of Make Mask).
+    pub masks: bool,
     pub copied: bool,
     pub look_copied: bool,
     /// The system clipboard holds surfaces copied by another Lumencast window (macOS).
@@ -79,6 +81,7 @@ impl MenuState {
             surfaces: !st.current().surfaces.is_empty(),
             movable: !st.movable().is_empty(),
             quads: sel.iter().any(|s| !s.locked && matches!(s.shape, lumencast_core::Shape::Quad { .. })),
+            masks: !sel.is_empty() && sel.iter().all(|s| s.is_mask()),
             copied: !st.clipboard.surfaces.is_empty(),
             look_copied: st.clipboard.look.is_some(),
             pasteboard: false,
@@ -100,7 +103,13 @@ impl MenuState {
 
 /// Text editing actions: while typing, the menu sends these to the text field.
 fn text_events(action: Action, paste: impl FnOnce() -> Option<String>) -> Option<Vec<Event>> {
-    let key = |key: Key, modifiers: Modifiers| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+    let key = |key: Key, modifiers: Modifiers| Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    };
     Some(match action {
         Action::Copy => vec![Event::Copy],
         Action::Cut => vec![Event::Cut],
@@ -132,9 +141,9 @@ pub fn route(action: Action, typing: bool, paste: impl FnOnce() -> Option<String
     if let Some(events) = text_events(action, paste) {
         return Route::Text(events);
     }
-    let editing = crate::actions::entry_of(action).and_then(|e| e.slot(MAC)).is_some_and(|(m, _)| {
-        matches!(m, MenuId::Edit | MenuId::Surface) && action != Action::Settings
-    });
+    let editing = crate::actions::entry_of(action)
+        .and_then(|e| e.slot(MAC))
+        .is_some_and(|(m, _)| matches!(m, MenuId::Edit | MenuId::Surface) && action != Action::Settings);
     if editing {
         Route::Ignore
     } else {
@@ -155,7 +164,11 @@ pub fn enabled(action: Action, s: &MenuState) -> bool {
         Action::Paste => s.copied || s.pasteboard || text,
         Action::SelectAll | Action::Invert => s.surfaces || text,
         Action::SelectNone | Action::Duplicate | Action::Delete | Action::CopyLook | Action::Rename => s.selected,
-        Action::ToggleHidden | Action::ToggleLocked | Action::Order(_) | Action::SelectSameSource => s.selected,
+        Action::ToggleHidden
+        | Action::ToggleLocked
+        | Action::ToggleMask
+        | Action::Order(_)
+        | Action::SelectSameSource => s.selected,
         Action::PasteLook => s.selected && s.look_copied,
         Action::FitToRaster => s.movable,
         Action::ConvertToPolygon => s.quads,
@@ -178,6 +191,20 @@ pub fn checked(action: Action, s: &MenuState) -> Option<bool> {
         Action::View(i) => s.view == Some(i),
         _ => return None,
     })
+}
+
+/// True if a switch item shows its other label now (Make Content once every selected surface
+/// is a mask).
+pub fn flipped(action: Action, s: &MenuState) -> bool {
+    action == Action::ToggleMask && s.masks
+}
+
+/// An item's label on this platform for `s`.
+pub fn label(e: &Entry, s: &MenuState, mac: bool) -> &'static str {
+    match (e.flip_label, e.action) {
+        (Some(other), Some(a)) if flipped(a, s) => other,
+        _ => e.label_for(mac),
+    }
 }
 
 /// The entries of a menu on this platform, in sections.
@@ -236,7 +263,7 @@ fn item(ui: &mut egui::Ui, e: &Entry, s: &MenuState) -> Option<Action> {
         Some(false) => "    ".into(),
         None => String::new(),
     };
-    let label = format!("{mark}{}", e.label_for(false));
+    let label = format!("{mark}{}", label(e, s, false));
     let button = egui::Button::new(label).shortcut_text(crate::keys::shortcut_text(action));
     ui.add_enabled(enabled(action, s), button).clicked().then_some(action)
 }
@@ -269,35 +296,40 @@ impl App {
         let alt = ui.input(|i| i.modifiers.alt && !i.modifiers.command);
         let mut chosen = None;
         let mut opened = None;
-        ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
-            ui.spacing_mut().button_padding = egui::vec2(GAP_8, GAP_4);
-            ui.spacing_mut().item_spacing.x = 0.0;
-            egui::MenuBar::new().ui(ui, |ui| {
-                for menu in MenuId::BAR {
-                    let button = egui::Button::new(title(menu, alt)).frame_when_inactive(false);
-                    let (resp, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
-                        ui.set_min_width(240.0);
-                        for (i, section) in sections(menu, false).iter().enumerate() {
-                            if i > 0 {
-                                ui.separator();
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                ui.spacing_mut().button_padding = egui::vec2(GAP_8, GAP_4);
+                ui.spacing_mut().item_spacing.x = 0.0;
+                egui::MenuBar::new().ui(ui, |ui| {
+                    for menu in MenuId::BAR {
+                        let button = egui::Button::new(title(menu, alt)).frame_when_inactive(false);
+                        let (resp, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
+                            ui.set_min_width(240.0);
+                            for (i, section) in sections(menu, false).iter().enumerate() {
+                                if i > 0 {
+                                    ui.separator();
+                                }
+                                for e in section {
+                                    let picked = match e.sub {
+                                        Some(sub) => submenu(ui, e, sub, &state),
+                                        None => item(ui, e, &state),
+                                    };
+                                    chosen = chosen.or(picked);
+                                }
                             }
-                            for e in section {
-                                let picked = match e.sub {
-                                    Some(sub) => submenu(ui, e, sub, &state),
-                                    None => item(ui, e, &state),
-                                };
-                                chosen = chosen.or(picked);
-                            }
+                        });
+                        // Alt+F opens File, and so on (not while typing).
+                        let pressed = menu
+                            .mnemonic()
+                            .is_some_and(|k| !typing && ui.input_mut(|i| i.consume_key(Modifiers::ALT, k)));
+                        if pressed {
+                            opened = Some(egui::Popup::menu(&resp).get_id());
                         }
-                    });
-                    // Alt+F opens File, and so on (not while typing).
-                    let pressed = menu.mnemonic().is_some_and(|k| !typing && ui.input_mut(|i| i.consume_key(Modifiers::ALT, k)));
-                    if pressed {
-                        opened = Some(egui::Popup::menu(&resp).get_id());
                     }
-                }
-            });
-        });
+                });
+            },
+        );
         if let Some(id) = opened {
             egui::Popup::open_id(ui.ctx(), id);
         }

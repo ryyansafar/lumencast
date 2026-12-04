@@ -12,7 +12,8 @@
 //! | drag whole surfaces | an 18 % accent tint over them and a crosshair at the centre |
 //! | transform box drag | the selection outlined, a crosshair at its centre |
 //! | selected surfaces | all outlined in accent, the primary brighter and thicker |
-//! | Pen, Rectangle | a crosshair at the mouse; "close here" ring on the pen's first point |
+//! | masks (not selected) | a dashed outline, since they are black on the wall |
+//! | Pen, Rectangle, Mask | a crosshair at the mouse; "close here" ring on the pen's first point |
 //! | arrow-key nudge / pick in the list | a 200 ms flash / a 400 ms identify pulse |
 //!
 //! This module only turns the editor state into plain [`GuideSet`] data; `lumencast-render`
@@ -23,7 +24,7 @@
 use eframe::egui::Color32;
 use glam::Vec2;
 use lumencast_core::{Projector, Shape, Surface};
-use lumencast_render::guides::{label_size, Guide, GuideSet, Guides, Rgba};
+use lumencast_render::guides::{label_size, unit, Guide, GuideSet, Guides, Rgba};
 
 use crate::guide_fx::{self, Effects, Kind, Target};
 use crate::hint::{crosses_itself, point_name};
@@ -115,9 +116,14 @@ pub fn active(st: &EditorState, pointer: &Pointer) -> Option<Active> {
     if pointer.transforming {
         return Some(Active::Selection);
     }
-    let exists = |surface: u32, index: usize| st.project.surface(surface).is_some_and(|s| index < s.shape.points().len());
-    let point = |p: Option<(u32, usize)>| p.filter(|(s, i)| exists(*s, *i)).map(|(surface, index)| Active::Point { surface, index });
-    let edge = |e: Option<(u32, usize)>| e.filter(|(s, i)| exists(*s, *i)).map(|(surface, edge)| Active::Edge { surface, edge });
+    let exists =
+        |surface: u32, index: usize| st.project.surface(surface).is_some_and(|s| index < s.shape.points().len());
+    let point = |p: Option<(u32, usize)>| {
+        p.filter(|(s, i)| exists(*s, *i)).map(|(surface, index)| Active::Point { surface, index })
+    };
+    let edge = |e: Option<(u32, usize)>| {
+        e.filter(|(s, i)| exists(*s, *i)).map(|(surface, edge)| Active::Edge { surface, edge })
+    };
     let picked_edge = st.edit_surface().zip(st.picked_edge());
     let picked_point = st.edit_surface().zip(st.selected_point());
     let found = point(pointer.dragging)
@@ -149,7 +155,9 @@ pub fn selection_bounds(st: &EditorState) -> Option<(Vec2, Vec2)> {
 pub fn position(st: &EditorState, active: Active) -> Option<Vec2> {
     match active {
         Active::Point { surface, index } => st.project.surface(surface)?.shape.points().get(index).copied(),
-        Active::Edge { surface, edge } => edge_of(st.project.surface(surface)?.shape.points(), edge).map(|(a, b)| (a + b) / 2.0),
+        Active::Edge { surface, edge } => {
+            edge_of(st.project.surface(surface)?.shape.points(), edge).map(|(a, b)| (a + b) / 2.0)
+        }
         Active::Centroid(id) => Some(st.project.surface(id)?.shape.centroid()),
         Active::Selection => selection_bounds(st).map(|(lo, hi)| (lo + hi) / 2.0),
         Active::Cursor(p) => Some(p),
@@ -181,13 +189,33 @@ fn path(points: Vec<Vec2>, width: f32, color: Rgba) -> Guide {
     Guide::Path { points, closed: true, width, color, halo: true }
 }
 
-fn projector_guides(st: &EditorState, p: &Projector, pointer: &Pointer, active: Option<Active>, f: &Frame) -> Vec<Guide> {
+fn projector_guides(
+    st: &EditorState,
+    p: &Projector,
+    pointer: &Pointer,
+    active: Option<Active>,
+    f: &Frame,
+) -> Vec<Guide> {
     let mut g = Vec::new();
     let hovered = pointer.hover_surface.filter(|_| pointer.moving.is_none() && !pointer.transforming);
     for s in p.surfaces.iter().filter(|s| !st.selection.contains(s.id)) {
         let (width, color) =
             if hovered == Some(s.id) { (GUIDE_HOVER_OUTLINE, GUIDE_HOVER) } else { (GUIDE_OTHER_OUTLINE, GUIDE_OTHER) };
-        g.push(path(s.shape.points().to_vec(), width, rgba(color)));
+        let points = s.shape.points().to_vec();
+        if s.is_mask() {
+            // Masks are black on the wall: a dashed outline shows where they are.
+            let u = unit([p.width, p.height], f.scale);
+            let width = width.max(GUIDE_OUTLINE);
+            g.extend(dashes(&points, [p.width, p.height], 10.0 * u, 6.0 * u).map(|points| Guide::Path {
+                points,
+                closed: false,
+                width,
+                color: rgba(color),
+                halo: true,
+            }));
+        } else {
+            g.push(path(points, width, rgba(color)));
+        }
     }
     // Surfaces being dragged as a whole: tinted, so you see exactly what moves on the wall.
     if pointer.moving.is_some() {
@@ -224,7 +252,13 @@ fn projector_guides(st: &EditorState, p: &Projector, pointer: &Pointer, active: 
         };
         if let Some(t) = pressed.and_then(|t| f.fx.pulse(t, f.now)) {
             let radius = GUIDE_ACTIVE_RADIUS + (GUIDE_PULSE_RADIUS - GUIDE_ACTIVE_RADIUS) * t;
-            g.push(Guide::Ring { at, radius, width: GUIDE_HOVER_WIDTH, color: with_alpha(OUTLINE, 1.0 - t), halo: true });
+            g.push(Guide::Ring {
+                at,
+                radius,
+                width: GUIDE_HOVER_WIDTH,
+                color: with_alpha(OUTLINE, 1.0 - t),
+                halo: true,
+            });
         }
         if let Some(text) = readout(st, p, pointer, active) {
             g.push(readout_label(at, text));
@@ -238,10 +272,12 @@ fn readout(st: &EditorState, p: &Projector, pointer: &Pointer, active: Option<Ac
     let at = position(st, active?)?;
     let shown = match active? {
         Active::Point { surface, index } => {
-            pointer.dragging == Some((surface, index)) || (pointer.hover.is_none() && st.selected_point() == Some(index))
+            pointer.dragging == Some((surface, index))
+                || (pointer.hover.is_none() && st.selected_point() == Some(index))
         }
         Active::Edge { surface, edge } => {
-            pointer.dragging_edge == Some((surface, edge)) || (pointer.hover_edge.is_none() && st.picked_edge() == Some(edge))
+            pointer.dragging_edge == Some((surface, edge))
+                || (pointer.hover_edge.is_none() && st.picked_edge() == Some(edge))
         }
         _ => false,
     };
@@ -302,7 +338,13 @@ fn handles(g: &mut Vec<Guide>, st: &EditorState, s: &Surface, pointer: &Pointer,
     thick.extend(edge.or(st.picked_edge()));
     for e in thick {
         if let Some((a, b)) = edge_of(points, e) {
-            g.push(Guide::Path { points: vec![a, b], closed: false, width: GUIDE_DRAG_EDGE, color: rgba(OUTLINE), halo: true });
+            g.push(Guide::Path {
+                points: vec![a, b],
+                closed: false,
+                width: GUIDE_DRAG_EDGE,
+                color: rgba(OUTLINE),
+                halo: true,
+            });
         }
     }
     if let Some((a, b)) = pointer.hover_edge.filter(|(sid, _)| *sid == id).and_then(|(_, e)| edge_of(points, e)) {
@@ -327,17 +369,39 @@ fn handles(g: &mut Vec<Guide>, st: &EditorState, s: &Surface, pointer: &Pointer,
     for e in 0..n {
         if let (Some(level), Some((a, b))) = (f.fx.level(Kind::Nudge, Target::Edge(id, e), f.now), edge_of(points, e)) {
             let color = with_alpha(GUIDE_FLASH, level);
-            g.push(Guide::Path { points: vec![a, b], closed: false, width: GUIDE_FLASH_WIDTH + 2.0, color, halo: true });
+            g.push(Guide::Path {
+                points: vec![a, b],
+                closed: false,
+                width: GUIDE_FLASH_WIDTH + 2.0,
+                color,
+                halo: true,
+            });
         }
     }
 }
 
+/// The closed outline `points` (0..1 of a `size` output) cut into dashes `dash` output pixels
+/// long with `gap` pixels between them.
+fn dashes(points: &[Vec2], size: [u32; 2], dash: f32, gap: f32) -> impl Iterator<Item = Vec<Vec2>> + '_ {
+    let px = Vec2::new(size[0].max(1) as f32, size[1].max(1) as f32);
+    (0..points.len()).flat_map(move |i| {
+        let (a, b) = (points[i], points[(i + 1) % points.len()]);
+        let len = ((b - a) * px).length();
+        let n = (len / (dash + gap)).ceil().max(1.0) as usize;
+        (0..n).map(move |k| {
+            let t0 = k as f32 * (dash + gap) / len.max(1e-6);
+            let t1 = (t0 + dash / len.max(1e-6)).min(1.0);
+            vec![a.lerp(b, t0.min(1.0)), a.lerp(b, t1)]
+        })
+    })
+}
+
 /// The pen's points and its rubber band to the mouse (and the "close here" ring on its first
-/// point), or the rectangle being dragged out.
+/// point), or the rectangle being dragged out (the Mask tool does both).
 fn drawing_guides(g: &mut Vec<Guide>, tool: Tool, pointer: &Pointer) {
     let color = rgba(ACCENT);
     match tool {
-        Tool::Pen if !pointer.pen.is_empty() => {
+        Tool::Pen | Tool::Mask if !pointer.pen.is_empty() => {
             let mut points = pointer.pen.to_vec();
             points.extend(pointer.cursor);
             g.push(Guide::Path { points, closed: false, width: GUIDE_OUTLINE, color, halo: true });
@@ -350,7 +414,7 @@ fn drawing_guides(g: &mut Vec<Guide>, tool: Tool, pointer: &Pointer) {
                 g.push(Guide::Ring { at, radius: GUIDE_CLOSE_RADIUS, width, color: rgba(OUTLINE), halo: true });
             }
         }
-        Tool::Rect => {
+        Tool::Rect | Tool::Mask => {
             if let Some((a, b)) = pointer.new_rect {
                 g.push(path(vec![a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y)], GUIDE_OUTLINE, color));
             }

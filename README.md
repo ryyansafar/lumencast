@@ -83,6 +83,10 @@ See [crates/lumencast-cli/README.md](crates/lumencast-cli/README.md) for the ful
 | `lumencast-control` | The local control protocol (one text command per line over TCP, 127.0.0.1 only) shared by the editor and the player. |
 | `lumencast-mcp` | MCP server (`lumencast-cli mcp`) so AI agents can read, edit and screenshot projects live or offline. |
 | `lumencast-ai` | Bring-your-own AI provider layer (chat + job providers, keychain keys, GLSL→WGSL shader generation with automatic repair). |
+| `lumencast-camera` | Webcam capture and the movement meter, plus network cameras (MJPEG over HTTP from an ESP32-CAM or a phone app). |
+| `lumencast-track` | People tracking from camera pictures (silhouettes, stable ids). |
+| `lumencast-sensors` | The sensor bus: people, poses, touches and values from ESP32s, phones and tools (MediaPipe, TouchDesigner) over UDP, WebSocket and OSC, merged into one list of people in room metres. Protocol: [crates/lumencast-sensors/PROTOCOL.md](crates/lumencast-sensors/PROTOCOL.md). |
+| `firmware/` | ESP32 firmware (PlatformIO): LD2450 radar, ESP32-CAM camera, distance/button/touch node. See [firmware/README.md](firmware/README.md). |
 
 ## Roadmap
 

@@ -101,7 +101,11 @@ fn menu_paste_goes_to_the_text_field_that_has_the_keyboard() {
     h.run_steps(2);
     let st = &h.state().st;
     assert_eq!(st.project.surface_count(), surfaces, "no surface was pasted or duplicated while typing");
-    assert!(st.project.surface(1).unwrap().name.contains('B'), "the text was pasted: {}", st.project.surface(1).unwrap().name);
+    assert!(
+        st.project.surface(1).unwrap().name.contains('B'),
+        "the text was pasted: {}",
+        st.project.surface(1).unwrap().name
+    );
     h.state_mut().menu_queue.push((Action::Paste, None));
     h.run_steps(2);
     assert_eq!(h.state().st.project.surface_count(), surfaces + 1, "not typing: Paste pastes the surface");
@@ -117,12 +121,22 @@ fn the_in_window_menu_bar_opens_with_a_click_or_alt_and_runs_actions() {
     assert!(edit.top() < crate::theme::TOP_BAR_H && edit.left() < 200.0, "top left: {edit:?}");
     h.event(Event::PointerMoved(edit.center()));
     for pressed in [true, false] {
-        h.event(Event::PointerButton { pos: edit.center(), button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        h.event(Event::PointerButton {
+            pos: edit.center(),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
     }
     h.run_steps(3);
     let dup = widget(&h, "Duplicate").expect("Edit lists Duplicate");
     for pressed in [true, false] {
-        h.event(Event::PointerButton { pos: dup.center(), button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        h.event(Event::PointerButton {
+            pos: dup.center(),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
     }
     h.event(Event::PointerMoved(dup.center()));
     h.run_steps(4);
@@ -168,7 +182,10 @@ fn dragging_an_edge_moves_exactly_its_two_points_in_one_undo_step() {
     key(&mut h, Key::ArrowRight, Modifiers::NONE);
     let nudged = points(&h, 1);
     let px = |a: Vec2, b: Vec2| (b - a) * Vec2::new(1920.0, 1080.0);
-    assert!((px(shifted[1], nudged[1]) - Vec2::new(1.0, 0.0)).length() < 1e-2 && nudged[2] - shifted[2] == nudged[1] - shifted[1]);
+    assert!(
+        (px(shifted[1], nudged[1]) - Vec2::new(1.0, 0.0)).length() < 1e-2
+            && nudged[2] - shifted[2] == nudged[1] - shifted[1]
+    );
     h.state_mut().st.undo();
     h.state_mut().st.undo();
     h.state_mut().st.undo();
@@ -206,4 +223,67 @@ fn the_transform_box_scales_and_rotates_a_multi_selection() {
     let turned = points(&h, 2);
     assert!(turned.iter().zip(&before[0]).any(|(a, b)| (*a - *b).length() > 0.01), "it turned");
     assert!(turned.iter().all(|p| p.cmpge(Vec2::splat(-0.5)).all() && p.cmple(Vec2::splat(1.5)).all()));
+}
+
+#[test]
+fn masks_come_from_the_menus_and_keys_and_locked_surfaces_keep_their_shape() {
+    if !gpu_available() {
+        return eprintln!("no GPU; skipping");
+    }
+    let mut h = editor(MenuStyle::InWindow);
+    key(&mut h, Key::M, Modifiers::NONE);
+    assert_eq!(h.state().st.tool, crate::state::Tool::Mask, "M picks the Mask tool");
+    key(&mut h, Key::V, Modifiers::NONE);
+    let surface = widget(&h, "Surface").expect("the Surface menu");
+    for pressed in [true, false] {
+        h.event(Event::PointerButton {
+            pos: surface.center(),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    h.run_steps(3);
+    assert!(widget(&h, "New Mask").is_some(), "Surface > New Mask");
+    let make = widget(&h, "Make Mask").expect("Surface > Make Mask");
+    for pressed in [true, false] {
+        h.event(Event::PointerButton {
+            pos: make.center(),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    h.run_steps(3);
+    assert!(h.state().st.project.surface(1).unwrap().is_mask(), "the wall is a mask");
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    h.state_mut().st.select_surface(Some(1));
+    h.run_steps(2);
+
+    // A mask's side handles work like any surface's.
+    let before = points(&h, 1);
+    let from = at(&h, (before[1] + before[2]) / 2.0);
+    drag(&mut h, from, from + egui::vec2(30.0, 0.0), Modifiers::NONE);
+    let after = points(&h, 1);
+    assert!((after[1] - before[1]).length() > 0.005 && (after[0], after[3]) == (before[0], before[3]), "{after:?}");
+
+    // A locked surface has no side handles, and the transform box leaves it alone.
+    h.state_mut().st.project.surface_mut(1).unwrap().locked = true;
+    h.state_mut().st.select_surface(Some(1));
+    h.run_steps(2);
+    let from = at(&h, (after[1] + after[2]) / 2.0);
+    drag(&mut h, from, from + egui::vec2(30.0, 0.0), Modifiers::NONE);
+    assert_eq!(points(&h, 1), after, "a locked mask keeps its shape");
+    h.state_mut().st.project.surface_mut(3).unwrap().locked = true;
+    h.state_mut().st.selection.set([2, 3]);
+    h.run_steps(2);
+    let locked = points(&h, 3);
+    let (lo, hi) = crate::guides::selection_bounds(&h.state().st).unwrap();
+    let two = points(&h, 2);
+    let frame = two.iter().fold((two[0], two[0]), |(a, b), p| (a.min(*p), b.max(*p)));
+    assert_eq!((lo, hi), frame, "the box only frames what can move");
+    let br = at(&h, hi) + egui::Vec2::splat(crate::canvas_handles::BOX_PAD);
+    drag(&mut h, br, br + egui::vec2(-40.0, 0.0), Modifiers::NONE);
+    assert_eq!(points(&h, 3), locked, "the locked surface was not scaled");
+    assert!(crate::guides::selection_bounds(&h.state().st).unwrap().1.x < hi.x, "the other one was");
 }

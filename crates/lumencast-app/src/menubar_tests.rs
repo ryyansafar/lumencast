@@ -29,8 +29,10 @@ fn every_action_has_a_unique_id_and_shortcut() {
     assert!(REGISTRY.iter().all(|e| e.action.is_some() || e.sub.is_some() || e.how.is_some()), "nothing does nothing");
     // In every situation, no key belongs to two entries that work at the same time.
     let views = [View::Map, View::Room, View::Show];
-    let tools = [Tool::Select, Tool::Rect, Tool::Pen];
-    for (view, tool, bits) in views.iter().flat_map(|v| tools.iter().flat_map(move |t| (0..32u8).map(move |b| (*v, *t, b)))) {
+    let tools = [Tool::Select, Tool::Rect, Tool::Pen, Tool::Mask];
+    for (view, tool, bits) in
+        views.iter().flat_map(|v| tools.iter().flat_map(move |t| (0..32u8).map(move |b| (*v, *t, b))))
+    {
         let w = When {
             view,
             tool,
@@ -68,7 +70,13 @@ fn every_shortcut_in_the_table_is_handled() {
         for s in e.keys_for(MAC) {
             let got = if e.scope == Scope::OutputWindow {
                 let mut input = egui::InputState::default();
-                input.events.push(Event::Key { key: s.key, physical_key: None, pressed: true, repeat: false, modifiers: mods(s) });
+                input.events.push(Event::Key {
+                    key: s.key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: mods(s),
+                });
                 output_window_keys(&mut input).first().copied()
             } else {
                 action_for(s.key, mods(s), &when_for(e.scope))
@@ -99,14 +107,17 @@ fn menu_items_and_keys_reach_the_same_handler() {
         }
     }
     // Every keyed action a user would look for is in the menu bar.
-    for id in ["edit.undo", "edit.copy", "edit.paste", "surface.hide", "view.guides", "help.shortcuts", "app.settings"] {
+    for id in ["edit.undo", "edit.copy", "edit.paste", "surface.hide", "view.guides", "help.shortcuts", "app.settings"]
+    {
         assert!(entry(id).unwrap().slot(MAC).is_some(), "{id} is in the menus");
     }
 }
 
 #[test]
 fn menus_follow_each_platform() {
-    let titles = |m: MenuId, mac: bool| -> Vec<&str> { sections(m, mac).into_iter().flatten().map(|e| e.label_for(mac)).collect() };
+    let titles = |m: MenuId, mac: bool| -> Vec<&str> {
+        sections(m, mac).into_iter().flatten().map(|e| e.label_for(mac)).collect()
+    };
     let app = titles(MenuId::App, true);
     assert_eq!(app.first(), Some(&"About Lumencast"));
     assert!(app.contains(&"Settings…") && app.last() == Some(&"Quit Lumencast"));
@@ -116,7 +127,9 @@ fn menus_follow_each_platform() {
     assert!(!titles(MenuId::Edit, true).contains(&"Settings…"));
     assert!(titles(MenuId::Help, false).contains(&"About Lumencast"));
     let edit = titles(MenuId::Edit, true);
-    for item in ["Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select All", "Deselect", "Invert Selection"] {
+    for item in
+        ["Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select All", "Deselect", "Invert Selection"]
+    {
         assert!(edit.contains(&item), "Edit has {item}");
     }
     assert_eq!(&edit[..2], ["Undo", "Redo"]);
@@ -124,13 +137,28 @@ fn menus_follow_each_platform() {
 
 #[test]
 fn the_show_view_keeps_only_blackout_unlock_quit_and_help() {
-    let s = MenuState { locked: true, selected: true, surfaces: true, copied: true, can_undo: true, ..MenuState::default() };
+    let s = MenuState {
+        locked: true,
+        selected: true,
+        surfaces: true,
+        copied: true,
+        can_undo: true,
+        ..MenuState::default()
+    };
     for e in REGISTRY.iter().filter(|e| e.slot(MAC).is_some()) {
         if let Some(a) = e.action {
             assert_eq!(enabled(a, &s), allowed_in_show(a), "{}", e.id);
         }
     }
-    for a in [Action::Duplicate, Action::Paste, Action::Undo, Action::New, Action::ToggleHidden, Action::View(0), Action::Tool(Tool::Rect)] {
+    for a in [
+        Action::Duplicate,
+        Action::Paste,
+        Action::Undo,
+        Action::New,
+        Action::ToggleHidden,
+        Action::View(0),
+        Action::Tool(Tool::Rect),
+    ] {
         assert!(!enabled(a, &s), "{a:?} is off in Show");
     }
     for a in [Action::Blackout, Action::Unlock, Action::Quit, Action::Shortcuts, Action::UserGuide] {
@@ -149,7 +177,9 @@ fn text_field_focus_routes_copy_and_paste_to_the_text() {
     let paste = || Some("Hall".to_string());
     assert_eq!(route(Action::Copy, true, paste), Route::Text(vec![Event::Copy]));
     assert_eq!(route(Action::Paste, true, paste), Route::Text(vec![Event::Paste("Hall".into())]));
-    assert!(matches!(route(Action::SelectAll, true, paste), Route::Text(e) if matches!(e[0], Event::Key { key: Key::A, .. })));
+    assert!(
+        matches!(route(Action::SelectAll, true, paste), Route::Text(e) if matches!(e[0], Event::Key { key: Key::A, .. }))
+    );
     assert_eq!(route(Action::Duplicate, true, paste), Route::Ignore, "surfaces are left alone while typing");
     assert_eq!(route(Action::Blackout, true, paste), Route::Run, "Blackout always works");
     assert_eq!(route(Action::Copy, false, paste), Route::Run, "not typing: copy the surfaces");
@@ -159,10 +189,41 @@ fn text_field_focus_routes_copy_and_paste_to_the_text() {
 
 #[test]
 fn native_menu_ids_map_back_to_actions() {
-    let s = MenuState { recent: vec!["a.ron".into(), "b.ron".into()], outputs: vec![(3, "P3".into())], ..MenuState::default() };
+    let s = MenuState {
+        recent: vec!["a.ron".into(), "b.ron".into()],
+        outputs: vec![(3, "P3".into())],
+        ..MenuState::default()
+    };
     assert_eq!(action_of_id("edit.copy", &s), Some(Action::Copy));
     assert_eq!(action_of_id("recent:1", &s), Some(Action::OpenRecent(1)));
     assert_eq!(action_of_id("output:0", &s), Some(Action::FocusOutput(3)));
     assert_eq!(action_of_id("size:2", &s), Some(Action::GuideSize(GuideSize::Large)));
     assert_eq!(action_of_id("nope", &s), None);
+}
+
+#[test]
+fn masks_are_in_the_registry_the_menus_and_the_keys() {
+    let none = Modifiers::NONE;
+    assert_eq!(action_for(Key::M, none, &When::default()), Some(Action::Tool(Tool::Mask)), "M is the Mask tool");
+    assert_eq!(action_for(Key::M, Modifiers::COMMAND, &When::default()), Some(Action::Minimize), "⌘M still minimizes");
+    let surface: Vec<&str> = sections(MenuId::Surface, MAC).into_iter().flatten().map(|e| e.label).collect();
+    assert!(surface.contains(&"New Mask") && surface.contains(&"Make Mask"), "{surface:?}");
+    let e = entry("surface.mask").unwrap();
+    let sel = MenuState { selected: true, ..MenuState::default() };
+    assert_eq!(label(e, &sel, MAC), "Make Mask");
+    assert_eq!(
+        label(e, &MenuState { masks: true, ..sel.clone() }, MAC),
+        "Make Content",
+        "every selected one is a mask"
+    );
+    assert!(enabled(Action::ToggleMask, &sel) && !enabled(Action::ToggleMask, &MenuState::default()));
+    assert!(!enabled(Action::ToggleMask, &MenuState { locked: true, ..sel }), "not in the locked Show view");
+    assert_eq!(route(Action::ToggleMask, true, || None), Route::Ignore, "left alone while typing");
+    // The Mask tool places points like the pen: Enter, Backspace and Esc work the same.
+    let mask = When { tool: Tool::Mask, drawing: true, ..When::default() };
+    assert_eq!(action_for(Key::Enter, none, &mask), Some(Action::PenFinish));
+    assert_eq!(action_for(Key::Backspace, none, &mask), Some(Action::PenUndo));
+    assert_eq!(action_for(Key::Escape, none, &mask), Some(Action::PenCancel));
+    let rows = crate::shortcuts::rows(MAC, "mask");
+    assert!(rows.iter().any(|r| r.ids.contains(&"tool.mask")) && rows.iter().any(|r| r.ids.contains(&"mouse.mask")));
 }

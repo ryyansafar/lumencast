@@ -103,7 +103,8 @@ impl Prefs {
 
     /// Recent projects that still exist, newest first.
     pub fn recent_list(&self) -> Vec<PathBuf> {
-        let mut out: Vec<PathBuf> = self.recent.iter().chain(&self.recent_files).filter(|p| p.is_file()).cloned().collect();
+        let mut out: Vec<PathBuf> =
+            self.recent.iter().chain(&self.recent_files).filter(|p| p.is_file()).cloned().collect();
         out.dedup();
         out.truncate(MAX_RECENT);
         out

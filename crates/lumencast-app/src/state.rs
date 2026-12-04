@@ -25,6 +25,8 @@ pub enum Tool {
     Rect,
     /// Click points to draw any shape; click the first point, double-click or Enter to finish.
     Pen,
+    /// Like Rectangle (drag) or Draw shape (click points), but the new surface is a mask.
+    Mask,
 }
 
 /// A handle of the surface being edited: a point, or an edge (from point `i` to the next).

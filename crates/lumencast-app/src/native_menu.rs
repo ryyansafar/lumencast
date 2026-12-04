@@ -12,12 +12,12 @@ use muda::accelerator::{Accelerator, Code, Modifiers as MudaMods};
 use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
 use crate::actions::{Action, Entry, MenuId, Shortcut, Sub};
-use crate::menubar::{action_of_id, checked, enabled, sections, sub_items, MenuState};
+use crate::menubar::{action_of_id, checked, enabled, label, sections, sub_items, MenuState};
 
 /// The menu bar and the items it updates.
 pub struct NativeMenu {
     menu: Menu,
-    items: Vec<(Action, MenuItem)>,
+    items: Vec<(&'static Entry, Action, MenuItem)>,
     checks: Vec<(Action, CheckMenuItem)>,
     subs: Vec<(Sub, Submenu)>,
     state: Option<MenuState>,
@@ -56,7 +56,9 @@ pub fn accelerator(s: &Shortcut) -> Option<Accelerator> {
         return None;
     }
     let mut m = MudaMods::empty();
-    for (on, flag) in [(s.cmd, MudaMods::META), (s.ctrl, MudaMods::CONTROL), (s.shift, MudaMods::SHIFT), (s.alt, MudaMods::ALT)] {
+    for (on, flag) in
+        [(s.cmd, MudaMods::META), (s.ctrl, MudaMods::CONTROL), (s.shift, MudaMods::SHIFT), (s.alt, MudaMods::ALT)]
+    {
         if on {
             m |= flag;
         }
@@ -66,8 +68,8 @@ pub fn accelerator(s: &Shortcut) -> Option<Accelerator> {
 
 /// The item title: single-key shortcuts are shown in it (`Hide / Show (H)`), since they
 /// cannot be key equivalents.
-fn title(e: &Entry) -> String {
-    let label = e.label_for(true).to_string();
+fn title(e: &Entry, s: &MenuState) -> String {
+    let label = label(e, s, true).to_string();
     match e.keys_for(true).next() {
         Some(s) if accelerator(s).is_none() && e.keys_for(true).all(|k| accelerator(k).is_none()) => {
             format!("{label} ({})", s.label(true))
@@ -81,7 +83,16 @@ impl NativeMenu {
     /// app has started (eframe's app creator).
     pub fn install(state: &MenuState) -> muda::Result<Self> {
         let mut me = Self { menu: Menu::new(), items: Vec::new(), checks: Vec::new(), subs: Vec::new(), state: None };
-        for id in [MenuId::App, MenuId::File, MenuId::Edit, MenuId::Surface, MenuId::View, MenuId::Output, MenuId::Window, MenuId::Help] {
+        for id in [
+            MenuId::App,
+            MenuId::File,
+            MenuId::Edit,
+            MenuId::Surface,
+            MenuId::View,
+            MenuId::Output,
+            MenuId::Window,
+            MenuId::Help,
+        ] {
             let sub = Submenu::new(id.title(), true);
             me.fill(&sub, id, state)?;
             if id == MenuId::Window {
@@ -112,13 +123,13 @@ impl NativeMenu {
                 let Some(action) = e.action else { continue };
                 let accel = e.keys_for(true).find_map(accelerator);
                 if checked(action, state).is_some() {
-                    let item = CheckMenuItem::with_id(e.id, title(e), true, false, accel);
+                    let item = CheckMenuItem::with_id(e.id, title(e, state), true, false, accel);
                     menu.append(&item)?;
                     self.checks.push((action, item));
                 } else {
-                    let item = MenuItem::with_id(e.id, title(e), true, accel);
+                    let item = MenuItem::with_id(e.id, title(e, state), true, accel);
                     menu.append(&item)?;
-                    self.items.push((action, item));
+                    self.items.push((*e, action, item));
                 }
             }
         }
@@ -175,8 +186,11 @@ impl NativeMenu {
         if self.state.as_ref() == Some(state) {
             return;
         }
-        for (action, item) in &self.items {
+        for (e, action, item) in &self.items {
             item.set_enabled(enabled(*action, state));
+            if e.flip_label.is_some() {
+                item.set_text(title(e, state));
+            }
         }
         for (action, item) in &self.checks {
             item.set_enabled(enabled(*action, state));
@@ -215,28 +229,6 @@ pub fn pasteboard_changes() -> isize {
     objc2_app_kit::NSPasteboard::generalPasteboard().changeCount()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::actions::{MAC, REGISTRY};
-
-    /// The native menu can only be built on the main thread of a running app, which tests are
-    /// not; this checks everything it is built from (and `install` reports failures, see
-    /// `App::install_native_menu`).
-    #[test]
-    fn every_command_shortcut_becomes_a_key_equivalent() {
-        assert!(MAC);
-        for e in REGISTRY.iter().filter(|e| e.slot(true).is_some()) {
-            for s in e.keys_for(true).filter(|s| s.cmd || s.ctrl) {
-                assert!(accelerator(s).is_some(), "{}: {} has no key equivalent", e.id, s.label(true));
-            }
-        }
-        let hide = crate::actions::entry("surface.hide").unwrap();
-        assert_eq!(title(hide), "Hide / Show (H)", "a single key is shown in the title");
-        assert_eq!(title(crate::actions::entry("edit.copy").unwrap()), "Copy");
-    }
-}
-
 impl crate::app::App {
     /// Puts the native menu bar on the app (macOS, on the main thread, at start-up). If it cannot
     /// be built the menus go into the top bar instead, so every command stays reachable.
@@ -273,5 +265,31 @@ impl crate::app::App {
         if let Some(menu) = &mut self.native {
             menu.update(&state);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actions::REGISTRY;
+
+    /// The native menu can only be built on the main thread of a running app, which tests are
+    /// not; this checks everything it is built from (and `install` reports failures, see
+    /// `App::install_native_menu`).
+    #[test]
+    fn every_command_shortcut_becomes_a_key_equivalent() {
+        for e in REGISTRY.iter().filter(|e| e.slot(true).is_some()) {
+            for s in e.keys_for(true).filter(|s| s.cmd || s.ctrl) {
+                assert!(accelerator(s).is_some(), "{}: {} has no key equivalent", e.id, s.label(true));
+            }
+        }
+        let hide = crate::actions::entry("surface.hide").unwrap();
+        let s = MenuState::default();
+        assert_eq!(title(hide, &s), "Hide / Show (H)", "a single key is shown in the title");
+        assert_eq!(title(crate::actions::entry("edit.copy").unwrap(), &s), "Copy");
+        assert_eq!(title(crate::actions::entry("tool.mask").unwrap(), &s), "New Mask (M)");
+        let mask = crate::actions::entry("surface.mask").unwrap();
+        assert_eq!(title(mask, &s), "Make Mask");
+        assert_eq!(title(mask, &MenuState { masks: true, ..s }), "Make Content");
     }
 }

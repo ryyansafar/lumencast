@@ -77,11 +77,14 @@ impl App {
             .order(egui::Order::Tooltip)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                egui::Frame::popup(ui.style()).fill(BG_1).inner_margin(egui::Margin::same(GAP_24 as i8)).show(ui, |ui| {
-                    ui.set_width(size.x - 2.0 * GAP_24);
-                    ui.set_max_height(size.y - 2.0 * GAP_24);
-                    self.overlay_contents(ui)
-                })
+                egui::Frame::popup(ui.style()).fill(BG_1).inner_margin(egui::Margin::same(GAP_24 as i8)).show(
+                    ui,
+                    |ui| {
+                        ui.set_width(size.x - 2.0 * GAP_24);
+                        ui.set_max_height(size.y - 2.0 * GAP_24);
+                        self.overlay_contents(ui)
+                    },
+                )
             });
         let close = panel.inner.inner;
         if close || backdrop.inner.clicked() {

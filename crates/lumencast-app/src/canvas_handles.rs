@@ -179,7 +179,13 @@ impl Canvas {
     }
 
     /// Paints the transform box (dashed, with its handles), unless a point or edge is dragged.
-    pub(crate) fn paint_transform_box(&self, painter: &egui::Painter, frame: &Frame, st: &EditorState, hover: Option<Pos2>) {
+    pub(crate) fn paint_transform_box(
+        &self,
+        painter: &egui::Painter,
+        frame: &Frame,
+        st: &EditorState,
+        hover: Option<Pos2>,
+    ) {
         if matches!(self.drag, Some(Drag::Points { .. } | Drag::Edge { .. } | Drag::Marquee { .. })) {
             return;
         }
@@ -207,7 +213,13 @@ impl Canvas {
         let rotating = matches!(&self.drag, Some(Drag::Transform { handle: BoxHandle::Rotate, .. }));
         if let Some(p) = hover.filter(|p| rotating || p.distance(rotate) <= BOX_GRAB_RADIUS) {
             let font = egui::FontId::proportional(18.0);
-            painter.text(p + egui::vec2(1.0, 1.0), egui::Align2::CENTER_CENTER, crate::icons::REDO, font.clone(), Color32::BLACK);
+            painter.text(
+                p + egui::vec2(1.0, 1.0),
+                egui::Align2::CENTER_CENTER,
+                crate::icons::REDO,
+                font.clone(),
+                Color32::BLACK,
+            );
             painter.text(p, egui::Align2::CENTER_CENTER, crate::icons::REDO, font, OUTLINE);
         }
     }

@@ -101,7 +101,8 @@ edge). Ids come from `list` or `get_project`.
 | `set_points` | `surface`, `points` | Replaces the outline (quad: exactly 4, TL TR BR BL) |
 | `move_surface` | `surface`, `dx`, `dy` | Moves a surface (fractions of the image) |
 | `set_look` | `surface`, `pattern?`, `color?`, `color_b?`, `speed?`, `scale?`, `opacity?`, `enabled?`, `locked?` | Changes what a surface shows; `locked` stops mouse drags in the editor from moving it |
-| `set_source` | `surface`, `kind`: `pattern` / `image` / `camera`, `path?` (image), `camera?`, `mirror?` (camera) | Pattern, a PNG/JPEG file (relative to the project folder or absolute) or a live camera |
+| `set_source` | `surface`, `kind`: `pattern` / `image` / `camera` / `scene`, `path?` (image), `camera?`, `mirror?` (camera), `preset?`, `depth?`, `punch?`, `light?` (scene) | Pattern, a PNG/JPEG file (relative to the project folder or absolute), a live camera, or a trompe-l'oeil scene (`window`, `tunnel`, `cubes`, `room`, `bricks`) |
+| `set_viewer` | `surface`, `distance`, `height`, `offset?`, `width?` + `wall_height?` | Where the viewer of a scene stands (metres from the wall, eye height above the surface's bottom edge, offset from its centre) and optionally the surface's real size |
 | `set_react` | `surface`, `on`, `target?`: `brightness` / `speed` / `size`, `sensitivity?` (0..1), `rest?` (0..1), `camera?` | React to movement: what the camera sees moving drives the surface |
 | `render_snapshot` | `target`: projector id or `"room"`, `guides?` (live editor only) | Returns a PNG image (at most 1280 px wide), without the editor's projector guides unless `guides` is true |
 | `set_guides` | `on` | Editor only: show the shape being edited on the projectors (outline, points, crosshair) |
@@ -114,8 +115,11 @@ Patterns: `testcard`, `solid`, `plasma`, `rings`, `stripes`, `pulse`, `grid`. Co
 `[r, g, b]` with 0..1 each. Bad input comes back as a readable tool error (`isError: true`), for
 example `opacity must be between 0 and 1, got 5`, and changes nothing.
 
-`get_project` includes each surface's `source.kind` (`"Pattern"`, `{"Image": {"path"}}` or
-`{"Camera": {"device", "mirror"}}`) and `react` (`null` or `{target, sensitivity, rest, device}`).
+`get_project` includes each surface's `source.kind` (`"Pattern"`, `{"Image": {"path"}}`,
+`{"Camera": {"device", "mirror"}}` or `{"Scene": {"preset", "depth", "punch", "light"}}`), `react`
+(`null` or `{target, sensitivity, rest, device}`), `role` (`"Content"` or `"Mask"`; make a mask
+with `run_command` `role 2 mask`) and `world` (`size`: `null` or `[width, height]` in metres,
+`viewer`: `{distance, height, offset}`).
 Camera access is always granted by a person in the editor (or when the player starts); an agent
 can switch a surface to a camera, but it shows a dim test card until access is granted.
 

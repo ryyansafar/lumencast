@@ -267,7 +267,10 @@ fn guides_stay_legible_on_any_background() {
     ];
     let shots = std::env::var("LUMENCAST_UI_SNAPSHOTS").as_deref() == Ok("1");
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design/screenshots/guides");
-    println!("{:<10} {:>6} {:>11} {:>15} {:>6} {:>7}", "background", "lum", "core:halo", "stroke:backgr.", "halo", "label");
+    println!(
+        "{:<10} {:>6} {:>11} {:>15} {:>6} {:>7}",
+        "background", "lum", "core:halo", "stroke:backgr.", "halo", "label"
+    );
     for (name, project) in backgrounds {
         let pid = project.projectors[0].id;
         let mut engine = Engine::new(&device);

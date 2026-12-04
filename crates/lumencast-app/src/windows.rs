@@ -7,9 +7,9 @@ use lumencast_core::Project;
 use crate::app::App;
 use crate::autosave;
 use crate::prefs::GuideSize;
-use crate::widgets;
 use crate::project_io::show_in_folder;
 use crate::theme::*;
+use crate::widgets;
 
 impl App {
     pub fn windows(&mut self, ctx: &egui::Context) {

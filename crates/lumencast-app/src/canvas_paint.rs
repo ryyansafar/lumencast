@@ -1,7 +1,8 @@
 //! Painting the canvas: the raster (image, test card, blackout veil, border), every surface's
-//! outline (selected ones in white over a black halo, design spec §4.7; the one under the mouse
-//! brighter, the ones being dragged tinted and flashes mirrored, like on the projectors), the
-//! handles of the surface being edited, the marquee and the drawing previews.
+//! outline (selected ones in white over a black halo, design spec §4.7; masks hatched, on top;
+//! the one under the mouse brighter, the ones being dragged tinted and flashes mirrored, like on
+//! the projectors), the handles of the surface being edited, the marquee and the drawing
+//! previews.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 use lumencast_core::Shape;
@@ -43,13 +44,15 @@ impl Canvas {
         let edit = st.edit_surface();
         let picked = st.selected_points();
         let moving = matches!(self.drag, Some(Drag::Move { .. }));
-        let flashes: Vec<(u32, f32)> = [Kind::Nudge, Kind::Identify]
-            .into_iter()
-            .flat_map(|k| look.fx.surfaces(k, look.now))
-            .collect();
-        for s in &st.current().surfaces {
+        let flashes: Vec<(u32, f32)> =
+            [Kind::Nudge, Kind::Identify].into_iter().flat_map(|k| look.fx.surfaces(k, look.now)).collect();
+        // Masks are drawn (and hit) over every content surface, so they are painted last.
+        for s in st.current().draw_order() {
             let selected = st.selection.contains(s.id);
             let pts: Vec<Pos2> = s.shape.points().iter().map(|p| frame.to_screen(*p)).collect();
+            if s.is_mask() {
+                crate::masks::paint_mask(painter, &pts);
+            }
             let folded = crosses_itself(s.shape.points());
             if moving && selected && !s.locked {
                 fill(painter, &pts, ACCENT.gamma_multiply(0.18));

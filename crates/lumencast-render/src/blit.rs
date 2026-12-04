@@ -35,6 +35,7 @@ impl Blitter {
                 format: target_format,
                 blend: None,
                 samples: 1,
+                constants: &[],
             },
         );
         Self {

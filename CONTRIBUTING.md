@@ -50,13 +50,17 @@ cargo test --workspace
 
 - `lumencast-core`: the project file format (`project.rs`, `surface.rs`) and the command language (`command.rs`). If you change the file format, bump `PROJECT_FORMAT`.
 - `lumencast-render`: wgpu passes. Every view reads the per-projector output textures produced by `Engine`. `media.rs` loads image files and takes camera frames from the host (`Engine::live`); the renderer never talks to a camera itself. `guides.rs` draws the projector guides the host hands over as plain data (`Engine::guides`) on top of the output; `Engine::clean_output` is the same frame without them. Nothing but the editor sets guides, so `lumencast-cli render`, the player and offline snapshots never show them.
-- `lumencast-camera`: webcam capture (nokhwa: AVFoundation, Media Foundation, V4L2) on background threads, keeping only the newest frame, plus the movement meter used by React to movement. No GPU or UI code.
+- Trompe-l'œil (`design/TROMPE_LOEIL.md`): `lumencast-core/src/scene.rs` holds the Scene presets and Quick placement (a surface's real size and the viewer, `Surface::world`); `command_scene.rs` the `scene`, `viewer`, `size` and `role` commands. `lumencast-render/src/trompe.rs` and `shaders/trompe.wgsl` draw a Scene into the surface's content texture by tracing a ray from the viewer's eye through every wall point (surface frame in metres: x right, y up, wall at z = 0, viewer at z = +distance). There is one pipeline per preset (the `PRESET` override); what is the same for every pixel (cubes, bricks in flight) is computed on the CPU each frame and passed in the uniforms. Keep each preset at or under about 2 ms per 1024 x 576 frame on an M2: `cargo run --release -p lumencast-render --example scene_timing`. `tests/gpu_scenes.rs` checks every preset (lit, finite, repeatable), parallax direction, masks and React. Masks (`Role::Mask`) are drawn black after all content of their projector, whatever the list order; `Projector::draw_order` and `hit_test` follow that.
+- `lumencast-camera`: webcam capture (nokhwa: AVFoundation, Media Foundation, V4L2) on background threads, keeping only the newest frame, plus the movement meter used by React to movement. `network.rs` and `mjpeg.rs` add network cameras: a camera name starting with `http://` is an MJPEG stream or still-picture address (ESP32-CAM, phone apps), with the same `Camera` API and statuses. No GPU or UI code.
+- `lumencast-sensors`: the sensor bus. JSON lines on UDP 9100, a WebSocket on 9101 and OSC on UDP 9000 feed a device registry (Live / Silent / Error, mounts) that the host reads with `SensorBus::snapshot()` each frame; `PeopleMerger` merges people from every source in room metres. The wire format is `crates/lumencast-sensors/PROTOCOL.md`: change it there first, and keep it backwards compatible.
+- `firmware/`: PlatformIO projects for the ESP32 sensors (LD2450 radar, ESP32-CAM, generic sensor node) sharing `firmware/lib/Lumencast`. See `firmware/README.md`.
 - `lumencast-app`: egui editor, laid out as in `design/DESIGN_SPEC.md` §4.
   - `app.rs` holds the app state, the window regions and the frame loop; `main.rs` only starts it.
   - `theme.rs` has every colour, size and radius token and the egui style; `widgets.rs` the small shared widgets. Do not use colour literals elsewhere. Fonts (Space Grotesk, JetBrains Mono, a Phosphor icon subset) and their licences are in `assets/` (see `assets/README-fonts.txt`).
   - Regions: `topbar.rs` (project menu, Save, Map | Room | Show, Guides on projector, Advanced, Blackout), `outputs_strip.rs` and `output_popover.rs` (projector chips, Health), `left_panel.rs` (Surfaces), `look.rs` (Look; `source_ui.rs` holds its source and React controls), `room_panel.rs`, `hint.rs` (hint row and the first-light path), `stage.rs` (raster, empty state, drops, output windows), `bottombar.rs` and `console.rs`, `bars.rs` (the bar under the strip), `toasts.rs`, `windows.rs` (Backups, Settings), `show_view.rs` (the locked Show screen), `first_run.rs`.
   - `guides.rs` turns the editor state (selection, the point being dragged or under the mouse or picked with Tab, the pen) into the projector guides: outlines, point rings, labels and a full-raster crosshair. They are editor state only (`EditorState::guides`, never saved) and never shown in Show, during Blackout or in a snapshot that did not ask for them (`snapshot … guides`). `ui_guides.rs` checks on the GPU that the crosshair lands on the output pixel under the canvas handle.
   - Selection: `selection.rs` holds the selection set (surfaces in the order picked, the last one is the primary; points of the single selected surface) and the hit tests (locked surfaces are skipped; the marquee). It is runtime state, never saved; each undo step stores the selection it was made with, so undo brings it back. `edit.rs` has every operation on the selection (delete, duplicate, copy/paste of surfaces or just their look, hide, lock, order) and `edit_shape.rs` the shape ones (move, nudge, Fit to raster, Convert to polygon, point operations), each exactly one undo step. `menus.rs` turns menu items (`menu_items.rs`) and shortcuts into one `Action` that `App::run_action` carries out, so a menu item and its key can never differ; `ui_selection.rs` checks clicks, the marquee, the menus and the shortcuts on the whole editor (GPU, skips without one).
+  - Scenes and masks in the editor: `scene_ui.rs` (the Scene controls and the Viewer block with its top-down sketch), `masks.rs` (hatched masks on the canvas, the Mask tool button, Make mask / Make content, the painted mask and scene icons), `canvas/mask.rs` (the Mask tool, M), `room_viewer.rs` (the viewer marker and View from viewer in the 3D room).
   - `canvas.rs` is the 2D editor (`canvas_paint.rs` paints it, `canvas_tools.rs` has Rectangle and Draw shape), `room.rs` the 3D room editor, `testcard.rs` the raster test card (Identify, empty projectors), `cameras.rs` starts and stops cameras, `dropfiles.rs` handles images dropped on the canvas.
   - `autosave.rs` (autosave, backups, recovery, revert calibration) and `prefs.rs` have no UI code and are unit-tested; `project_io.rs` wires them into the editor. `control.rs` answers the control socket and refuses changes while the show is locked (`gate`).
   - The **stability rule** (spec §3.4): Advanced may only fill a reserved slot or append at the end of a panel. `ui_checks.rs` fails if toggling Advanced moves any control or the stage, and fuzzes the Show lock; both need a GPU and skip without one.
@@ -79,7 +83,7 @@ Cmd on macOS, Ctrl on Windows and Linux. No shortcut fires while a text field (r
 | Right-click | menu for the surface, the point or the empty raster under the mouse (selects it first) |
 | List: click, Cmd/Ctrl-click, Shift-click, double-click | select, add or remove, select a range, rename |
 
-Locked surfaces ignore clicks, drags, nudges and the marquee on the stage (clicks go through to what is below); select them from the list, or right-click them, to unlock. In the Room view, Shift/Cmd/Ctrl-click adds or removes and right-click works on surfaces, projector lenses and empty space. In Show, right-click offers only Blackout and Unlock.
+Locked surfaces ignore clicks, drags, nudges and the marquee on the stage (clicks go through to what is below); select them from the list, or right-click them, to unlock. Masks are drawn over every content surface, so they are hit first and the marquee picks them like any surface; a locked mask lets clicks through to the content below. Make mask / Make content is in the surface menu (and Look shows Make content for a mask). In the Room view, Shift/Cmd/Ctrl-click adds or removes and right-click works on surfaces, projector lenses and empty space. In Show, right-click offers only Blackout and Unlock.
 
 | Key | Action |
 |---|---|
@@ -96,7 +100,7 @@ Locked surfaces ignore clicks, drags, nudges and the marquee on the stage (click
 | Shift+`]`, Shift+`[` | bring to front, send to back |
 | Arrows, Shift+arrows | nudge the picked points, or else the selection, by 1 / 10 projector pixels |
 | Tab, Shift+Tab | pick the next / previous point of the selected surface |
-| V, R, P | Adjust, Rectangle, Draw shape |
+| V, R, P, M | Adjust, Rectangle, Draw shape, Mask (drag a rectangle or click points; the new surface is a mask) |
 | G | guides on projector |
 | B, Cmd+B | blackout |
 | 1, 2, 3 | Map, Room, Show |
@@ -114,6 +118,13 @@ Agents and the console: `select 1 2 3`, `select all|none|invert` (editor only, n
 - Never open a camera before access was granted: the OS prompt must come from a click in the editor (or before the player opens its windows), never over a fullscreen projector output.
 - "Allow camera" never fails silently: the Look section shows "Asking macOS…" while waiting, and if macOS says no without a prompt or does not answer within 5 s it explains what to do and offers "Open system settings". Details go to the log (`RUST_LOG=info`). Camera errors are shown as they are; "No camera found" only means no camera is connected.
 - Linux builds need clang and the kernel headers (`libclang-dev`, `linux-libc-dev`): nokhwa's V4L2 bindings are generated with bindgen.
+- Network cameras are tested against a small MJPEG server in `crates/lumencast-camera/tests/network_camera.rs`, which also prints the measured delay and frame rate (`-- --nocapture`).
+
+### Sensors
+
+- No hardware needed: `cargo run -p lumencast-sensors --example simulate` sends fake radar people, poses, distances and touches to 127.0.0.1:9100, and `--example listen` prints what the bus receives (also handy with real ESP32s).
+- Bus tests use ephemeral ports on 127.0.0.1 (`BusConfig::local_ephemeral()`); never bind the default ports in tests.
+- Firmware: `pio run` in each `firmware/*` project. The LD2450 parser and the JSON writer have host tests (`firmware/README.md`).
 
 ## Licences
 

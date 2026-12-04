@@ -59,7 +59,7 @@ impl Scope {
             Scope::Select => global && !w.drawing && (adjust || w.view == View::Room || w.view == View::Show),
             Scope::Points => global && adjust && w.points,
             Scope::Nudge => global && adjust && w.arrows_free,
-            Scope::Pen => global && w.view == View::Map && w.tool == Tool::Pen,
+            Scope::Pen => global && w.view == View::Map && matches!(w.tool, Tool::Pen | Tool::Mask),
             Scope::Overlay | Scope::OutputWindow | Scope::Mouse => false,
         }
     }
@@ -97,7 +97,9 @@ impl Shortcut {
         let key = match self.key {
             // Spelled out: none of the bundled fonts has ⌫.
             Key::Delete | Key::Backspace => "Delete".to_string(),
-            Key::Slash if self.shift => return if self.cmd { format!("{}?", if mac { "⌘" } else { "Ctrl+" }) } else { "?".into() },
+            Key::Slash if self.shift => {
+                return if self.cmd { format!("{}?", if mac { "⌘" } else { "Ctrl+" }) } else { "?".into() }
+            }
             Key::ArrowLeft => "←".into(),
             Key::ArrowRight => "→".into(),
             Key::ArrowUp => "↑".into(),

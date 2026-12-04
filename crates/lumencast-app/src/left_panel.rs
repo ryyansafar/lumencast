@@ -54,15 +54,17 @@ impl App {
         widgets::overline(ui, "Surfaces").on_hover_text(LIST_TIP);
         ui.horizontal(|ui| {
             for (tool, icon, label, tip) in [
-                (Tool::Select, icons::ADJUST, "Adjust", "Select and move surfaces (V)"),
-                (Tool::Rect, icons::RECTANGLE, "Rectangle", "Drag out a four-corner surface (R)"),
-                (Tool::Pen, icons::DRAW, "Draw shape", "Click points to draw any outline (P)"),
+                (Tool::Select, icons::ADJUST, "Adjust", "Select and move surfaces"),
+                (Tool::Rect, icons::RECTANGLE, "Rectangle", "Drag out a four-corner surface"),
+                (Tool::Pen, icons::DRAW, "Draw shape", "Click points to draw any outline"),
             ] {
+                let tip = crate::menus::tip(tip, crate::actions::Action::Tool(tool));
                 if widgets::tool_button(ui, TOOL, icon, label, self.st.tool == tool).on_hover_text(tip).clicked() {
                     self.st.tool = tool;
                 }
             }
         });
+        crate::masks::tool_row(ui, &mut self.st, TOOL);
         ui.add_space(GAP_4);
         let drawing = self.canvas.is_drawing() || self.st.tool != Tool::Select;
         let surfaces = self.st.current().surfaces.clone();
@@ -147,10 +149,14 @@ impl App {
             TEXT_3,
         );
         let name_x = id_x + 28.0;
+        let painted =
+            crate::masks::row_icon(ui.painter(), Pos2::new(rect.right() - GAP_8 - 7.0, rect.center().y), s, TEXT_3);
         let source = match s.source.kind {
+            _ if painted => "   ",
             SourceKind::Pattern => icons::GRID,
             SourceKind::Image { .. } => icons::IMAGE,
             SourceKind::Camera { .. } => icons::CAMERA,
+            SourceKind::Scene { .. } => "",
         };
         let shape = if matches!(s.shape, Shape::Quad { .. }) { "" } else { icons::POLYGON };
         ui.painter().text(

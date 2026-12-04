@@ -62,7 +62,9 @@ fn segments(g: &[Guide], width: f32) -> Vec<(Vec2, Vec2)> {
 }
 
 fn fills(g: &[Guide]) -> Vec<(Vec<Vec2>, Rgba)> {
-    g.iter().filter_map(|x| if let Guide::Fill { points, color } = x { Some((points.clone(), *color)) } else { None }).collect()
+    g.iter()
+        .filter_map(|x| if let Guide::Fill { points, color } = x { Some((points.clone(), *color)) } else { None })
+        .collect()
 }
 
 fn outlines(g: &[Guide]) -> Vec<(Vec<Vec2>, f32, Rgba)> {
@@ -266,7 +268,11 @@ fn a_nudge_flashes_for_200_ms_and_a_list_pick_pulses_for_400_ms() {
     assert_eq!(flash_rings(&at_time(&st, &Pointer::default(), &fx, 1.19)), 1);
     assert_eq!(flash_rings(&at_time(&st, &Pointer::default(), &fx, 1.2)), 0, "gone after 200 ms");
     fx.start(Target::Edge(1, 2), Kind::Nudge, 2.0);
-    assert_eq!(segments(&at_time(&st, &Pointer::default(), &fx, 2.1), GUIDE_FLASH_WIDTH + 2.0).len(), 1, "an edge flashes");
+    assert_eq!(
+        segments(&at_time(&st, &Pointer::default(), &fx, 2.1), GUIDE_FLASH_WIDTH + 2.0).len(),
+        1,
+        "an edge flashes"
+    );
     fx.start(Target::Surface(2), Kind::Nudge, 3.0);
     let g = at_time(&st, &Pointer::default(), &fx, 3.05);
     assert_eq!(fills(&g).len(), 1, "a surface flashes as a whole");
@@ -312,4 +318,51 @@ fn guides_follow_the_guide_size_and_are_editor_state_only() {
     assert!(!st.guides, "opening another project keeps the switch");
     let text = st.project.to_ron().unwrap();
     assert!(!text.contains("guides"), "never saved in the project file");
+}
+
+#[test]
+fn masks_get_a_dashed_outline_and_the_mask_tool_shows_what_it_draws() {
+    let mut st = editor();
+    st.project.surface_mut(2).unwrap().role = lumencast_core::Role::Mask;
+    let g = still(&st, &Pointer::default());
+    let open: Vec<&Vec<Vec2>> = g[&1]
+        .guides
+        .iter()
+        .filter_map(|x| match x {
+            Guide::Path { points, closed: false, .. } => Some(points),
+            _ => None,
+        })
+        .collect();
+    assert!(open.len() > 8, "the mask's outline is dashed: {} dashes", open.len());
+    let mask = st.project.surface(2).unwrap().shape.points().to_vec();
+    let on_outline = |p: &Vec2| {
+        (0..mask.len()).any(|i| {
+            let (a, b) = (mask[i], mask[(i + 1) % mask.len()]);
+            let t = ((*p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+            (a + (b - a) * t - *p).length() < 1e-4
+        })
+    };
+    assert!(open.iter().all(|d| d.len() == 2 && d.iter().all(on_outline)), "dashes follow the mask's edges");
+    // Hovering the mask brightens its dashes like any outline.
+    let hover = still(&st, &Pointer { hover_surface: Some(2), ..Pointer::default() });
+    assert!(hover[&1]
+        .guides
+        .iter()
+        .any(|x| matches!(x, Guide::Path { closed: false, color, .. } if *color == rgba(GUIDE_HOVER))));
+    // Selected, it is outlined like any selected surface.
+    st.selection.set([2]);
+    let sel = still(&st, &Pointer::default());
+    assert!(outlines(&sel[&1].guides).iter().any(|(p, _, c)| *p == mask && *c == rgba(ACCENT)));
+    st.selection.set([1]);
+    st.tool = Tool::Mask;
+    let rect = Pointer { new_rect: Some((Vec2::new(0.2, 0.2), Vec2::new(0.4, 0.5))), ..Pointer::default() };
+    let g = still(&st, &rect);
+    assert!(g[&1]
+        .guides
+        .iter()
+        .any(|x| matches!(x, Guide::Path { points, closed: true, .. } if points[2] == Vec2::new(0.4, 0.5))));
+    let pen = [Vec2::new(0.2, 0.2), Vec2::new(0.4, 0.2), Vec2::new(0.4, 0.4)];
+    let close = Pointer { pen: &pen, cursor: Some(Vec2::new(0.2, 0.2)), close_ready: true, ..Pointer::default() };
+    let g = still(&st, &close);
+    assert_eq!(rings(&g[&1].guides, GUIDE_CLOSE_RADIUS).len(), 1, "the Mask tool's points close like the pen's");
 }

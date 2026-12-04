@@ -14,7 +14,7 @@ Every page marks features like this:
 | **Coming before the show** | Planned for the 15 Dec 2026 show. Not in the app yet. The wording of labels may change. |
 | **Later** | On the roadmap, not planned for the show. |
 
-**Coming before the show:** selection and right-click menus (shift-click, marquee, select all, invert selection, copy and paste, lock and hide, context menus); the Scene source for trompe-l'œil with presets (Window to space, Hole / tunnel, Pop-out cubes, Room extension); Mask surfaces (M key); effects that follow people, with camera calibration; a "?" shortcuts overlay in the app; guide highlighting while you interact.
+**Coming before the show:** effects that follow people, with camera calibration.
 
 **Later:** video playback, Spout / Syphon / NDI, OSC, installers.
 
@@ -37,7 +37,7 @@ Pick the line that matches you.
 | [01 Install and first run](01-install-and-first-run.md) | Build from source, the macOS app bundle and camera permission, the first-run screen, Linux and Windows notes. |
 | [02 Tutorial: your first wall](02-tutorial-first-wall.md) | From nothing to a mapped wall in about ten minutes. |
 | [03 Projectors and outputs](03-projectors-and-outputs.md) | The outputs strip, Live and Missing states, preview windows, several projectors, resolution, unplugged displays, AirPlay versus a cable. |
-| [04 Surfaces](04-surfaces.md) | Rectangle, Draw shape, editing points, nudging, duplicate, hide, rename, order. Masks (coming). |
+| [04 Surfaces](04-surfaces.md) | Rectangle, Draw shape, Mask, editing points and edges, the transform box, nudging, what the projector shows while you work (guide highlights, Guide size), selection and menus, duplicate, hide, lock, rename, order. |
 | [05 Looks](05-looks.md) | What a surface shows: patterns, images, the camera, brightness. |
 | [06 Tutorial: react to the audience](06-tutorial-interactive-camera.md) | React to movement, sensitivity, rest level, camera placement, a live "magic mirror". |
 | [07 Following people](07-following-people.md) | The tracking engine and the planned workflow. Coming. |

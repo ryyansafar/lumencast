@@ -1,129 +1,163 @@
 # Shortcuts
 
-One page, printable. `⌘` is Command on macOS and Ctrl on Windows and Linux.
+One page, printable. The same list is in the app: press **?** (or **Help ▸ Keyboard Shortcuts**, or the **?** button in the top bar) and type in its search box to filter it.
 
-Keys that need a modifier are written with it (⌘S). Single keys (B, G, 1, V…) work only when you are **not typing** in a text field (renaming, the command field). While typing, only **⌘B** and **⌘L** still work.
+`⌘` is Command on macOS; on Windows and Linux the same keys use Ctrl (`⌘S` is `Ctrl+S`). `⇧` is Shift, `⌥` is Alt (Option), `⌃` is Control.
 
+## When keys work
+
+- Single keys (B, G, H, M, 1, V…) work only when you are **not typing** in a text field (renaming, the search box, the command field). While typing, only **⌘B** (Blackout) and **⌘L** (Unlock) still work, and Edit ▸ Cut, Copy, Paste, Select All, Undo and Redo act on the text.
+- While a menu is open, the keys belong to the menu (arrows, Enter, Esc).
+- While the shortcuts overlay is open, only Esc (close it), ⌘B and ⌘L work.
+- The selection keys (Selection below) work in the Map view with the Adjust tool, and in the Room view. While you are drawing, Enter, Delete and Esc belong to the drawing.
+- Tab and the arrows work in the Map view with the Adjust tool; Tab needs one surface selected.
+- The tool keys V, R, P and M work in the Map view only.
+- The locked Show view refuses everything except Blackout, Unlock, Save, Quit (it asks first), Help and the window keys.
+- Locked surfaces ignore drags, nudges, the marquee, side handles and the transform box (select them from the list or right-click them to unlock).
+
+## Transform box and side handles
+
+With the Adjust tool:
+
+- **Side handles**: the dot in the middle of every edge of the surface you edit. Drag it to move that side (both of its corners) with the mouse; hold **Shift** to push it straight out. Click it, or press **Tab** until it is picked, and the **arrows** move it 1 projector pixel (**Shift**: 10).
+- **Transform box**: the dashed box around the selected surfaces (on the canvas only, never on the projector).
+  - Drag a **corner square** to scale. **Shift** keeps the proportions, **Alt** scales from the centre.
+  - Drag a **side square** to stretch one way (Alt: from the centre).
+  - Drag the **round handle above the box** to rotate around the selection's centre. **Shift** turns in 15° steps.
+  - Every drag is one undo step. Points never go further than half a raster outside it.
+
+<!-- shortcuts:begin (generated from crates/lumencast-app/src/actions.rs) -->
 ## Global
 
-| Keys | Action |
-|---|---|
-| ⌘S | Save |
-| ⌘O | Open a project (not while the show is locked) |
-| ⌘Z | Undo |
-| ⌘Shift+Z | Redo |
-| ⌘D | Duplicate the selected surface |
-| B | Blackout on / off (not while typing) |
-| ⌘B | Blackout on / off (always, even while typing) |
-| ⌘L | Unlock the show (leave the Show view) |
-| 1 | Map view |
-| 2 | Room view |
-| 3 | Show view (locks the show) |
-| G | Projector guides on / off ("Guides on projector") |
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `⌘N` | `Ctrl+N` | New |
+| `⌘O` | `Ctrl+O` | Open… |
+| `⌘S` | `Ctrl+S` | Save |
+| `⇧⌘S` | `Ctrl+Shift+S` | Save As… |
+| `⌘W` | `Ctrl+W` | Close Window |
+| `⌘Q` | `Ctrl+Q` | Quit Lumencast (Windows / Linux: Exit) |
+| `⌘,` | `Ctrl+,` | Settings… |
+| `⌘Z` | `Ctrl+Z` | Undo |
+| `⇧⌘Z` | `Ctrl+Shift+Z` | Redo |
+| `1` | same | Map |
+| `2` | same | Room |
+| `3` | same | Show (locks the show) |
+| `⌘0` | `Ctrl+0` | Zoom to Fit |
+| `⌃⌘F` | `F11` | Enter Full Screen |
+| `⌘M` | `Ctrl+M` | Minimize |
+| `?` `⌘?` | `?` | Keyboard Shortcuts |
+| `Esc` | same | Close the shortcuts overlay |
 
-Undo, Redo, Open and Duplicate are refused while the show is locked.
+## Map view
 
-## Map view and canvas
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `V` | same | Adjust tool |
+| `R` | same | New Rectangle |
+| `P` | same | Draw Shape |
+| `M` | same | New Mask |
+| Click a surface | same | Select it (click empty canvas: select nothing) |
+| Double-click a surface | same | Edit its points |
+| Drag inside a surface | same | Move the selected surfaces |
+| Drag a coloured corner | same | Move that point (Shift-click picks several) |
+| Drag an edge's middle handle | same | Move that side (Shift: straight out) |
+| Drag a corner of the dashed box | same | Scale (Shift: keep the aspect, Alt: from the centre) |
+| Drag a side of the dashed box | same | Scale one way |
+| Drag the round handle above the box | same | Rotate (Shift: 15° steps) |
+| Right-click | same | Menu for what is under the mouse |
+| Drop a PNG or JPG | same | Show it on the surface under the mouse |
 
-| Keys / mouse | Action |
-|---|---|
-| V | Adjust tool |
-| R | Rectangle tool |
-| P | Draw shape tool |
-| Click a surface | Select it |
-| Click empty canvas | Deselect |
-| Drag a handle | Move that point |
-| Drag inside a surface | Move the whole surface |
-| Drag with the Rectangle tool | Draw a four-corner surface |
-| Delete or Backspace | Delete the selected surface (Adjust tool, not while drawing) |
-| Drop a PNG or JPG file | Show it on the surface under the pointer, a new full-size surface, or the selected surface |
+## Selection
 
-The tool keys V, R and P work in the Map view only.
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `⌘X` | `Ctrl+X` | Cut |
+| `⌘C` | `Ctrl+C` | Copy |
+| `⌘V` | `Ctrl+V` | Paste |
+| `⌘D` | `Ctrl+D` | Duplicate |
+| `Delete` | `Delete` `Backspace` | Delete |
+| `⌘A` | `Ctrl+A` | Select All |
+| `⇧⌘A` | `Ctrl+Shift+A` | Deselect |
+| `⇧⌘I` | `Ctrl+Shift+I` | Invert Selection |
+| `Esc` | same | Let go of the picked points, then the selection |
+| `⌥⌘C` | `Ctrl+Alt+C` | Copy Look |
+| `⌥⌘V` | `Ctrl+Alt+V` | Paste Look |
+| `H` | same | Hide / Show |
+| `L` | same | Lock / Unlock |
+| `]` | same | Bring Forward |
+| `[` | same | Send Backward |
+| `⇧]` | `Shift+]` | Bring to Front |
+| `⇧[` | `Shift+[` | Send to Back |
+| Shift-click, Cmd/Ctrl-click | same | Add a surface to the selection, or remove it |
+| Drag on empty canvas | same | Select what the box touches (Alt: only inside, Shift: add) |
+| Click, Cmd/Ctrl-click, Shift-click in the list | same | Select, add or remove, select a range |
+| Double-click a name in the list | same | Rename (Enter keeps it, Esc cancels) |
+| Click the eye in the list | same | Hide or show the surface |
 
-## Points and guides
+## Points & guides
 
-| Keys | Action |
-|---|---|
-| Tab | Pick the next point of the selected surface |
-| Shift+Tab | Pick the previous point |
-| Arrow keys | Move the picked point by 1 projector pixel (no point picked: move the whole surface) |
-| Shift+arrow keys | The same, by 10 pixels |
-| Esc | Let go of the picked point |
-| G | Show or hide the guides on the projector |
-| Mouse over the canvas | The crosshair on the projector follows the mouse (when no corner is hovered, dragged or picked) |
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `Tab` | same | Pick the next corner, then edge |
+| `⇧Tab` | `Shift+Tab` | Pick the previous corner or edge |
+| `←` `→` `↑` `↓` | same | Nudge the picked point, edge or selection 1 px |
+| `⇧←` `⇧→` `⇧↑` `⇧↓` | `Shift+←` `Shift+→` `Shift+↑` `Shift+↓` | Nudge by 10 px |
+| `G` | same | Guides on Projector |
+| Mouse over the canvas | same | The projector's crosshair follows it |
 
-Tab, the arrows and Esc work in Map view with the Adjust tool and a surface selected.
+## Pen / Rectangle / Mask
 
-## Pen tool (Draw shape)
-
-| Keys / mouse | Action |
-|---|---|
-| Click | Add a point |
-| Click the first point | Finish the shape (needs at least 3 points) |
-| Enter | Finish the shape |
-| Double-click | Finish the shape |
-| Backspace | Remove the last point |
-| Esc | Cancel the shape |
-
-## Surfaces list
-
-| Keys / mouse | Action |
-|---|---|
-| Click a row | Select the surface |
-| Double-click a name | Rename |
-| Enter (while renaming) | Keep the new name |
-| Esc (while renaming) | Cancel the rename |
-| Click the eye | Show or hide the surface |
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `Enter` | same | Finish the shape |
+| `Delete` | `Backspace` | Remove the last point |
+| `Esc` | same | Cancel the shape |
+| Click with Draw shape | same | Add a point (click the first point or double-click to finish) |
+| Drag with Rectangle | same | Draw a four-corner surface |
+| Drag or click with Mask | same | Draw a mask: black over everything on its projector |
 
 ## Show view
 
-| Keys / mouse | Action |
-|---|---|
-| Hold **Hold to unlock** (about 0.8 s) | Unlock and return to the Map view |
-| ⌘L | Unlock |
-| B or ⌘B | Blackout on / off |
-| ⌘S | Save |
-| Closing the window | Asks "Stop the show and quit?" |
-
-Everything else is refused while locked.
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `B` `⌘B` | `B` `Ctrl+B` | Blackout on / off |
+| `⌘L` | `Ctrl+L` | Unlock the show |
+| Press and hold "Hold to unlock" | same | Unlock and go back to the Map view (0.8 s) |
 
 ## Output windows
 
-Keys pressed while a projector's own window has the keyboard.
-
-| Keys | Action |
-|---|---|
-| B or ⌘B | Blackout on / off |
-| ⌘L | Unlock the show |
-| Esc | Leave the projector's full-screen output (the projector goes back to **Preview window (this screen)**). Does nothing while the show is locked. |
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `B` `⌘B` | `B` `Ctrl+B` | Blackout on / off |
+| `⌘L` | `Ctrl+L` | Unlock the show |
+| `Esc` | same | Leave the projector's full-screen output |
 
 ## Room view
 
-| Mouse | Action |
-|---|---|
-| Drag on empty space | Orbit |
-| Scroll | Zoom |
-| Click a lit surface | Select it |
-| Click a lens (`P1`) | Select that projector |
-| Shift-drag a lens | Move the projector across the room |
-| Drag a point of the selected surface | Move it across the walls |
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| Drag on empty space | same | Orbit |
+| Scroll | same | Zoom |
+| Click a lit surface | same | Select it |
+| Click a lens | same | Select that projector |
+| Shift-drag a lens | same | Move the projector across the room |
+| Drag a point of the selected surface | same | Move it across the walls |
 
-Keys 1, 2, 3, G, B, ⌘B, ⌘Z, ⌘Shift+Z and ⌘D work here as in the Map view.
+## Menu bar
 
-## Coming before the show
+On macOS the menus are in the menu bar at the top of the screen; on Windows and Linux at the top left of the window (Alt and the underlined letter opens one: Alt+F is File).
 
-These are planned and are not in the app yet. Key combinations may change.
-
-| Keys / mouse | Action |
-|---|---|
-| Shift-click | Add or remove a surface from the selection |
-| Drag on empty canvas | Marquee selection |
-| ⌘A | Select all surfaces |
-| ⌘Shift+I | Invert the selection |
-| ⌘C, ⌘V | Copy and paste surfaces |
-| Lock, hide | Lock a surface in place; hide it (the eye already hides today) |
-| Right-click | Context menus on surfaces and points |
-| M | Mask surface tool |
-| ? | Shortcuts overlay inside the app |
+| Menu | macOS | Windows / Linux |
+|---|---|---|
+| Lumencast | About Lumencast, Settings… `⌘,`, Hide Lumencast, Hide Others, Show All, Quit Lumencast `⌘Q` | — |
+| File | New `⌘N`, Open… `⌘O`, Open Recent ▸, Open Sample ▸, Save `⌘S`, Save As… `⇧⌘S`, Revert to Saved, Backups…, Import Image…, Export Snapshot…, Close Window `⌘W` | New `Ctrl+N`, Open… `Ctrl+O`, Open Recent ▸, Open Sample ▸, Save `Ctrl+S`, Save As… `Ctrl+Shift+S`, Revert to Saved, Backups…, Import Image…, Export Snapshot…, Close Window `Ctrl+W`, Exit `Ctrl+Q` |
+| Edit | Undo `⌘Z`, Redo `⇧⌘Z`, Cut `⌘X`, Copy `⌘C`, Paste `⌘V`, Duplicate `⌘D`, Delete `Delete`, Select All `⌘A`, Deselect `⇧⌘A`, Invert Selection `⇧⌘I`, Select Same Source, Copy Look `⌥⌘C`, Paste Look `⌥⌘V` | Undo `Ctrl+Z`, Redo `Ctrl+Shift+Z`, Cut `Ctrl+X`, Copy `Ctrl+C`, Paste `Ctrl+V`, Duplicate `Ctrl+D`, Delete `Delete`, Select All `Ctrl+A`, Deselect `Ctrl+Shift+A`, Invert Selection `Ctrl+Shift+I`, Select Same Source, Copy Look `Ctrl+Alt+C`, Paste Look `Ctrl+Alt+V`, Settings… `Ctrl+,` |
+| Surface | Adjust tool `V`, New Rectangle `R`, Draw Shape `P`, New Mask `M`, Rename, Hide / Show `H`, Lock / Unlock `L`, Make Mask / Make Content, Bring Forward `]`, Send Backward `[`, Bring to Front `⇧]`, Send to Back `⇧[`, Fit to Raster, Convert to Polygon | Adjust tool `V`, New Rectangle `R`, Draw Shape `P`, New Mask `M`, Rename, Hide / Show `H`, Lock / Unlock `L`, Make Mask / Make Content, Bring Forward `]`, Send Backward `[`, Bring to Front `Shift+]`, Send to Back `Shift+[`, Fit to Raster, Convert to Polygon |
+| View | Map `1`, Room `2`, Show (locks the show) `3`, Unlock the show `⌘L`, Advanced, Guides on Projector `G`, Guide Size ▸, Reduce Motion, Zoom to Fit `⌘0`, Enter Full Screen `⌃⌘F` | Map `1`, Room `2`, Show (locks the show) `3`, Unlock the show `Ctrl+L`, Advanced, Guides on Projector `G`, Guide Size ▸, Reduce Motion, Zoom to Fit `Ctrl+0`, Enter Full Screen `F11` |
+| Output | Add Projector, Identify, Blackout on / off `⌘B`, Revert Calibration…, Displays… | Add Projector, Identify, Blackout on / off `Ctrl+B`, Revert Calibration…, Displays… |
+| Window | Minimize `⌘M`, Zoom, Output windows ▸ | Minimize `Ctrl+M`, Zoom, Output windows ▸ |
+| Help | Keyboard Shortcuts `⌘?`, User Guide, Report a Problem | Keyboard Shortcuts, User Guide, Report a Problem, About Lumencast |
+<!-- shortcuts:end -->
 
 Back to the [guide index](README.md).

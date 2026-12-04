@@ -70,7 +70,7 @@ Only one position is exactly right. Pick illusions that degrade gracefully when 
 
 ## Masking objects in front of the wall
 
-Objects in front of the wall, such as a speaker, a table or a person's chair, break the illusion because the wall behind them is lit as if they were not there. Planned: a **Mask surface** (the **M** key) that lights nothing and hides what is under it. Until it ships, draw the object's outline with **Draw shape**, set it to the **Solid colour** pattern in black, with Brightness 1, and move it above the wall surface in the list (**Bring to front**). See [Surfaces](04-surfaces.md#order-whats-on-top).
+Objects in front of the wall, such as a speaker, a table or a person's chair, break the illusion because the wall behind them is lit as if they were not there. Draw a **mask** over each one: press **M** (the Mask tool) and drag a rectangle over the object or click round it. A mask lights nothing and stays black over everything on its projector, whatever its place in the list. See [Surfaces](04-surfaces.md#masks).
 
 ## Head-coupled viewer (experiment)
 

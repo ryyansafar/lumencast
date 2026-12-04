@@ -261,7 +261,7 @@ fn projector_guides(
             });
         }
         if let Some(text) = readout(st, p, pointer, active) {
-            g.push(readout_label(at, text));
+            g.push(readout_label(st, p, pointer, at, text, f));
         }
     }
     g
@@ -285,13 +285,86 @@ fn readout(st: &EditorState, p: &Projector, pointer: &Pointer, active: Option<Ac
     shown.then(|| format!("X {}  Y {}", px.x, px.y))
 }
 
-/// The readout beside `at`: below right, or flipped left / up near the right and bottom edges.
-fn readout_label(at: Vec2, text: String) -> Guide {
+/// Where a point's name label sits, from the point, in reference pixels (above right of a ring
+/// of `radius`).
+fn point_label_offset(radius: f32) -> Vec2 {
+    Vec2::new(radius + 4.0, -radius - 34.0)
+}
+
+/// A box as (top-left, bottom-right), in reference pixels.
+type Area = (Vec2, Vec2);
+
+/// The box of a label of `size` at `offset` from `at`, moved inside a `raster` the way the
+/// renderer keeps labels on the output.
+fn label_area(at: Vec2, offset: Vec2, size: Vec2, raster: Vec2) -> Area {
+    let lo = (at + offset).clamp(Vec2::ZERO, (raster - size).max(Vec2::ZERO));
+    (lo, lo + size)
+}
+
+fn overlaps(a: Area, b: Area, margin: f32) -> bool {
+    a.0.x < b.1.x + margin && b.0.x < a.1.x + margin && a.0.y < b.1.y + margin && b.0.y < a.1.y + margin
+}
+
+/// True if the segment from `a` to `b` crosses the box `r` grown by `margin`.
+fn crosses_area(a: Vec2, b: Vec2, r: Area, margin: f32) -> bool {
+    let (lo, hi) = (r.0 - Vec2::splat(margin), r.1 + Vec2::splat(margin));
+    let n = ((b - a).length() / 4.0).ceil().clamp(1.0, 1000.0) as usize;
+    (0..=n).map(|k| a.lerp(b, k as f32 / n as f32)).any(|q| q.cmpge(lo).all() && q.cmple(hi).all())
+}
+
+/// The readout beside `at`, in one of the four quadrants around it (so never on the crosshair
+/// or the active ring). It must stay fully on the raster and off the edited surface's labels and
+/// rings; then it avoids the surface's edges, stays as close to the point as it can, keeps away
+/// from the raster edges, points out of the surface and, all else equal, sits below right.
+fn readout_label(st: &EditorState, p: &Projector, pointer: &Pointer, at: Vec2, text: String, f: &Frame) -> Guide {
+    const MARGIN: f32 = 4.0;
+    let px = Vec2::new(p.width.max(1) as f32, p.height.max(1) as f32);
+    let u = unit([p.width, p.height], f.scale);
+    let raster = px / u;
+    let to_ref = |q: Vec2| q * px / u;
+    let here = to_ref(at);
     let size = label_size(&text, 1.0);
     let gap = GUIDE_ACTIVE_RADIUS + 8.0;
-    let x = if at.x > 0.75 { -gap - size.x } else { gap };
-    let y = if at.y > 0.8 { -gap - size.y } else { gap };
-    Guide::Label { at, offset: Vec2::new(x, y), text, color: rgba(OUTLINE) }
+    // What the pill must not cover: the edited surface's point labels and rings; what it
+    // should not cover: its outline.
+    let edit = st.edit_surface().and_then(|id| p.surfaces.iter().find(|s| s.id == id));
+    let mut keep_clear: Vec<Area> = Vec::new();
+    let mut outline: Vec<(Vec2, Vec2)> = Vec::new();
+    let mut centre = here;
+    if let Some(s) = edit {
+        let pts: Vec<Vec2> = s.shape.points().iter().map(|q| to_ref(*q)).collect();
+        let quad = matches!(s.shape, Shape::Quad { .. });
+        for (i, q) in pts.iter().enumerate() {
+            let hot = pointer.hover == Some((s.id, i)) || pointer.dragging == Some((s.id, i));
+            let radius = if hot { GUIDE_HOVER_RADIUS } else { GUIDE_POINT_RADIUS };
+            let name = label_size(&point_name(quad, i), 1.0);
+            keep_clear.push(label_area(*q, point_label_offset(radius), name, raster));
+            keep_clear.push((*q - Vec2::splat(radius + 2.0), *q + Vec2::splat(radius + 2.0)));
+            outline.push((*q, pts[(i + 1) % pts.len()]));
+        }
+        centre = to_ref(s.shape.centroid());
+    }
+    // Each quadrant, and further out in 20 px steps for when a label is in the way.
+    let candidates = (0..4usize).flat_map(|q| {
+        (0..16u8).map(move |k| {
+            let (ex, ey) = (f32::from(k % 4) * 20.0, f32::from(k / 4) * 20.0);
+            let x = if q % 2 == 0 { gap + ex } else { -gap - ex - size.x };
+            let y = if q < 2 { gap + ey } else { -gap - ey - size.y };
+            (q, k % 4 + k / 4, Vec2::new(x, y))
+        })
+    });
+    let key = |(q, extra, offset): &(usize, u8, Vec2)| {
+        let r: Area = (here + *offset, here + *offset + size);
+        let room = r.0.x.min(r.0.y).min(raster.x - r.1.x).min(raster.y - r.1.y);
+        let inside = room >= MARGIN;
+        let clear = !keep_clear.iter().any(|k| overlaps(r, *k, MARGIN));
+        let off_outline = !outline.iter().any(|(a, b)| crosses_area(*a, *b, r, MARGIN));
+        let outward = (*offset + size / 2.0).dot(here - centre) > 0.0;
+        let room = room.min(48.0).floor() as i32;
+        (inside, clear, off_outline, std::cmp::Reverse(*extra), room, outward, std::cmp::Reverse(*q))
+    };
+    let offset = candidates.max_by_key(key).map_or(Vec2::splat(gap), |(_, _, o)| o);
+    Guide::Label { at, offset, text, color: rgba(OUTLINE) }
 }
 
 /// A selected surface's outline: accent, the primary brighter and thicker, warning colour when
@@ -363,7 +436,7 @@ fn handles(g: &mut Vec<Guide>, st: &EditorState, s: &Surface, pointer: &Pointer,
             let color = with_alpha(GUIDE_FLASH, level);
             g.push(Guide::Ring { at, radius: GUIDE_HOVER_RADIUS + 6.0, width: GUIDE_FLASH_WIDTH, color, halo: true });
         }
-        let offset = Vec2::new(radius + 4.0, -radius - 34.0);
+        let offset = point_label_offset(radius);
         g.push(Guide::Label { at, offset, text: point_name(quad, i), color: rgba(c) });
     }
     for e in 0..n {

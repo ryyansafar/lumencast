@@ -96,7 +96,8 @@ impl Shortcut {
     pub fn label(&self, mac: bool) -> String {
         let key = match self.key {
             // Spelled out: none of the bundled fonts has ⌫.
-            Key::Delete | Key::Backspace => "Delete".to_string(),
+            Key::Delete => "Delete".to_string(),
+            Key::Backspace => if mac { "Delete" } else { "Backspace" }.to_string(),
             Key::Slash if self.shift => {
                 return if self.cmd { format!("{}?", if mac { "⌘" } else { "Ctrl+" }) } else { "?".into() }
             }

@@ -56,7 +56,7 @@ pub enum Guide {
     Fill { points: Vec<Vec2>, color: Rgba },
 }
 
-/// Everything drawn over one projector's output.
+/// Everything drawn over one projector's output, in order (labels always last, on top).
 #[derive(Clone, Debug, PartialEq)]
 pub struct GuideSet {
     pub guides: Vec<Guide>,
@@ -200,7 +200,9 @@ pub(crate) fn primitives(set: &GuideSet, size: [u32; 2]) -> Vec<Prim> {
     let core = |width: f32| (width * u).max(1.0);
     let (k, hp) = crosshair_widths(u);
     let (k, hp) = (k as f32, hp as f32);
-    for g in &set.guides {
+    // Labels last, so no line or crosshair ever runs across their text.
+    let is_label = |g: &&Guide| matches!(g, Guide::Label { .. });
+    for g in set.guides.iter().filter(|g| !is_label(g)).chain(set.guides.iter().filter(is_label)) {
         match g {
             Guide::Path { points, closed, width, color, halo } => {
                 let px: Vec<Vec2> = points.iter().map(|p| to_pixels(*p, size)).collect();

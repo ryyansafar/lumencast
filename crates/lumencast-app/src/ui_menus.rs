@@ -287,3 +287,27 @@ fn masks_come_from_the_menus_and_keys_and_locked_surfaces_keep_their_shape() {
     assert_eq!(points(&h, 3), locked, "the locked surface was not scaled");
     assert!(crate::guides::selection_bounds(&h.state().st).unwrap().1.x < hi.x, "the other one was");
 }
+
+#[test]
+fn the_mask_tool_finishes_an_outline_with_enter_as_a_mask() {
+    if !gpu_available() {
+        return eprintln!("no GPU; skipping");
+    }
+    let mut h = editor(MenuStyle::Native);
+    key(&mut h, Key::M, Modifiers::NONE);
+    for p in [Vec2::new(0.62, 0.05), Vec2::new(0.66, 0.05), Vec2::new(0.66, 0.25), Vec2::new(0.62, 0.3)] {
+        let pos = at(&h, p);
+        click(&h, pos);
+        h.run_steps(24);
+    }
+    assert_eq!(h.state().canvas.pen_points(), 4);
+    key(&mut h, Key::Backspace, Modifiers::NONE);
+    assert_eq!(h.state().canvas.pen_points(), 3, "Backspace removes the last point");
+    let before = h.state().st.project.surface_count();
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let st = &h.state().st;
+    assert_eq!(st.project.surface_count(), before + 1, "Enter finished the outline");
+    let id = st.selection.primary().unwrap();
+    assert!(st.project.surface(id).unwrap().is_mask(), "a mask, not a content surface");
+    assert_eq!(st.tool, crate::state::Tool::Select);
+}

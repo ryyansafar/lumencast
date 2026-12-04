@@ -23,7 +23,7 @@ use crate::textures::fit_rect;
 use crate::theme::*;
 use crate::transform::BoxHandle;
 
-mod mask;
+pub(crate) mod mask;
 
 /// Handle ring radius (22 px diameter), on hover 26 px.
 pub(crate) const HANDLE_RADIUS: f32 = 11.0;
@@ -222,10 +222,13 @@ impl Canvas {
         if resp.secondary_clicked() {
             self.menu = resp.interact_pointer_pos().map(|pos| Self::right_click(&frame, st, pos));
         }
+        // The transform box goes under the surfaces, so their point rings and labels stay on top.
+        if st.tool == Tool::Select {
+            self.paint_transform_box(&painter, &frame, st, resp.hover_pos());
+        }
         self.paint_surfaces(&painter, &frame, st, resp.hover_pos(), look);
         if st.tool == Tool::Select {
             self.paint_edge_handles(&painter, &frame, st);
-            self.paint_transform_box(&painter, &frame, st, resp.hover_pos());
         }
         self.paint_previews(&painter, &frame, &resp);
         resp

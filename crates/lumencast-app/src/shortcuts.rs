@@ -3,8 +3,13 @@
 //! grouped, with ⌘ on macOS and Ctrl elsewhere, and a search box. Esc or a click outside closes
 //! it. It only lists; nothing in it changes the project, so it may open in the locked Show view
 //! too (from the menu or the button; the bare `?` key does not open it there).
+//!
+//! [`markdown`] writes the same table for the docs: the shortcut tables in
+//! `docs/guide/shortcuts.md` and `CONTRIBUTING.md` are generated from it (a test fails when
+//! they are out of date; `LUMENCAST_WRITE_DOCS=1 cargo test -p lumencast-app shortcuts` rewrites
+//! them).
 
-use eframe::egui::{self, Align2, Color32, RichText, Sense, Vec2};
+use eframe::egui::{self, Align2, Color32, Rect, RichText, Sense, Vec2};
 
 use crate::actions::{Group, MAC, REGISTRY};
 use crate::app::App;
@@ -17,6 +22,8 @@ pub struct Row {
     pub keys: Vec<String>,
     pub label: &'static str,
     pub ids: Vec<&'static str>,
+    /// A mouse gesture: `keys` holds how to do it.
+    pub mouse: bool,
 }
 
 /// The overlay's lines on this platform (`mac`), filtered by `query` (label, keys or group,
@@ -26,7 +33,12 @@ pub fn rows(mac: bool, query: &str) -> Vec<Row> {
     for e in REGISTRY.iter().filter(|e| e.on.here(mac)) {
         let keys: Vec<String> = match e.how {
             Some(how) => vec![how.to_string()],
-            None => e.keys_for(mac).map(|s| s.label(mac)).collect(),
+            None => e.keys_for(mac).map(|s| s.label(mac)).fold(Vec::new(), |mut keys, k| {
+                if !keys.contains(&k) {
+                    keys.push(k);
+                }
+                keys
+            }),
         };
         if keys.is_empty() {
             continue;
@@ -41,7 +53,7 @@ pub fn rows(mac: bool, query: &str) -> Vec<Row> {
                 }
                 last.ids.push(e.id);
             }
-            _ => out.push(Row { group: e.group, keys, label, ids: vec![e.id] }),
+            _ => out.push(Row { group: e.group, keys, label, ids: vec![e.id], mouse: e.how.is_some() }),
         }
     }
     let q = query.trim().to_lowercase();
@@ -54,7 +66,7 @@ pub fn rows(mac: bool, query: &str) -> Vec<Row> {
     out
 }
 
-const PANEL: Vec2 = Vec2::new(880.0, 640.0);
+const PANEL: Vec2 = Vec2::new(880.0, 820.0);
 const KEYS_W: f32 = 168.0;
 
 impl App {
@@ -132,14 +144,32 @@ impl App {
             let cut = split.and_then(|g| Group::ALL.iter().position(|x| *x == g)).unwrap_or(Group::ALL.len());
             rows.iter().partition(|r| Group::ALL.iter().position(|x| *x == r.group).unwrap_or(0) <= cut)
         };
-        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+        let bar = egui::scroll_area::ScrollBarVisibility::AlwaysVisible;
+        let out = egui::ScrollArea::vertical().auto_shrink([false, true]).scroll_bar_visibility(bar).show(ui, |ui| {
             ui.columns(2, |cols| {
                 column(&mut cols[0], &left);
                 column(&mut cols[1], &right);
             });
         });
+        // More below: the last lines fade out instead of being cut.
+        let r = out.inner_rect;
+        if out.state.clamped_offset().y + r.height() < out.content_size.y - 1.0 {
+            fade(ui.painter(), Rect::from_min_max(egui::pos2(r.left(), r.bottom() - 40.0), r.max), BG_1);
+        }
         close
     }
+}
+
+/// A vertical fade from transparent at the top of `r` to `color` at its bottom.
+fn fade(painter: &egui::Painter, r: Rect, color: Color32) {
+    let mut mesh = egui::Mesh::default();
+    let clear = Color32::TRANSPARENT;
+    for (p, c) in [(r.left_top(), clear), (r.right_top(), clear), (r.right_bottom(), color), (r.left_bottom(), color)] {
+        mesh.colored_vertex(p, c);
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(mesh);
 }
 
 fn column(ui: &mut egui::Ui, rows: &[&Row]) {
@@ -155,16 +185,113 @@ fn column(ui: &mut egui::Ui, rows: &[&Row]) {
         ui.horizontal_top(|ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::new(KEYS_W, 20.0), Sense::hover());
             let text = r.keys.join("  ");
-            let font = if r.keys.len() == 1 && r.keys[0].contains(' ') { caption() } else { mono() };
+            let font = if r.mouse { caption() } else { mono() };
             ui.painter().with_clip_rect(rect).text(rect.left_center(), Align2::LEFT_CENTER, text, font, ACCENT);
             ui.add(egui::Label::new(RichText::new(r.label).color(TEXT_1)).wrap());
         });
     }
 }
 
+/// A Markdown table cell: keys in code spans, gestures as text.
+#[cfg(test)]
+fn cell(r: Option<&Row>) -> String {
+    match r {
+        None => "—".into(),
+        Some(r) if r.mouse => r.keys.join(", "),
+        Some(r) => r.keys.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(" "),
+    }
+}
+
+/// The overlay as Markdown, for the docs: one table per group with the macOS and the Windows /
+/// Linux keys, then the menu bar on each platform. `heading` is the Markdown heading of a group
+/// (`##`, `###`…). Only the docs test uses it.
+#[cfg(test)]
+pub fn markdown(heading: &str) -> String {
+    let (mac, other) = (rows(true, ""), rows(false, ""));
+    let mut out = String::new();
+    for g in Group::ALL {
+        out += &format!("{heading} {}\n\n| macOS | Windows / Linux | Action |\n|---|---|---|\n", g.title());
+        // A line per command: the macOS and the Windows / Linux row of the same entries.
+        let shared = |a: &Row, b: &Row| a.ids.iter().any(|id| b.ids.contains(id));
+        let mut lines: Vec<(Option<&Row>, Option<&Row>)> = Vec::new();
+        for m in mac.iter().filter(|r| r.group == g) {
+            lines.push((Some(m), other.iter().find(|o| o.group == g && shared(m, o))));
+        }
+        for o in other.iter().filter(|o| o.group == g && !mac.iter().any(|m| shared(m, o))) {
+            lines.push((None, Some(o)));
+        }
+        for (m, o) in lines {
+            let label = match (m, o) {
+                (Some(m), Some(o)) if m.label != o.label => format!("{} (Windows / Linux: {})", m.label, o.label),
+                (Some(r), _) | (None, Some(r)) => r.label.to_string(),
+                (None, None) => continue,
+            };
+            let (m, o) = (cell(m), cell(o));
+            let o = if m == o { "same".to_string() } else { o };
+            out += &format!("| {m} | {o} | {label} |\n");
+        }
+        out += "\n";
+    }
+    out += &format!("{heading} Menu bar\n\n");
+    out += "On macOS the menus are in the menu bar at the top of the screen; on Windows and Linux at the top left of the window (Alt and the underlined letter opens one: Alt+F is File).\n\n";
+    out += "| Menu | macOS | Windows / Linux |\n|---|---|---|\n";
+    use crate::actions::MenuId;
+    for menu in [MenuId::App].iter().chain(MenuId::BAR.iter()) {
+        let items = |mac: bool| -> String {
+            let list: Vec<String> = crate::menubar::sections(*menu, mac)
+                .iter()
+                .flatten()
+                .map(|e| {
+                    let label = match e.flip_label {
+                        Some(other) => format!("{} / {other}", e.label_for(mac)),
+                        None if e.id == "app.system" => "Hide Lumencast, Hide Others, Show All".to_string(),
+                        None => e.label_for(mac).to_string(),
+                    };
+                    match (e.sub, e.keys_for(mac).next()) {
+                        (Some(_), _) if e.id != "app.system" => format!("{label} ▸"),
+                        (_, Some(k)) => format!("{label} `{}`", k.label(mac)),
+                        _ => label,
+                    }
+                })
+                .collect();
+            if list.is_empty() {
+                "—".into()
+            } else {
+                list.join(", ")
+            }
+        };
+        out += &format!("| {} | {} | {} |\n", menu.title(), items(true), items(false));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const BEGIN: &str = "<!-- shortcuts:begin (generated from crates/lumencast-app/src/actions.rs) -->\n";
+    const END: &str = "<!-- shortcuts:end -->";
+
+    /// The docs carry exactly the registry's table between the markers.
+    #[test]
+    fn the_docs_list_exactly_the_registry() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for (file, heading) in [("docs/guide/shortcuts.md", "##"), ("CONTRIBUTING.md", "####")] {
+            let path = root.join(file);
+            let text = std::fs::read_to_string(&path).unwrap();
+            let (a, b) = (text.find(BEGIN).expect("begin marker"), text.find(END).expect("end marker"));
+            let want = markdown(heading);
+            let have = &text[a + BEGIN.len()..b];
+            if have != want && std::env::var("LUMENCAST_WRITE_DOCS").as_deref() == Ok("1") {
+                std::fs::write(&path, format!("{}{BEGIN}{want}{}", &text[..a], &text[b..])).unwrap();
+                continue;
+            }
+            assert!(
+                have == want,
+                "{file} is out of date: run LUMENCAST_WRITE_DOCS=1 cargo test -p lumencast-app shortcuts"
+            );
+        }
+    }
 
     #[test]
     fn the_overlay_lists_exactly_the_registry() {

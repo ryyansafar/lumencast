@@ -366,3 +366,61 @@ fn masks_get_a_dashed_outline_and_the_mask_tool_shows_what_it_draws() {
     let g = still(&st, &close);
     assert_eq!(rings(&g[&1].guides, GUIDE_CLOSE_RADIUS).len(), 1, "the Mask tool's points close like the pen's");
 }
+
+/// The readout pill, as a box in reference pixels on a `[w, h]` raster at Medium.
+fn readout_box(g: &[Guide], size: [u32; 2]) -> (Vec2, Vec2) {
+    let px = Vec2::new(size[0] as f32, size[1] as f32) / unit(size, 1.0);
+    g.iter()
+        .find_map(|x| match x {
+            Guide::Label { at, offset, text, .. } if text.starts_with("X ") => {
+                let lo = *at * px + *offset;
+                Some((lo, lo + label_size(text, 1.0)))
+            }
+            _ => None,
+        })
+        .expect("a readout")
+}
+
+#[test]
+fn the_readout_stays_on_the_raster_and_off_the_points_label_and_ring() {
+    let mut st = editor();
+    let size = [st.current().width, st.current().height];
+    let px = Vec2::new(size[0] as f32, size[1] as f32);
+    // Corners pushed close to every raster edge and corner, plus the sample's own corners.
+    let spots = [
+        [Vec2::new(0.06, 0.08), Vec2::new(0.60, 0.08), Vec2::new(0.60, 0.90), Vec2::new(0.06, 0.90)],
+        [Vec2::new(0.01, 0.01), Vec2::new(0.99, 0.01), Vec2::new(0.99, 0.99), Vec2::new(0.01, 0.99)],
+        [Vec2::new(0.30, 0.97), Vec2::new(0.70, 0.97), Vec2::new(0.70, 0.995), Vec2::new(0.30, 0.995)],
+    ];
+    for corners in spots {
+        st.project.surface_mut(1).unwrap().shape = Shape::Quad { corners };
+        for (i, corner) in corners.iter().enumerate() {
+            let drag = Pointer { dragging: Some((1, i)), ..Pointer::default() };
+            let g = &still(&st, &drag)[&1].guides;
+            let (lo, hi) = readout_box(g, size);
+            assert!(lo.cmpge(Vec2::ZERO).all() && hi.cmple(px).all(), "corner {i} at {corner:?}: {lo:?}..{hi:?}");
+            let at = *corner * px;
+            let name = point_name(true, i);
+            let label = g
+                .iter()
+                .find_map(|x| match x {
+                    Guide::Label { offset, text, .. } if *text == name => Some(*offset),
+                    _ => None,
+                })
+                .unwrap();
+            let l_lo = (at + label).clamp(Vec2::ZERO, px - label_size(&name, 1.0));
+            let l_hi = l_lo + label_size(&name, 1.0);
+            let apart = hi.x <= l_lo.x || l_hi.x <= lo.x || hi.y <= l_lo.y || l_hi.y <= lo.y;
+            assert!(apart, "corner {i} at {corner:?}: the readout covers its label");
+            let nearest = at.clamp(lo, hi);
+            assert!((nearest - at).length() > GUIDE_ACTIVE_RADIUS + 2.0, "corner {i}: the readout touches the ring");
+        }
+    }
+    // In the open the pill sits below right, outside the surface.
+    st.project.surface_mut(1).unwrap().shape =
+        Shape::Quad { corners: [Vec2::new(0.2, 0.2), Vec2::new(0.5, 0.2), Vec2::new(0.5, 0.6), Vec2::new(0.2, 0.6)] };
+    let drag = Pointer { dragging: Some((1, 2)), ..Pointer::default() };
+    let (lo, _) = readout_box(&still(&st, &drag)[&1].guides, size);
+    let at = Vec2::new(0.5, 0.6) * px;
+    assert!(lo.x > at.x && lo.y > at.y, "below right of BR: {lo:?}");
+}

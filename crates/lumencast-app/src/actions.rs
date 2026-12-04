@@ -615,13 +615,21 @@ pub static REGISTRY: &[Entry] = &[
     Entry::new("surface.polygon", "Convert to Polygon", G::Selection, S::Select, &[])
         .does(Action::ConvertToPolygon)
         .menu(M::Surface, 3),
-    mouse("mouse.add", G::Selection, "Shift-click or ⌘-click", "Add a surface to the selection, or remove it"),
+    mouse("mouse.add", G::Selection, "Shift-click, Cmd/Ctrl-click", "Add a surface to the selection, or remove it"),
     mouse(
         "mouse.marquee",
         G::Selection,
         "Drag on empty canvas",
         "Select what the box touches (Alt: only inside, Shift: add)",
     ),
+    mouse(
+        "mouse.list",
+        G::Selection,
+        "Click, Cmd/Ctrl-click, Shift-click in the list",
+        "Select, add or remove, select a range",
+    ),
+    mouse("mouse.rename", G::Selection, "Double-click a name in the list", "Rename (Enter keeps it, Esc cancels)"),
+    mouse("mouse.eye", G::Selection, "Click the eye in the list", "Hide or show the surface"),
     // Points and guides.
     Entry::new("points.next", "Pick the next corner, then edge", G::Points, S::Points, &[k(Key::Tab)])
         .does(Action::NextHandle),
@@ -647,7 +655,12 @@ pub static REGISTRY: &[Entry] = &[
     Entry::new("pen.finish", "Finish the shape", G::Drawing, S::Pen, &[k(Key::Enter)]).does(Action::PenFinish),
     Entry::new("pen.undo", "Remove the last point", G::Drawing, S::Pen, &[k(Key::Backspace)]).does(Action::PenUndo),
     Entry::new("pen.cancel", "Cancel the shape", G::Drawing, S::Pen, &[k(Key::Escape)]).does(Action::PenCancel),
-    mouse("mouse.pen", G::Drawing, "Click", "Add a point (click the first point or double-click to finish)"),
+    mouse(
+        "mouse.pen",
+        G::Drawing,
+        "Click with Draw shape",
+        "Add a point (click the first point or double-click to finish)",
+    ),
     mouse("mouse.rect", G::Drawing, "Drag with Rectangle", "Draw a four-corner surface"),
     mouse("mouse.mask", G::Drawing, "Drag or click with Mask", "Draw a mask: black over everything on its projector"),
     // Show view.
@@ -660,7 +673,7 @@ pub static REGISTRY: &[Entry] = &[
         .does(Action::Unlock)
         .menu(M::View, 0)
         .show(),
-    mouse("mouse.unlock", G::Show, "Hold Hold to unlock", "Unlock and go back to the Map view"),
+    mouse("mouse.unlock", G::Show, "Press and hold \"Hold to unlock\"", "Unlock and go back to the Map view (0.8 s)"),
     // Output windows (their own keys, while one has the keyboard).
     Entry::new("outwin.blackout", "Blackout on / off", G::Outputs, S::OutputWindow, &[k(Key::B), cmd(Key::B)])
         .does(Action::Blackout)

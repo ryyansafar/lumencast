@@ -299,9 +299,13 @@ impl App {
         ui.scope_builder(
             egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)),
             |ui| {
-                ui.spacing_mut().button_padding = egui::vec2(GAP_8, GAP_4);
                 ui.spacing_mut().item_spacing.x = 0.0;
-                egui::MenuBar::new().ui(ui, |ui| {
+                // egui's menu style shrinks the padding to 2 px; keep the GAP_8 `bar_width` reserves.
+                let style = |s: &mut egui::Style| {
+                    egui::containers::menu::menu_style(s);
+                    s.spacing.button_padding = egui::vec2(GAP_8, GAP_4);
+                };
+                egui::MenuBar::new().style(style).ui(ui, |ui| {
                     for menu in MenuId::BAR {
                         let button = egui::Button::new(title(menu, alt)).frame_when_inactive(false);
                         let (resp, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {

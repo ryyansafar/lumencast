@@ -277,71 +277,6 @@ fn ui_snapshots() {
         save(&mut h, "17_three_selected.png");
     }
 
-    // 18. The Keyboard shortcuts overlay (?).
-    {
-        let mut h = sample_harness(false);
-        h.state_mut().ui.shortcuts_open = true;
-        h.run_steps(5);
-        save(&mut h, "18_shortcuts_overlay.png");
-    }
-
-    // 19. The projector while a corner is dragged: full crosshair, the ring, the two edges at the
-    //     corner thickened and the X / Y readout in projector pixels.
-    {
-        let mut h = sample_harness(false);
-        h.state_mut().st.select_surface(Some(1));
-        h.run_steps(2);
-        let corner = h.state().st.project.surface(1).unwrap().shape.points()[2];
-        let from = raster_pos(&h, corner);
-        hold_drag(&mut h, from, from + egui::vec2(30.0, 16.0));
-        save(&mut h, "19_corner_drag_editor.png");
-        save_projector(&h, "19_projector_corner_drag.png");
-    }
-
-    // 20. The projector while a whole surface is dragged: the 18 % tint and the centre crosshair.
-    {
-        let mut h = sample_harness(false);
-        h.state_mut().st.select_surface(Some(2));
-        h.run_steps(2);
-        let c = h.state().st.project.surface(2).unwrap().shape.centroid();
-        let from = raster_pos(&h, c);
-        hold_drag(&mut h, from, from + egui::vec2(-40.0, -20.0));
-        save_projector(&h, "20_projector_surface_drag.png");
-    }
-
-    // 21. Dragging the right edge of the wall by its middle handle (editor and projector).
-    {
-        let mut h = sample_harness(false);
-        h.state_mut().st.select_surface(Some(1));
-        h.run_steps(2);
-        let pts = h.state().st.project.surface(1).unwrap().shape.points().to_vec();
-        let from = raster_pos(&h, (pts[1] + pts[2]) / 2.0);
-        hold_drag(&mut h, from, from + egui::vec2(36.0, 0.0));
-        save(&mut h, "21_edge_drag.png");
-        save_projector(&h, "21_projector_edge_drag.png");
-    }
-
-    // 22. The transform box around a multi-selection (canvas only).
-    {
-        let mut h = sample_harness(false);
-        h.state_mut().st.selection.set([2, 3]);
-        h.run_steps(5);
-        save(&mut h, "22_transform_box.png");
-    }
-
-    // 23. The Windows / Linux layout: the menu bar at the top left, Edit open.
-    {
-        let mut h = sample_harness(false);
-        h.state_mut().menu_style = MenuStyle::InWindow;
-        h.run_steps(3);
-        let edit = widget_rects(&h).into_iter().find(|(l, r)| l == "Edit" && r.top() < 48.0).map(|(_, r)| r);
-        if let Some(r) = edit {
-            click(&h, r.center());
-        }
-        h.run_steps(4);
-        save(&mut h, "23_menu_bar_windows_linux.png");
-    }
-
     // 13. The output popover of a projector on a display that is not connected.
     {
         let mut h = sample_harness(false);
@@ -395,6 +330,86 @@ fn ui_snapshots() {
         h.state_mut().room.from_viewer = true;
         h.run_steps(6);
         save(&mut h, "21_room_from_viewer.png");
+    }
+
+    // 22. The Keyboard shortcuts overlay (?).
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().ui.shortcuts_open = true;
+        h.run_steps(5);
+        save(&mut h, "22_shortcuts_overlay.png");
+    }
+
+    // 23. The projector while a corner is dragged: full crosshair, the ring, the two edges at the
+    //     corner thickened and the X / Y readout in projector pixels.
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().st.select_surface(Some(1));
+        h.run_steps(2);
+        let corner = h.state().st.project.surface(1).unwrap().shape.points()[2];
+        let from = raster_pos(&h, corner);
+        hold_drag(&mut h, from, from + egui::vec2(30.0, 16.0));
+        save(&mut h, "23_corner_drag_editor.png");
+        save_projector(&h, "23_projector_corner_drag.png");
+    }
+
+    // 24. The projector while a whole surface is dragged: the 18 % tint and the centre crosshair.
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().st.select_surface(Some(2));
+        h.run_steps(2);
+        let c = h.state().st.project.surface(2).unwrap().shape.centroid();
+        let from = raster_pos(&h, c);
+        hold_drag(&mut h, from, from + egui::vec2(-40.0, -20.0));
+        save_projector(&h, "24_projector_surface_drag.png");
+    }
+
+    // 25. Dragging the right edge of the wall by its middle handle (editor and projector).
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().st.select_surface(Some(1));
+        h.run_steps(2);
+        let pts = h.state().st.project.surface(1).unwrap().shape.points().to_vec();
+        let from = raster_pos(&h, (pts[1] + pts[2]) / 2.0);
+        hold_drag(&mut h, from, from + egui::vec2(36.0, 0.0));
+        save(&mut h, "25_edge_drag.png");
+        save_projector(&h, "25_projector_edge_drag.png");
+    }
+
+    // 26. The transform box around a multi-selection (canvas only).
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().st.selection.set([2, 3]);
+        h.run_steps(5);
+        save(&mut h, "26_transform_box.png");
+    }
+
+    // 27. The Windows / Linux layout: the menu bar at the top left, Edit open.
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().menu_style = MenuStyle::InWindow;
+        h.run_steps(3);
+        let edit = widget_rects(&h).into_iter().find(|(l, r)| l == "Edit" && r.top() < 48.0).map(|(_, r)| r);
+        if let Some(r) = edit {
+            click(&h, r.center());
+        }
+        h.run_steps(4);
+        save(&mut h, "27_menu_bar_windows_linux.png");
+    }
+
+    // 28. The Windows / Linux Surface menu with a mask selected: New Mask (M), Make Content.
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().menu_style = MenuStyle::InWindow;
+        command(&mut h, "role 2 mask");
+        h.state_mut().st.select_surface(Some(2));
+        h.run_steps(3);
+        let surface = widget_rects(&h).into_iter().find(|(l, r)| l == "Surface" && r.top() < 48.0).map(|(_, r)| r);
+        if let Some(r) = surface {
+            click(&h, r.center());
+        }
+        h.run_steps(4);
+        save(&mut h, "28_surface_menu_mask.png");
     }
 
     // Each scene as the projector shows it, on a full-raster wall 3.2 x 1.8 m.

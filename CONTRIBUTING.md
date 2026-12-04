@@ -27,7 +27,9 @@ open target/Lumencast.app --args show.ron
 ```
 
 The script writes the Info.plist (bundle id `org.lumencast.editor`, the camera usage text), turns
-`docs/logo.svg` into the icon and signs the bundle ad hoc. It assembles the bundle in a temporary
+`docs/logo.svg` into the icon, copies `docs/guide` into `Contents/Resources/guide` (Help ▸ User
+Guide opens it from there; outside a bundle it looks beside the binary, then in the source tree)
+and signs the bundle ad hoc. It assembles the bundle in a temporary
 folder and moves it into place, so a copy that is running is never overwritten: the previous
 bundle is moved to `target/Lumencast.app.old` (or a dated `.old-…` while a copy may still run).
 
@@ -49,7 +51,7 @@ cargo test --workspace
 ## Where things live
 
 - `lumencast-core`: the project file format (`project.rs`, `surface.rs`) and the command language (`command.rs`). If you change the file format, bump `PROJECT_FORMAT`.
-- `lumencast-render`: wgpu passes. Every view reads the per-projector output textures produced by `Engine`. `media.rs` loads image files and takes camera frames from the host (`Engine::live`); the renderer never talks to a camera itself. `guides.rs` draws the projector guides the host hands over as plain data (`Engine::guides`) on top of the output; `Engine::clean_output` is the same frame without them. Nothing but the editor sets guides, so `lumencast-cli render`, the player and offline snapshots never show them.
+- `lumencast-render`: wgpu passes. Every view reads the per-projector output textures produced by `Engine`. `media.rs` loads image files and takes camera frames from the host (`Engine::live`); the renderer never talks to a camera itself. `guides.rs` draws the projector guides the host hands over as plain data (`Engine::guides`) on top of the output; `Engine::clean_output` is the same frame without them. Nothing but the editor sets guides, so `lumencast-cli render`, the player and offline snapshots never show them. Guides must stay legible on any content: every line, ring and crosshair is a bright core inside a dark halo, labels sit on a solid dark pill and are drawn last, and sizes are reference pixels scaled by the raster height / 1080 times the Guide size (`unit`). `guide_shapes.rs` has the text and fill geometry, `guide_pass.rs` the GPU pass. `tests/gpu_guides.rs` measures the core / surroundings contrast (at least 3:1) over white, black, grey, saturated colours, the test card, noise, stripes and plasma, and writes `design/screenshots/guides/` for a visual check.
 - Trompe-l'œil (`design/TROMPE_LOEIL.md`): `lumencast-core/src/scene.rs` holds the Scene presets and Quick placement (a surface's real size and the viewer, `Surface::world`); `command_scene.rs` the `scene`, `viewer`, `size` and `role` commands. `lumencast-render/src/trompe.rs` and `shaders/trompe.wgsl` draw a Scene into the surface's content texture by tracing a ray from the viewer's eye through every wall point (surface frame in metres: x right, y up, wall at z = 0, viewer at z = +distance). There is one pipeline per preset (the `PRESET` override); what is the same for every pixel (cubes, bricks in flight) is computed on the CPU each frame and passed in the uniforms. Keep each preset at or under about 2 ms per 1024 x 576 frame on an M2: `cargo run --release -p lumencast-render --example scene_timing`. `tests/gpu_scenes.rs` checks every preset (lit, finite, repeatable), parallax direction, masks and React. Masks (`Role::Mask`) are drawn black after all content of their projector, whatever the list order; `Projector::draw_order` and `hit_test` follow that.
 - `lumencast-camera`: webcam capture (nokhwa: AVFoundation, Media Foundation, V4L2) on background threads, keeping only the newest frame, plus the movement meter used by React to movement. `network.rs` and `mjpeg.rs` add network cameras: a camera name starting with `http://` is an MJPEG stream or still-picture address (ESP32-CAM, phone apps), with the same `Camera` API and statuses. No GPU or UI code.
 - `lumencast-sensors`: the sensor bus. JSON lines on UDP 9100, a WebSocket on 9101 and OSC on UDP 9000 feed a device registry (Live / Silent / Error, mounts) that the host reads with `SensorBus::snapshot()` each frame; `PeopleMerger` merges people from every source in room metres. The wire format is `crates/lumencast-sensors/PROTOCOL.md`: change it there first, and keep it backwards compatible.
@@ -57,11 +59,12 @@ cargo test --workspace
 - `lumencast-app`: egui editor, laid out as in `design/DESIGN_SPEC.md` §4.
   - `app.rs` holds the app state, the window regions and the frame loop; `main.rs` only starts it.
   - `theme.rs` has every colour, size and radius token and the egui style; `widgets.rs` the small shared widgets. Do not use colour literals elsewhere. Fonts (Space Grotesk, JetBrains Mono, a Phosphor icon subset) and their licences are in `assets/` (see `assets/README-fonts.txt`).
-  - Regions: `topbar.rs` (project menu, Save, Map | Room | Show, Guides on projector, Advanced, Blackout), `outputs_strip.rs` and `output_popover.rs` (projector chips, Health), `left_panel.rs` (Surfaces), `look.rs` (Look; `source_ui.rs` holds its source and React controls), `room_panel.rs`, `hint.rs` (hint row and the first-light path), `stage.rs` (raster, empty state, drops, output windows), `bottombar.rs` and `console.rs`, `bars.rs` (the bar under the strip), `toasts.rs`, `windows.rs` (Backups, Settings), `show_view.rs` (the locked Show screen), `first_run.rs`.
-  - `guides.rs` turns the editor state (selection, the point being dragged or under the mouse or picked with Tab, the pen) into the projector guides: outlines, point rings, labels and a full-raster crosshair. They are editor state only (`EditorState::guides`, never saved) and never shown in Show, during Blackout or in a snapshot that did not ask for them (`snapshot … guides`). `ui_guides.rs` checks on the GPU that the crosshair lands on the output pixel under the canvas handle.
-  - Selection: `selection.rs` holds the selection set (surfaces in the order picked, the last one is the primary; points of the single selected surface) and the hit tests (locked surfaces are skipped; the marquee). It is runtime state, never saved; each undo step stores the selection it was made with, so undo brings it back. `edit.rs` has every operation on the selection (delete, duplicate, copy/paste of surfaces or just their look, hide, lock, order) and `edit_shape.rs` the shape ones (move, nudge, Fit to raster, Convert to polygon, point operations), each exactly one undo step. `menus.rs` turns menu items (`menu_items.rs`) and shortcuts into one `Action` that `App::run_action` carries out, so a menu item and its key can never differ; `ui_selection.rs` checks clicks, the marquee, the menus and the shortcuts on the whole editor (GPU, skips without one).
-  - Scenes and masks in the editor: `scene_ui.rs` (the Scene controls and the Viewer block with its top-down sketch), `masks.rs` (hatched masks on the canvas, the Mask tool button, Make mask / Make content, the painted mask and scene icons), `canvas/mask.rs` (the Mask tool, M), `room_viewer.rs` (the viewer marker and View from viewer in the 3D room).
-  - `canvas.rs` is the 2D editor (`canvas_paint.rs` paints it, `canvas_tools.rs` has Rectangle and Draw shape), `room.rs` the 3D room editor, `testcard.rs` the raster test card (Identify, empty projectors), `cameras.rs` starts and stops cameras, `dropfiles.rs` handles images dropped on the canvas.
+  - Regions: `topbar.rs` (the in-window menu bar on Windows and Linux, project menu, Save, Map | Room | Show, Guides on projector, the `?` button, Advanced, Blackout), `outputs_strip.rs` and `output_popover.rs` (projector chips, Health), `left_panel.rs` (Surfaces), `look.rs` (Look; `source_ui.rs` holds its source and React controls), `room_panel.rs`, `hint.rs` (hint row and the first-light path), `stage.rs` (raster, empty state, drops, output windows), `bottombar.rs` and `console.rs`, `bars.rs` (the bar under the strip), `toasts.rs`, `windows.rs` (Backups, Settings), `show_view.rs` (the locked Show screen), `first_run.rs`.
+  - The **action registry** (`actions.rs`) is the one table of every command: id, label, keys, group, when its key works, whether the locked Show view allows it and where it sits in the menu bar. The keyboard (`keys.rs`), the menu bar (`menubar.rs`; the native macOS menu, built with muda, in `native_menu.rs`), the right-click menus (`menu_items.rs`) and the `?` overlay (`shortcuts.rs`) all read it, and `App::run_action` (`actions_run.rs`) carries every action out. Add a command there, never as a separate key check. `menubar_tests.rs` checks unique ids and keys in every situation, that every key reaches its action and that Show keeps only its actions; `ui_menus.rs` drives the menus, the overlay, the side handles and the transform box on the whole editor (GPU). `help.rs` has User Guide, Report a Problem, About, Import Image and Export Snapshot.
+  - `guides.rs` turns the editor state (selection, the point being dragged or under the mouse or picked with Tab, the pen) into the projector guides: outlines, point rings, labels and a full-raster crosshair. What lights up for each interaction (hover, press, surface drag tint, edges, transform drag, nudge flash, list pick pulse) is in the table at the top of the file; the timed ones live in `guide_fx.rs` and honour Reduce motion. The `X … Y …` readout picks the quadrant around the point that stays on the raster and off the point labels and rings. Unit tests are in `guides_tests.rs`. They are editor state only (`EditorState::guides`, never saved) and never shown in Show, during Blackout or in a snapshot that did not ask for them (`snapshot … guides`). `ui_guides.rs` checks on the GPU that the crosshair lands on the output pixel under the canvas handle.
+  - Selection: `selection.rs` holds the selection set (surfaces in the order picked, the last one is the primary; points of the single selected surface) and the hit tests (locked surfaces are skipped; the marquee). It is runtime state, never saved; each undo step stores the selection it was made with, so undo brings it back. `edit.rs` has every operation on the selection (delete, duplicate, copy/paste of surfaces or just their look, hide, lock, order) and `edit_shape.rs` the shape ones (move, nudge, Fit to raster, Convert to polygon, point operations), each exactly one undo step. menu items (`menu_items.rs`), keys and the menu bar all give one registry `Action` to `App::run_action`, so a menu item and its key can never differ; `ui_selection.rs` checks clicks, the marquee, the menus and the shortcuts on the whole editor (GPU, skips without one).
+  - Scenes and masks in the editor: `scene_ui.rs` (the Scene controls and the Viewer block with its top-down sketch), `masks.rs` (hatched masks on the canvas, the Mask tool button, the painted mask and scene icons), `canvas/mask.rs` (the Mask tool; its key M is `tool.mask` and Make Mask / Make Content is `surface.mask` in the registry), `room_viewer.rs` (the viewer marker and View from viewer in the 3D room).
+  - `canvas.rs` is the 2D editor (`canvas_paint.rs` paints it, `canvas_tools.rs` has Rectangle and Draw shape, `canvas_handles.rs` the side handles and the transform box, whose math is in `transform.rs`), `room.rs` the 3D room editor, `testcard.rs` the raster test card (Identify, empty projectors), `cameras.rs` starts and stops cameras, `dropfiles.rs` handles images dropped on the canvas.
   - `autosave.rs` (autosave, backups, recovery, revert calibration) and `prefs.rs` have no UI code and are unit-tested; `project_io.rs` wires them into the editor. `control.rs` answers the control socket and refuses changes while the show is locked (`gate`).
   - The **stability rule** (spec §3.4): Advanced may only fill a reserved slot or append at the end of a panel. `ui_checks.rs` fails if toggling Advanced moves any control or the stage, and fuzzes the Show lock; both need a GPU and skip without one.
 - `lumencast-cli`: the lite player.
@@ -69,41 +72,145 @@ cargo test --workspace
 
 ### Mouse and keyboard in the editor
 
-Cmd on macOS, Ctrl on Windows and Linux. No shortcut fires while a text field (rename, the console) has the keyboard or while a menu is open; Show refuses every one of them except Blackout and Unlock.
+Cmd on macOS, Ctrl on Windows and Linux. No shortcut fires while a text field (rename, the console) has the keyboard or while a menu is open; Show refuses every one of them except Blackout and Unlock (and Save, Quit, Help and the window keys).
 
-| Mouse | Map view (Adjust tool) |
-|---|---|
-| Click a surface | select only it |
-| Shift-click, Cmd/Ctrl-click a surface | add it to the selection or remove it |
-| Click empty raster | select nothing |
-| Drag on empty raster | marquee: selects surfaces whose outline it touches; Alt: only those fully inside; Shift: adds |
-| Drag a selected surface | moves every selected surface together |
-| Double-click a surface | select only it and edit its points |
-| Click / Shift-click a handle | pick that point / add or remove points; dragging moves all picked points |
-| Right-click | menu for the surface, the point or the empty raster under the mouse (selects it first) |
-| List: click, Cmd/Ctrl-click, Shift-click, double-click | select, add or remove, select a range, rename |
+Locked surfaces ignore clicks, drags, nudges, the marquee, side handles and the transform box on the stage (clicks go through to what is below); select them from the list, or right-click them, to unlock. Masks are drawn over every content surface, so they are hit first and the marquee picks them like any surface; a locked mask lets clicks through to the content below. Make Mask / Make Content is in the surface menu and Surface menu (and Look shows Make content for a mask); duplicate, copy and paste keep the role, the scene placement and the lock. In the Room view, Shift/Cmd/Ctrl-click adds or removes and right-click works on surfaces, projector lenses and empty space. In Show, right-click offers only Blackout and Unlock.
 
-Locked surfaces ignore clicks, drags, nudges and the marquee on the stage (clicks go through to what is below); select them from the list, or right-click them, to unlock. Masks are drawn over every content surface, so they are hit first and the marquee picks them like any surface; a locked mask lets clicks through to the content below. Make mask / Make content is in the surface menu (and Look shows Make content for a mask). In the Room view, Shift/Cmd/Ctrl-click adds or removes and right-click works on surfaces, projector lenses and empty space. In Show, right-click offers only Blackout and Unlock.
+The tables below are generated from the registry (`shortcuts::markdown`); `docs/guide/shortcuts.md` has the same ones. After changing the registry run `LUMENCAST_WRITE_DOCS=1 cargo test -p lumencast-app shortcuts` to rewrite both (the test fails until they match).
 
-| Key | Action |
-|---|---|
-| Cmd+A | select all surfaces of the projector being edited |
-| Cmd+Shift+A, Esc | select none (Esc first lets go of picked points) |
-| Cmd+Shift+I | invert the selection |
-| Cmd+D | duplicate the selection (10 px right and down) |
-| Delete, Backspace | delete the selection (Undo in the toast) |
-| Cmd+C, Cmd+X, Cmd+V | copy, cut, paste surfaces with their look; each paste lands 10 px further. The copy is also put on the system clipboard as RON text, so it pastes into another Lumencast window |
-| Cmd+Alt+C, Cmd+Alt+V | copy the primary's look, paste it onto every selected surface |
-| H | hide / show the selection |
-| L | lock / unlock the selection (Cmd+L unlocks the show) |
-| `]`, `[` | bring forward, send backward |
-| Shift+`]`, Shift+`[` | bring to front, send to back |
-| Arrows, Shift+arrows | nudge the picked points, or else the selection, by 1 / 10 projector pixels |
-| Tab, Shift+Tab | pick the next / previous point of the selected surface |
-| V, R, P, M | Adjust, Rectangle, Draw shape, Mask (drag a rectangle or click points; the new surface is a mask) |
-| G | guides on projector |
-| B, Cmd+B | blackout |
-| 1, 2, 3 | Map, Room, Show |
+<!-- shortcuts:begin (generated from crates/lumencast-app/src/actions.rs) -->
+#### Global
+
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `⌘N` | `Ctrl+N` | New |
+| `⌘O` | `Ctrl+O` | Open… |
+| `⌘S` | `Ctrl+S` | Save |
+| `⇧⌘S` | `Ctrl+Shift+S` | Save As… |
+| `⌘W` | `Ctrl+W` | Close Window |
+| `⌘Q` | `Ctrl+Q` | Quit Lumencast (Windows / Linux: Exit) |
+| `⌘,` | `Ctrl+,` | Settings… |
+| `⌘Z` | `Ctrl+Z` | Undo |
+| `⇧⌘Z` | `Ctrl+Shift+Z` | Redo |
+| `1` | same | Map |
+| `2` | same | Room |
+| `3` | same | Show (locks the show) |
+| `⌘0` | `Ctrl+0` | Zoom to Fit |
+| `⌃⌘F` | `F11` | Enter Full Screen |
+| `⌘M` | `Ctrl+M` | Minimize |
+| `?` `⌘?` | `?` | Keyboard Shortcuts |
+| `Esc` | same | Close the shortcuts overlay |
+
+#### Map view
+
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `V` | same | Adjust tool |
+| `R` | same | New Rectangle |
+| `P` | same | Draw Shape |
+| `M` | same | New Mask |
+| Click a surface | same | Select it (click empty canvas: select nothing) |
+| Double-click a surface | same | Edit its points |
+| Drag inside a surface | same | Move the selected surfaces |
+| Drag a coloured corner | same | Move that point (Shift-click picks several) |
+| Drag an edge's middle handle | same | Move that side (Shift: straight out) |
+| Drag a corner of the dashed box | same | Scale (Shift: keep the aspect, Alt: from the centre) |
+| Drag a side of the dashed box | same | Scale one way |
+| Drag the round handle above the box | same | Rotate (Shift: 15° steps) |
+| Right-click | same | Menu for what is under the mouse |
+| Drop a PNG or JPG | same | Show it on the surface under the mouse |
+
+#### Selection
+
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `⌘X` | `Ctrl+X` | Cut |
+| `⌘C` | `Ctrl+C` | Copy |
+| `⌘V` | `Ctrl+V` | Paste |
+| `⌘D` | `Ctrl+D` | Duplicate |
+| `Delete` | `Delete` `Backspace` | Delete |
+| `⌘A` | `Ctrl+A` | Select All |
+| `⇧⌘A` | `Ctrl+Shift+A` | Deselect |
+| `⇧⌘I` | `Ctrl+Shift+I` | Invert Selection |
+| `Esc` | same | Let go of the picked points, then the selection |
+| `⌥⌘C` | `Ctrl+Alt+C` | Copy Look |
+| `⌥⌘V` | `Ctrl+Alt+V` | Paste Look |
+| `H` | same | Hide / Show |
+| `L` | same | Lock / Unlock |
+| `]` | same | Bring Forward |
+| `[` | same | Send Backward |
+| `⇧]` | `Shift+]` | Bring to Front |
+| `⇧[` | `Shift+[` | Send to Back |
+| Shift-click, Cmd/Ctrl-click | same | Add a surface to the selection, or remove it |
+| Drag on empty canvas | same | Select what the box touches (Alt: only inside, Shift: add) |
+| Click, Cmd/Ctrl-click, Shift-click in the list | same | Select, add or remove, select a range |
+| Double-click a name in the list | same | Rename (Enter keeps it, Esc cancels) |
+| Click the eye in the list | same | Hide or show the surface |
+
+#### Points & guides
+
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `Tab` | same | Pick the next corner, then edge |
+| `⇧Tab` | `Shift+Tab` | Pick the previous corner or edge |
+| `←` `→` `↑` `↓` | same | Nudge the picked point, edge or selection 1 px |
+| `⇧←` `⇧→` `⇧↑` `⇧↓` | `Shift+←` `Shift+→` `Shift+↑` `Shift+↓` | Nudge by 10 px |
+| `G` | same | Guides on Projector |
+| Mouse over the canvas | same | The projector's crosshair follows it |
+
+#### Pen / Rectangle / Mask
+
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `Enter` | same | Finish the shape |
+| `Delete` | `Backspace` | Remove the last point |
+| `Esc` | same | Cancel the shape |
+| Click with Draw shape | same | Add a point (click the first point or double-click to finish) |
+| Drag with Rectangle | same | Draw a four-corner surface |
+| Drag or click with Mask | same | Draw a mask: black over everything on its projector |
+
+#### Show view
+
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `B` `⌘B` | `B` `Ctrl+B` | Blackout on / off |
+| `⌘L` | `Ctrl+L` | Unlock the show |
+| Press and hold "Hold to unlock" | same | Unlock and go back to the Map view (0.8 s) |
+
+#### Output windows
+
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `B` `⌘B` | `B` `Ctrl+B` | Blackout on / off |
+| `⌘L` | `Ctrl+L` | Unlock the show |
+| `Esc` | same | Leave the projector's full-screen output |
+
+#### Room view
+
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| Drag on empty space | same | Orbit |
+| Scroll | same | Zoom |
+| Click a lit surface | same | Select it |
+| Click a lens | same | Select that projector |
+| Shift-drag a lens | same | Move the projector across the room |
+| Drag a point of the selected surface | same | Move it across the walls |
+
+#### Menu bar
+
+On macOS the menus are in the menu bar at the top of the screen; on Windows and Linux at the top left of the window (Alt and the underlined letter opens one: Alt+F is File).
+
+| Menu | macOS | Windows / Linux |
+|---|---|---|
+| Lumencast | About Lumencast, Settings… `⌘,`, Hide Lumencast, Hide Others, Show All, Quit Lumencast `⌘Q` | — |
+| File | New `⌘N`, Open… `⌘O`, Open Recent ▸, Open Sample ▸, Save `⌘S`, Save As… `⇧⌘S`, Revert to Saved, Backups…, Import Image…, Export Snapshot…, Close Window `⌘W` | New `Ctrl+N`, Open… `Ctrl+O`, Open Recent ▸, Open Sample ▸, Save `Ctrl+S`, Save As… `Ctrl+Shift+S`, Revert to Saved, Backups…, Import Image…, Export Snapshot…, Close Window `Ctrl+W`, Exit `Ctrl+Q` |
+| Edit | Undo `⌘Z`, Redo `⇧⌘Z`, Cut `⌘X`, Copy `⌘C`, Paste `⌘V`, Duplicate `⌘D`, Delete `Delete`, Select All `⌘A`, Deselect `⇧⌘A`, Invert Selection `⇧⌘I`, Select Same Source, Copy Look `⌥⌘C`, Paste Look `⌥⌘V` | Undo `Ctrl+Z`, Redo `Ctrl+Shift+Z`, Cut `Ctrl+X`, Copy `Ctrl+C`, Paste `Ctrl+V`, Duplicate `Ctrl+D`, Delete `Delete`, Select All `Ctrl+A`, Deselect `Ctrl+Shift+A`, Invert Selection `Ctrl+Shift+I`, Select Same Source, Copy Look `Ctrl+Alt+C`, Paste Look `Ctrl+Alt+V`, Settings… `Ctrl+,` |
+| Surface | Adjust tool `V`, New Rectangle `R`, Draw Shape `P`, New Mask `M`, Rename, Hide / Show `H`, Lock / Unlock `L`, Make Mask / Make Content, Bring Forward `]`, Send Backward `[`, Bring to Front `⇧]`, Send to Back `⇧[`, Fit to Raster, Convert to Polygon | Adjust tool `V`, New Rectangle `R`, Draw Shape `P`, New Mask `M`, Rename, Hide / Show `H`, Lock / Unlock `L`, Make Mask / Make Content, Bring Forward `]`, Send Backward `[`, Bring to Front `Shift+]`, Send to Back `Shift+[`, Fit to Raster, Convert to Polygon |
+| View | Map `1`, Room `2`, Show (locks the show) `3`, Unlock the show `⌘L`, Advanced, Guides on Projector `G`, Guide Size ▸, Reduce Motion, Zoom to Fit `⌘0`, Enter Full Screen `⌃⌘F` | Map `1`, Room `2`, Show (locks the show) `3`, Unlock the show `Ctrl+L`, Advanced, Guides on Projector `G`, Guide Size ▸, Reduce Motion, Zoom to Fit `Ctrl+0`, Enter Full Screen `F11` |
+| Output | Add Projector, Identify, Blackout on / off `⌘B`, Revert Calibration…, Displays… | Add Projector, Identify, Blackout on / off `Ctrl+B`, Revert Calibration…, Displays… |
+| Window | Minimize `⌘M`, Zoom, Output windows ▸ | Minimize `Ctrl+M`, Zoom, Output windows ▸ |
+| Help | Keyboard Shortcuts `⌘?`, User Guide, Report a Problem | Keyboard Shortcuts, User Guide, Report a Problem, About Lumencast |
+<!-- shortcuts:end -->
 
 Agents and the console: `select 1 2 3`, `select all|none|invert` (editor only, never saved, not an undo step) and `lock S1 on|off` (saved in the project).
 

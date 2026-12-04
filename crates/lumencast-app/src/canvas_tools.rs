@@ -57,11 +57,12 @@ impl Canvas {
     }
 
     /// Enter, a click on the first point or a double-click: the pen's points become a surface
-    /// (with at least three of them).
+    /// (with at least three of them), a mask with the Mask tool.
     pub(crate) fn finish_pen(&mut self, st: &mut EditorState) {
         if self.pen.len() < 3 {
             return;
         }
+        let mask = st.tool == Tool::Mask;
         st.checkpoint();
         if let Ok(id) = st.project.add_polygon(st.projector, "", std::mem::take(&mut self.pen)) {
             if let Some(s) = st.project.surface_mut(id) {
@@ -70,6 +71,9 @@ impl Canvas {
             st.selection.select_only(id);
             st.tool = Tool::Select;
             st.status = format!("Added S{id}. Drag points to refine it.");
+            if mask {
+                crate::canvas::mask::made_a_mask(st, id);
+            }
         }
     }
 }

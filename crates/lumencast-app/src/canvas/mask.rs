@@ -20,11 +20,20 @@ impl Canvas {
         }
         // The new surface was added in the same undo step: make it a mask.
         if st.project.next_surface_id != before {
-            if let Some(s) = st.selection.primary().and_then(|id| st.project.surface_mut(id)) {
-                s.role = Role::Mask;
-                s.name = format!("Mask {}", s.id);
-                st.status = format!("Added mask S{}. It stays black over everything on this projector.", s.id);
+            if let Some(id) = st.selection.primary() {
+                made_a_mask(st, id);
             }
         }
+    }
+}
+
+/// Turns the surface the Mask tool just added into a mask (in the same undo step). Also called
+/// by `Canvas::finish_pen`, since Enter finishes the outline through the action registry,
+/// outside [`Canvas::mask_tool`].
+pub(crate) fn made_a_mask(st: &mut EditorState, id: u32) {
+    if let Some(s) = st.project.surface_mut(id) {
+        s.role = Role::Mask;
+        s.name = format!("Mask {}", s.id);
+        st.status = format!("Added mask S{}. It stays black over everything on this projector.", s.id);
     }
 }

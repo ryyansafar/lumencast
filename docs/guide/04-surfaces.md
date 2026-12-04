@@ -2,17 +2,18 @@
 
 A **surface** is a shape on a projector's picture. Light only appears inside it. You make one surface for each thing you want to light: a wall, a box face, a window, a doorway.
 
-Contents: [Tools](#the-three-tools) · [Rectangle](#rectangle) · [Draw shape](#draw-shape) · [Adjust](#adjust-edit-points-and-move) · [Nudging](#nudging-with-the-keyboard) · [The list](#the-surfaces-list) · [Order](#order-whats-on-top) · [Folded outlines](#folded-outlines) · [Masks](#masks-coming-before-the-show) · [Selection](#selection-and-menus-coming-before-the-show)
+Contents: [Tools](#the-tools) · [Rectangle](#rectangle) · [Draw shape](#draw-shape) · [Adjust](#adjust-edit-points-and-move) · [Side handles](#side-handles-move-one-edge) · [Transform box](#the-transform-box-scale-and-rotate) · [Nudging](#nudging-with-the-keyboard) · [On the projector](#what-the-projector-shows-while-you-work) · [The list](#the-surfaces-list) · [Order](#order-whats-on-top) · [Folded outlines](#folded-outlines) · [Masks](#masks) · [Selection](#selection-and-menus)
 
-## The three tools
+## The tools
 
-The **Surfaces** section on the left has three tools. The active one is highlighted.
+The **Surfaces** section on the left has four tools. The active one is highlighted. They are also in the **Surface** menu.
 
 | Tool | Key | Does |
 |---|---|---|
-| **Adjust** | V | Select surfaces, drag points, move surfaces. |
-| **Rectangle** | R | Drag out a four-corner surface. |
-| **Draw shape** | P | Click points to draw any outline. |
+| **Adjust** | V | Select surfaces, drag points and edges, move, scale and rotate surfaces. |
+| **Rectangle** | R | Drag out a four-corner surface (Surface ▸ New Rectangle). |
+| **Draw shape** | P | Click points to draw any outline (Surface ▸ Draw Shape). |
+| **Mask** | M | Drag a rectangle or click points round an object: the new surface is a [mask](#masks) (Surface ▸ New Mask). |
 
 The keys work in the Map view when you are not typing in a text field.
 
@@ -62,21 +63,67 @@ With **Adjust**:
 - **Drag a handle** (the rings on the selected surface) to move that point. Handles can be dragged only on the selected surface. They stay within a little beyond the picture's edge, so a surface can bleed off it.
 - **Drag inside** a surface to move the whole surface.
 - Rectangle handles are coloured (red, green, blue, yellow). A drawn shape's points are white rings, each with a number; point 1 has a filled centre.
-- The surface's name appears on the canvas for the selected surface, and when you hover over any surface.
+- The surface's name appears on the canvas for the selected surface, and when you hover over any surface. The surface under the mouse also gets a brighter outline, on the canvas and on the projector.
+- The mouse pointer tells you what a drag will do: a hand on a corner, resize arrows on a side handle or the box's squares, a turning arrow on the rotate handle, a move cross inside a surface.
 
 In **Advanced**, the Look section ends with a table of **Points (projector pixels)**. Each row (TL, TR, BR, BL, or 1, 2, 3…) has x and y boxes you can drag or type into.
+
+## Side handles: move one edge
+
+The surface you edit (one surface selected) has a small **dot in the middle of every edge**, between its corners.
+
+- **Drag a dot** to move that whole side: both of its corners follow the mouse together, so you can push one side of a surface out to the edge of a wall without touching the others.
+- Hold **Shift** while dragging to move the side **straight out** (along the line at right angles to it), without sliding it sideways.
+- **Click a dot** (or press **Tab** until it is picked: Tab goes through the corners, then the edges) to pick that edge for the arrow keys: an arrow moves it by 1 projector pixel, Shift+arrow by 10.
+
+Each drag is one undo step. On the projector the edge thickens while you hover or drag it, and the crosshair goes through its middle with an `X … Y …` readout.
+
+## The transform box: scale and rotate
+
+With one or more surfaces selected, a **dashed box** surrounds them on the canvas (never on the projector), with eight small squares and a round handle above it.
+
+| Drag | Does | Hold |
+|---|---|---|
+| A **corner square** | Scales the selection from the opposite corner | **Shift** keeps the proportions, **Alt** scales from the centre |
+| A **side square** | Stretches it one way only | **Alt** stretches from the centre |
+| The **round handle** above the box | Rotates the selection around its centre | **Shift** turns in 15° steps |
+
+It works on several surfaces at once: they scale and turn together, around the middle of the whole selection. Each drag is one undo step, and points never go further than half a picture past its edge. On the projector the selection stays outlined and the crosshair marks its centre while you drag. [Locked](#selection-and-menus) surfaces are left out of the box and keep their shape.
 
 ## Nudging with the keyboard
 
 The arrow keys make exact moves. They work while the pointer is over the canvas, or when no text field has focus.
 
 1. Select a surface.
-2. Optional: press **Tab** to pick a point, **Shift+Tab** to pick the previous point. The picked point shows a dot.
-3. Press an arrow key. It moves the picked point by **1 projector pixel**. **Shift+arrow** moves it by **10**.
+2. Optional: press **Tab** to pick a point, **Shift+Tab** to pick the previous point. After the last corner, Tab goes on to the edges (see [Side handles](#side-handles-move-one-edge)). The picked point shows a dot.
+3. Press an arrow key. It moves the picked point (or edge) by **1 projector pixel**. **Shift+arrow** moves it by **10**.
 4. If no point is picked, the arrows move the whole surface by the same amounts.
 5. **Esc** lets go of the picked point. Dragging a handle also picks it, so you can drag roughly and then fine-tune with the arrows.
 
-Every nudge can be undone. With Advanced on, the line above the canvas shows the point and its x, y in pixels.
+Every nudge can be undone, and what moved flashes briefly on the projector so you can find it on the wall. With Advanced on, the line above the canvas shows the point and its x, y in pixels.
+
+## What the projector shows while you work
+
+With **Guides on projector** on (top bar, or **G**), the projector highlights whatever you touch on the canvas, so you can work while looking at the wall. The guides have a dark edge round every line and a dark backing behind every label, so they stay visible on white, black, colours and busy pictures.
+
+| On the canvas | On the projector |
+|---|---|
+| Mouse over the canvas, nothing else going on | A crosshair across the whole picture at the mouse |
+| Hover a surface | Its outline goes from dim to bright |
+| Hover a corner, or an edge's dot | The corner's ring grows with a short cross; the edge thickens |
+| Press and drag a corner or an edge | Full crosshair, a ring that pulses once, the edges at the corner thicken, and an `X … Y …` readout in projector pixels beside it (placed where it stays on the picture and clear of the corner's label) |
+| Drag whole surfaces | A light tint over them and a crosshair at their centre |
+| Several surfaces selected | All outlined; the primary one brighter |
+| Rectangle, Draw shape, Mask | A crosshair at the mouse; a ring on the first point when a click there closes the shape |
+| Arrow-key nudge | A short flash on what moved |
+| Pick a surface in the list | A short pulse on it, so you can find it on the wall |
+| Masks (not selected) | A dashed outline, since they are black on the wall |
+
+Nothing moves or blinks when you are not doing anything. Guides never appear in the Show view, during Blackout, or in exported snapshots.
+
+**Guide size**: in **Settings** (and **View ▸ Guide Size**) choose **Small**, **Medium** (the default) or **Large**. Guides scale with the projector's resolution, so they look the same on a 720p and a 4K projector; choose Large when the wall is far away. At Medium the labels are about 21 pixels tall on a 1080p projector, readable from about 5 m.
+
+**Reduce motion** (Settings, or **View ▸ Reduce Motion**): no pulses or fades; flashes stay steady for the same short time.
 
 ## The surfaces list
 
@@ -85,7 +132,7 @@ The left panel lists the selected projector's surfaces. Each row shows: an **eye
 - Click a row to select the surface and switch to **Adjust**.
 - The **eye** shows or hides the surface on the projector ("Show or hide on the projector"). Hidden surfaces have dim names and a dim outline on the canvas.
 - **Rename:** double-click the name (or use **…** then **Rename**). Type the new name, press **Enter** to keep it, or **Esc** to cancel.
-- **Duplicate** (button, or **⌘D**) copies the selected surface, nudged slightly down and right, named "NAME copy". It keeps the look, the React settings and the brightness.
+- **Duplicate** (button, or **⌘D**) copies the selected surface, nudged slightly down and right, named "NAME copy". It keeps the look, the React settings, the brightness, whether it is a mask, its Scene placement and its lock.
 - **…** (more) menu: **Rename**, **Bring to front**, **Send to back**, **Delete**.
 - **Delete** also works with the Delete or Backspace key (in Adjust, not while drawing). A toast "NAME deleted" has an **Undo** button.
 
@@ -95,18 +142,30 @@ The list shows about six rows at once and scrolls.
 
 Surfaces are drawn in list order: lower rows first, so **later rows appear on top**. **Bring to front** moves a surface to the end of the list (on top); **Send to back** moves it to the start.
 
-Where surfaces overlap, a surface on top covers the ones below it, scaled by its Brightness. Use this to cut a hole in a wall surface: draw an object's outline on top of the wall and set the top surface to **Solid colour** black with Brightness 1. This hides the wall's light behind the object. This is a manual workaround until real masks exist.
+Where surfaces overlap, a surface on top covers the ones below it, scaled by its Brightness. To keep light off an object in front of a wall, use a [mask](#masks): masks are always drawn on top, whatever their place in the list.
 
 ## Folded outlines
 
 If two edges of a surface cross (a "bow-tie" rectangle, or a folded shape), its outline turns amber, its points get an amber halo, and the hint says "This outline crosses itself. Move the highlighted point." Move the point that has crossed.
 
-## Masks (coming before the show)
+## Masks
 
-**Coming before the show.** A **Mask surface**, made with the **M** key: a shape that lights nothing and hides what lies under it, for objects standing in front of the wall (a speaker stack, a person's chair, a plant). Until it ships, use the black-surface workaround above.
+A **mask** is a surface that lights nothing: it stays **black over everything on its projector**, whatever its place in the list. Use it for objects standing in front of the wall (a speaker stack, a chair, a plant), so the wall's picture does not land on them.
 
-## Selection and menus (coming before the show)
+- **New mask:** press **M** (or the **Mask** tool, or **Surface ▸ New Mask**), then drag a rectangle over the object or click points round it like Draw shape (Enter, double-click or a click on the first point finishes; Backspace removes the last point; Esc cancels).
+- **Turn a surface into a mask** and back: **Surface ▸ Make Mask / Make Content**, or the same item in the right-click menu. With several surfaces selected it changes them all (Make Content appears when every selected one is a mask already).
+- On the canvas a mask is hatched. On the projector, when it is not selected, it has a dashed outline. Its side handles, the transform box, locking, copy, paste and duplicate work as for any surface.
+- Masks are clicked first where they overlap other surfaces, since they are on top. Lock a mask (**L**) to click through it to the surface below.
 
-**Coming before the show.** Today you select one surface at a time. Planned: shift-click and marquee selection, select all (⌘A), invert selection (⌘Shift+I), copy and paste, lock and hide, and right-click context menus. See the table at the end of [Shortcuts](shortcuts.md).
+![A mask over the box](../../design/screenshots/19_canvas_mask.png)
+
+## Selection and menus
+
+- **Click** a surface to select it; **Shift-click** or **⌘-click** (Ctrl-click on Windows and Linux) adds or removes one; **drag on empty canvas** draws a box that selects what it touches (hold **Alt** for only what is fully inside, **Shift** to add).
+- **⌘A** selects all, **⇧⌘A** none, **⇧⌘I** inverts; **Esc** lets go of the picked points, then of the selection.
+- **⌘C**, **⌘X**, **⌘V** copy, cut and paste surfaces (with their look); **⌥⌘C** and **⌥⌘V** copy and paste only the look.
+- **H** hides or shows, **L** locks or unlocks the selection. Locked surfaces ignore clicks and drags on the canvas (clicks go through to what is below); select them in the list or right-click them to unlock.
+- **Right-click** a surface, a point or empty canvas for a menu of what you can do there; every item shows its shortcut.
+- The same commands are in the menu bar (**Edit** and **Surface**). See [Shortcuts](shortcuts.md) for the full list.
 
 Next: [Looks](05-looks.md).

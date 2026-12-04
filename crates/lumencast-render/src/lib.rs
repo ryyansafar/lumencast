@@ -6,6 +6,8 @@ pub mod displays;
 pub mod engine;
 pub mod geometry;
 pub mod gpu;
+mod guide_pass;
+mod guide_shapes;
 pub mod guides;
 pub mod media;
 pub mod playground;

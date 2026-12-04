@@ -1,11 +1,16 @@
 //! The top bar (design spec §4.3): logo, project menu, Save, Undo / Redo, the Map | Room | Show
-//! switch, Guides on projector, Advanced and Blackout. Fixed 48 px in every view and mode.
+//! switch, Guides on projector, Help (`?`), Advanced and Blackout. Fixed 48 px in every view and
+//! mode. On Windows and Linux the menu bar (File … Help) takes the logo's and the project menu's
+//! place at the top left (the window title names the project there); nothing in the bar moves
+//! when Advanced is switched.
 
 use eframe::egui::{self, Align2, Pos2, Rect, RichText, Sense, Stroke, UiBuilder, Vec2};
 use lumencast_core::sample;
 
+use crate::actions::Action;
 use crate::app::App;
 use crate::icons;
+use crate::menubar::{self, MenuStyle};
 use crate::state::View;
 use crate::theme::*;
 use crate::widgets;
@@ -63,23 +68,33 @@ impl App {
         let cy = rect.center().y;
         let locked = self.st.locked();
 
-        let logo_rect = Rect::from_center_size(Pos2::new(rect.left() + PANEL_PADDING + 12.0, cy), Vec2::splat(24.0));
-        ui.painter().image(
-            logo(ui.ctx()).id(),
-            logo_rect,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            egui::Color32::WHITE,
-        );
+        let in_window = self.menu_style == MenuStyle::InWindow;
+        let start = if in_window {
+            let bar = Rect::from_min_size(
+                Pos2::new(rect.left() + GAP_8, rect.top()),
+                Vec2::new(menubar::bar_width(ui.ctx()), rect.height()),
+            );
+            self.in_window_menu_bar(ui, bar);
+            bar.right() + GAP_8
+        } else {
+            let logo_rect = Rect::from_center_size(Pos2::new(rect.left() + PANEL_PADDING + 12.0, cy), Vec2::splat(24.0));
+            ui.painter().image(
+                logo(ui.ctx()).id(),
+                logo_rect,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                egui::Color32::WHITE,
+            );
+            logo_rect.right() + GAP_8
+        };
 
-        let left = Rect::from_min_max(
-            Pos2::new(logo_rect.right() + GAP_8, rect.top()),
-            Pos2::new(rect.center().x - 140.0, rect.bottom()),
-        );
+        let left = Rect::from_min_max(Pos2::new(start, rect.top()), Pos2::new(rect.center().x - 140.0, rect.bottom()));
         ui.scope_builder(
             UiBuilder::new().max_rect(left).layout(egui::Layout::left_to_right(egui::Align::Center)),
             |ui| {
                 ui.spacing_mut().item_spacing.x = GAP_8;
-                self.project_menu(ui, locked);
+                if !in_window {
+                    self.project_menu(ui, locked);
+                }
                 let dirty = self.st.dirty;
                 let save = ui.add_enabled_ui(dirty, |ui| {
                     let text =
@@ -137,7 +152,11 @@ impl App {
                     self.prefs.save(&self.data_dir);
                 }
                 ui.label(RichText::new("Advanced").color(TEXT_2));
-                ui.add_space(GAP_8);
+                ui.add_space(GAP_4);
+                if let Some(action) = help_button(ui) {
+                    self.run_action(ui.ctx(), action);
+                }
+                ui.add_space(GAP_4);
                 let mut guides = self.st.guides;
                 let tip = "Show the shape you are editing on the projectors: its outline, its points and a \
                     crosshair through the point you move, so you can line it up with the real wall (G). \
@@ -173,6 +192,8 @@ impl App {
         self.st.status = if self.st.blackout { "Blackout on".into() } else { "Blackout off".into() };
     }
 
+    /// The project menu: the file name with New, Open, samples, Save as, Backups and Settings (the
+    /// same actions as the File menu).
     fn project_menu(&mut self, ui: &mut egui::Ui, locked: bool) {
         let name = format!("{}{} {}", self.st.file_name(), if self.st.dirty { " •" } else { "" }, icons::CARET_DOWN);
         let title = RichText::new(name).font(emphasis()).color(TEXT_1);
@@ -218,4 +239,29 @@ impl App {
             });
         });
     }
+}
+
+/// The `?` button: Keyboard Shortcuts, User Guide and Report a Problem.
+fn help_button(ui: &mut egui::Ui) -> Option<Action> {
+    let mut chosen = None;
+    let text = RichText::new("?").font(egui::FontId::new(SIZE_EMPHASIS, bold())).color(TEXT_2);
+    let resp = ui.scope(|ui| {
+        ui.visuals_mut().widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
+        ui.spacing_mut().button_padding = Vec2::new(GAP_8, 6.0);
+        ui.menu_button(text, |ui| {
+            ui.set_min_width(220.0);
+            for (label, action) in [
+                ("Keyboard Shortcuts", Action::Shortcuts),
+                ("User Guide", Action::UserGuide),
+                ("Report a Problem", Action::ReportProblem),
+            ] {
+                let button = egui::Button::new(label).shortcut_text(crate::keys::shortcut_text(action));
+                if ui.add(button).clicked() {
+                    chosen = Some(action);
+                }
+            }
+        })
+    });
+    resp.inner.response.on_hover_text("Help: keyboard shortcuts (?), the user guide, report a problem");
+    chosen
 }

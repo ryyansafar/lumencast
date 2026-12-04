@@ -1,6 +1,7 @@
-// Editing guides over a projector's output: antialiased line segments and rings, and boxes
-// with exact pixel coverage (crosshair lines, label glyphs). One instance per primitive, drawn
-// as a quad around it; all positions are in output pixels, y down.
+// Editing guides over a projector's output: antialiased line segments and rings, boxes with
+// exact pixel coverage (crosshair lines, label glyphs) or rounded corners (label pills), and
+// flat triangles (translucent fills). One instance per primitive, drawn as a quad around it
+// (a triangle uses three of its six vertices); all positions are in output pixels, y down.
 
 struct GuidesU {
     // Output size in pixels.
@@ -12,11 +13,12 @@ struct GuidesU {
 
 struct Prim {
     // Segment: end points. Ring: a = centre. Box: a = min corner, b = max corner.
+    // Triangle: a, b and `size` are its corners.
     @location(0) a: vec2<f32>,
     @location(1) b: vec2<f32>,
-    // x = half the line width, y = ring radius.
+    // Segment, ring: x = half the line width, y = ring radius. Box: x = corner radius.
     @location(2) size: vec2<f32>,
-    // x = kind: 0 segment, 1 ring, 2 box.
+    // x = kind: 0 segment, 1 ring, 2 box, 3 triangle.
     @location(3) kind: vec2<f32>,
     // Linear colour, straight alpha.
     @location(4) color: vec4<f32>,
@@ -50,7 +52,14 @@ fn vs_main(@builtin(vertex_index) vi: u32, p: Prim) -> VOut {
         vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
         vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
     );
-    let px = mix(lo, hi, corners[vi]);
+    var px = mix(lo, hi, corners[vi]);
+    if p.kind.x > 2.5 {
+        var tri = array<vec2<f32>, 3>(p.a, p.b, p.size);
+        px = tri[min(vi, 2u)];
+        if vi > 2u {
+            px = p.a;
+        }
+    }
     var out: VOut;
     out.pos = vec4<f32>(px.x / u.size.x * 2.0 - 1.0, 1.0 - px.y / u.size.y * 2.0, 0.0, 1.0);
     out.a = p.a;
@@ -73,11 +82,21 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
         cover = clamp(in.size.x + 0.5 - length(pa - ba * h), 0.0, 1.0);
     } else if in.kind < 1.5 {
         cover = clamp(in.size.x + 0.5 - abs(length(p - in.a) - in.size.y), 0.0, 1.0);
+    } else if in.kind < 2.5 {
+        if in.size.x > 0.0 {
+            let half = (in.b - in.a) * 0.5;
+            let r = min(in.size.x, min(half.x, half.y));
+            let q = abs(p - (in.a + half)) - half + vec2<f32>(r);
+            let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+            cover = clamp(0.5 - d, 0.0, 1.0);
+        } else {
+            let lo = max(p - vec2<f32>(0.5), in.a);
+            let hi = min(p + vec2<f32>(0.5), in.b);
+            let o = clamp(hi - lo, vec2<f32>(0.0), vec2<f32>(1.0));
+            cover = o.x * o.y;
+        }
     } else {
-        let lo = max(p - vec2<f32>(0.5), in.a);
-        let hi = min(p + vec2<f32>(0.5), in.b);
-        let o = clamp(hi - lo, vec2<f32>(0.0), vec2<f32>(1.0));
-        cover = o.x * o.y;
+        cover = 1.0;
     }
     if cover <= 0.0 { discard; }
     return vec4<f32>(in.color.rgb, in.color.a * cover);

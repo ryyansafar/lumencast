@@ -44,9 +44,8 @@ impl App {
         self.files.external_change = false;
         self.files.written = Some(self.st.project.clone());
         self.files.dirty_since = None;
-        if let Some(p) = &self.st.path {
-            if self.prefs.recent.as_ref() != Some(p) {
-                self.prefs.recent = Some(p.clone());
+        if let Some(p) = self.st.path.clone() {
+            if self.prefs.note_recent(&p) {
                 self.prefs.save(&self.data_dir);
             }
         }

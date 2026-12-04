@@ -1,6 +1,6 @@
 //! The selection: which surfaces are selected, in the order they were picked (the last one is
 //! the primary, the one the Look section previews and Rename renames) and, while exactly one
-//! surface is selected, which of its points. Runtime state only: never saved. Undo and redo
+//! surface is selected, which of its points (or which edge: both of its end points). Runtime state only: never saved. Undo and redo
 //! bring back the selection each step was made with (see `EditorState::checkpoint`).
 //!
 //! Also the stage's hit tests: the surface under the mouse (locked ones are skipped, so clicks
@@ -15,6 +15,8 @@ pub struct Selection {
     /// Points of the single selected surface; the last one is the active point (the crosshair,
     /// the readout). Cleared whenever the selected surfaces change.
     points: Vec<usize>,
+    /// The picked edge (from point `edge` to the next one); its two end points are `points`.
+    edge: Option<usize>,
 }
 
 impl Selection {
@@ -50,7 +52,7 @@ impl Selection {
     fn replace(&mut self, ids: Vec<u32>) {
         if ids != self.ids {
             self.ids = ids;
-            self.points.clear();
+            self.clear_points();
         }
     }
 
@@ -68,7 +70,7 @@ impl Selection {
     /// its points.
     pub fn select_only(&mut self, id: u32) {
         if self.single() == Some(id) {
-            self.points.clear();
+            self.clear_points();
         }
         self.replace(vec![id]);
     }
@@ -115,10 +117,23 @@ impl Selection {
     /// Click on a handle: just this point.
     pub fn select_point(&mut self, index: usize) {
         self.points = vec![index];
+        self.edge = None;
+    }
+
+    /// Click on an edge handle (or Tab onto it) of a shape with `n` points: both end points.
+    pub fn select_edge(&mut self, edge: usize, n: usize) {
+        self.points = vec![edge, (edge + 1) % n.max(1)];
+        self.edge = Some(edge);
+    }
+
+    /// The picked edge, if an edge (rather than points) was picked.
+    pub fn edge(&self) -> Option<usize> {
+        self.edge
     }
 
     /// Shift-click on a handle: adds the point (as the active one) or removes it.
     pub fn toggle_point(&mut self, index: usize) {
+        self.edge = None;
         if self.points.contains(&index) {
             self.points.retain(|i| *i != index);
         } else {
@@ -127,7 +142,7 @@ impl Selection {
     }
 
     pub fn set_points(&mut self, points: impl IntoIterator<Item = usize>) {
-        self.points.clear();
+        self.clear_points();
         for i in points {
             self.points.retain(|x| *x != i);
             self.points.push(i);
@@ -136,6 +151,7 @@ impl Selection {
 
     pub fn clear_points(&mut self) {
         self.points.clear();
+        self.edge = None;
     }
 }
 
@@ -251,6 +267,13 @@ mod tests {
         s.set_points([0, 1, 2, 3]);
         s.select_only(1);
         assert!(s.points().is_empty(), "clicking inside the surface again lets go of its points");
+        s.select_edge(3, 4);
+        assert_eq!((s.points(), s.edge()), (&[3, 0][..], Some(3)), "the last edge wraps to the first point");
+        s.select_point(1);
+        assert_eq!(s.edge(), None, "picking a point lets go of the edge");
+        s.select_edge(0, 4);
+        s.toggle(2);
+        assert_eq!((s.points(), s.edge()), (&[][..], None));
     }
 
     #[test]

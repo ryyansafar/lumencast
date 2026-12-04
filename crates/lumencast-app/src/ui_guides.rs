@@ -56,14 +56,15 @@ fn the_projector_crosshair_is_under_the_canvas_handle() {
     let [x, y] = pixel_of(corner, size);
     let px = to_pixels(corner, size);
     assert!((x as f32 + 0.5 - px.x).abs() <= 1.0 && (y as f32 + 0.5 - px.y).abs() <= 1.0);
+    // The core is a ruler: white with a short black tick every 16 px (a quarter of it dark).
     let tall = white_in_column(size, &rgba, x);
-    assert!(tall * 10 >= size[1] as usize * 9, "column {x} is white almost top to bottom ({tall} px)");
+    assert!(tall * 10 >= size[1] as usize * 7, "column {x} is white almost top to bottom ({tall} px)");
     for off in [x - 3, x + 3] {
         assert!(white_in_column(size, &rgba, off) * 4 < size[1] as usize, "column {off} is not the crosshair");
     }
     let row = &rgba[(y * size[0] * 4) as usize..((y + 1) * size[0] * 4) as usize];
     let wide = row.chunks(4).filter(|p| p[..3].iter().all(|c| *c >= 250)).count();
-    assert!(wide * 10 >= size[0] as usize * 9, "row {y} is white almost edge to edge ({wide} px)");
+    assert!(wide * 10 >= size[0] as usize * 7, "row {y} is white almost edge to edge ({wide} px)");
 
     // The canvas shows the image without the guides (it draws its own handles).
     let app = h.state();
@@ -94,7 +95,7 @@ fn tab_picks_a_point_and_arrows_move_it_by_one_projector_pixel() {
     assert_eq!((after[0], after[2], after[3]), (before[0], before[2], before[3]), "only that corner moved");
     let (out, rgba) = output(&h);
     let [x, _] = pixel_of(after[1], out);
-    assert!(white_in_column(out, &rgba, x) * 10 >= out[1] as usize * 9, "the crosshair followed the corner");
+    assert!(white_in_column(out, &rgba, x) * 10 >= out[1] as usize * 7, "the crosshair followed the corner");
     key(&h, Key::Tab, Modifiers::SHIFT);
     h.run_steps(2);
     assert_eq!(h.state().st.selected_point(), Some(0), "Shift+Tab goes back");
@@ -124,7 +125,7 @@ fn guides_never_show_in_show_or_blackout_and_stay_out_of_snapshots() {
         assert!(client.join().unwrap().starts_with("saved snapshot"));
         let img = image::open(&path).unwrap().to_rgba8();
         let size = [img.width(), img.height()];
-        white_in_column(size, img.as_raw(), pixel_of(corner, size)[0]) * 10 >= size[1] as usize * 9
+        white_in_column(size, img.as_raw(), pixel_of(corner, size)[0]) * 10 >= size[1] as usize * 7
     };
     assert!(!shot(&mut h, ""), "a plain snapshot has no crosshair");
     assert!(shot(&mut h, " guides"), "asked for, the snapshot keeps the guides");

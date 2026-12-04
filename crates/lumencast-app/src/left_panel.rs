@@ -218,6 +218,9 @@ impl App {
             }
         } else {
             self.st.select_surface(Some(id));
+            // Find it on the wall: an identify-style pulse on the projector.
+            let now = ui.input(|i| i.time);
+            self.fx.start(crate::guide_fx::Target::Surface(id), crate::guide_fx::Kind::Identify, now);
         }
     }
 

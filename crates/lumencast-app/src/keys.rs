@@ -1,138 +1,207 @@
-//! Keyboard shortcuts. Blackout (`B` when not typing, Cmd/Ctrl+B always) and unlock
-//! (Cmd/Ctrl+L) work in every view; everything that edits is refused while the show is locked.
-//! `G` switches the projector guides; in Map, Tab / Shift+Tab pick a point of the selected
-//! surface for the arrow keys. The selection shortcuts (select all, invert, copy, paste, hide,
-//! lock, order, …) are listed in `menus.rs`; none of them fires while a text field has the
-//! keyboard or a menu is open (the menu gets the arrows, Enter and Esc).
+//! Keyboard shortcuts, dispatched from the action registry (`actions.rs`): each key press is
+//! matched against [`REGISTRY`] under the scopes that are active now (typing, a menu open, the
+//! view, the tool, the shortcuts overlay) and becomes an [`Action`] for `App::run_action`.
+//! Blackout (⌘B) and Unlock (⌘L) work everywhere, even while typing; nothing else fires while a
+//! text field has the keyboard or a menu is open (the menu gets the arrows, Enter and Esc);
+//! while the shortcuts overlay is open only it and ⌘B / ⌘L get keys. The locked Show view
+//! refuses every action that is not marked for it.
 
-use eframe::egui::{self, Key, Modifiers};
+use eframe::egui::{self, Event, Key, Modifiers};
 
+use crate::actions::{entry_of, Action, Scope, Shortcut, MAC, REGISTRY};
 use crate::app::App;
-use crate::menus;
+use crate::edit::Clipboard;
 use crate::state::{Tool, View};
-use crate::topbar::LOCKED_REASON;
 
-#[derive(Default)]
-struct Pressed {
-    undo: bool,
-    redo: bool,
-    save: bool,
-    open: bool,
-    escape: bool,
-    view: Option<usize>,
-    tool: Option<Tool>,
+/// What decides which keys work this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct When {
+    pub typing: bool,
+    pub menu_open: bool,
+    pub overlay: bool,
+    pub view: View,
+    pub tool: Tool,
+    /// The pen has points.
+    pub drawing: bool,
+    /// A surface's points are being edited (Tab picks them).
+    pub points: bool,
+    /// The canvas has the mouse, or no widget has the keyboard (the arrows nudge).
+    pub arrows_free: bool,
+}
+
+impl Default for When {
+    fn default() -> Self {
+        Self {
+            typing: false,
+            menu_open: false,
+            overlay: false,
+            view: View::Map,
+            tool: Tool::Select,
+            drawing: false,
+            points: false,
+            arrows_free: true,
+        }
+    }
+}
+
+impl Scope {
+    /// True if keys of this scope work in `w`.
+    pub fn active(self, w: &When) -> bool {
+        if w.overlay {
+            return matches!(self, Scope::Always | Scope::Overlay);
+        }
+        let global = !w.typing && !w.menu_open;
+        let adjust = w.view == View::Map && w.tool == Tool::Select;
+        match self {
+            Scope::Always => true,
+            Scope::Global => global,
+            Scope::Edit => global && w.view != View::Show,
+            Scope::Select => global && !w.drawing && (adjust || w.view == View::Room || w.view == View::Show),
+            Scope::Points => global && adjust && w.points,
+            Scope::Nudge => global && adjust && w.arrows_free,
+            Scope::Pen => global && w.view == View::Map && w.tool == Tool::Pen,
+            Scope::Overlay | Scope::OutputWindow | Scope::Mouse => false,
+        }
+    }
+}
+
+impl Shortcut {
+    pub fn modifiers(&self) -> Modifiers {
+        let mut m = Modifiers::NONE;
+        for (on, flag) in [(self.cmd, Modifiers::COMMAND), (self.shift, Modifiers::SHIFT), (self.alt, Modifiers::ALT)] {
+            if on {
+                m |= flag;
+            }
+        }
+        if self.ctrl {
+            m |= Modifiers::CTRL;
+        }
+        m
+    }
+
+    /// True if a press of `key` with `modifiers` is this shortcut.
+    pub fn matches(&self, key: Key, modifiers: Modifiers) -> bool {
+        if !self.on.here(MAC) {
+            return false;
+        }
+        // The OS may report the shifted character itself (`}`, `?`), with or without Shift.
+        let logical = self.logical == Some(key)
+            && modifiers.command == self.cmd
+            && modifiers.alt == self.alt
+            && (!MAC || modifiers.ctrl == self.ctrl);
+        (self.key == key && modifiers.matches_exact(self.modifiers())) || logical
+    }
+
+    /// The shortcut as menus show it: `⇧⌘Z` on macOS, `Ctrl+Shift+Z` elsewhere.
+    pub fn label(&self, mac: bool) -> String {
+        let key = match self.key {
+            // Spelled out: none of the bundled fonts has ⌫.
+            Key::Delete | Key::Backspace => "Delete".to_string(),
+            Key::Slash if self.shift => return if self.cmd { format!("{}?", if mac { "⌘" } else { "Ctrl+" }) } else { "?".into() },
+            Key::ArrowLeft => "←".into(),
+            Key::ArrowRight => "→".into(),
+            Key::ArrowUp => "↑".into(),
+            Key::ArrowDown => "↓".into(),
+            Key::Escape => "Esc".into(),
+            k => k.symbol_or_name().to_string(),
+        };
+        let mut out = String::new();
+        if mac {
+            for (on, sym) in [(self.ctrl, "⌃"), (self.alt, "⌥"), (self.shift, "⇧"), (self.cmd, "⌘")] {
+                if on {
+                    out.push_str(sym);
+                }
+            }
+        } else {
+            for (on, name) in [(self.cmd || self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+")] {
+                if on {
+                    out.push_str(name);
+                }
+            }
+        }
+        out + &key
+    }
+}
+
+/// The action of a key press in `w`, if any.
+pub fn action_for(key: Key, modifiers: Modifiers, w: &When) -> Option<Action> {
+    REGISTRY
+        .iter()
+        .filter(|e| e.on.here(MAC) && e.scope.active(w))
+        .find(|e| e.keys_for(MAC).any(|s| s.matches(key, modifiers)))
+        .and_then(|e| e.action)
+}
+
+/// Takes this frame's shortcuts out of the input. Copy, cut and paste also arrive as clipboard
+/// events (that is how the OS delivers Cmd/Ctrl+C, X and V); pasted text written by another
+/// Lumencast window replaces the clipboard first.
+pub fn pressed(input: &mut egui::InputState, w: &When, clipboard: &mut Clipboard) -> Vec<Action> {
+    let selecting = Scope::Select.active(w);
+    let mut out = Vec::new();
+    input.events.retain(|e| {
+        let action = match e {
+            Event::Copy if selecting => Some(Action::Copy),
+            Event::Cut if selecting => Some(Action::Cut),
+            Event::Paste(text) if selecting => {
+                if let Some(clip) = Clipboard::from_text(text) {
+                    clipboard.adopt(clip);
+                }
+                Some(Action::Paste)
+            }
+            Event::Key { key, pressed: true, modifiers, .. } => action_for(*key, *modifiers, w),
+            _ => None,
+        };
+        out.extend(action);
+        action.is_none()
+    });
+    out
+}
+
+/// The keys of a projector's output window (Blackout, Unlock, Esc to leave the projector).
+pub fn output_window_keys(input: &mut egui::InputState) -> Vec<Action> {
+    let mut out = Vec::new();
+    input.events.retain(|e| {
+        let Event::Key { key, pressed: true, modifiers, .. } = e else { return true };
+        let hit = REGISTRY
+            .iter()
+            .filter(|e| e.scope == Scope::OutputWindow)
+            .find(|e| e.keys_for(MAC).any(|s| s.matches(*key, *modifiers)))
+            .and_then(|e| e.action);
+        out.extend(hit);
+        hit.is_none()
+    });
+    out
+}
+
+/// The shortcut text shown beside an action in menus and tooltips (empty if it has none): the
+/// first key of its menu entry, else of any entry that does it.
+pub fn shortcut_text(action: Action) -> String {
+    let first = entry_of(action).into_iter().chain(REGISTRY.iter().filter(|e| e.action == Some(action)));
+    first.flat_map(|e| e.keys_for(MAC)).next().map(|s| s.label(MAC)).unwrap_or_default()
 }
 
 impl App {
-    pub fn keys(&mut self, ctx: &egui::Context, now: f64) {
-        let typing = ctx.egui_wants_keyboard_input();
-        let (blackout, unlock) = ctx.input_mut(|i| {
-            let cmd_b = i.consume_key(Modifiers::COMMAND, Key::B);
-            let b = !typing && i.consume_key(Modifiers::NONE, Key::B);
-            (cmd_b || b, i.consume_key(Modifiers::COMMAND, Key::L))
-        });
-        if blackout {
-            self.toggle_blackout();
-        }
-        if unlock {
-            self.unlock();
-        }
-        if typing {
-            return;
-        }
-        // A menu that was open last frame keeps the keyboard (and Esc closes it, nothing else).
-        let menu_open = egui::Popup::is_any_open(ctx);
-        if menu_open {
-            return;
-        }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::G)) {
-            self.toggle_guides();
-        }
-        self.point_keys(ctx);
-        let k = ctx.input(|i| {
-            let cmd = i.modifiers.command;
-            let plain = i.modifiers.is_none();
-            let view = [Key::Num1, Key::Num2, Key::Num3].iter().position(|key| plain && i.key_pressed(*key));
-            let tool = [(Key::V, Tool::Select), (Key::R, Tool::Rect), (Key::P, Tool::Pen)]
-                .iter()
-                .find(|(key, _)| plain && i.key_pressed(*key))
-                .map(|(_, t)| *t);
-            Pressed {
-                undo: cmd && !i.modifiers.shift && i.key_pressed(Key::Z),
-                redo: cmd && i.modifiers.shift && i.key_pressed(Key::Z),
-                save: cmd && i.key_pressed(Key::S),
-                open: cmd && i.key_pressed(Key::O),
-                escape: plain && i.key_pressed(Key::Escape),
-                view,
-                tool,
-            }
-        });
-        // While drawing, Backspace and the others belong to the pen; they are left alone.
-        let selecting = !self.canvas.is_drawing()
-            && (self.st.view == View::Room || (self.st.view == View::Map && self.st.tool == Tool::Select));
-        let actions = if selecting || self.st.locked() {
-            ctx.input_mut(|i| menus::pressed(i, &mut self.st.clipboard))
-        } else {
-            Vec::new()
-        };
-        if k.save {
-            self.save();
-        }
-        if let Some(v) = k.view {
-            self.switch_view(v, now);
-        }
-        if self.st.locked() {
-            if k.undo || k.redo || k.open || k.tool.is_some() || !actions.is_empty() {
-                self.st.status = LOCKED_REASON.into();
-            }
-            return;
-        }
-        if k.undo {
-            self.st.undo();
-        }
-        if k.redo {
-            self.st.redo();
-        }
-        if k.open {
-            self.open_dialog();
-        }
-        if let Some(t) = k.tool.filter(|_| self.st.view == View::Map) {
-            self.st.tool = t;
-        }
-        if !selecting {
-            return;
-        }
-        if k.escape {
-            // Esc lets go of the picked points first, then of the surfaces.
-            if self.st.selection.points().is_empty() {
-                self.st.deselect_all();
-            } else {
-                self.st.selection.clear_points();
-            }
-        }
-        for action in actions {
-            self.run_action(ctx, action);
+    /// What decides which keys work this frame.
+    pub(crate) fn when(&self, ctx: &egui::Context) -> When {
+        let nothing_focused = ctx.memory(|m| m.focused().is_none());
+        When {
+            typing: ctx.egui_wants_keyboard_input(),
+            // A menu that was open last frame keeps the keyboard (and Esc closes it, nothing else).
+            menu_open: egui::Popup::is_any_open(ctx) || self.show.quit_confirm,
+            overlay: self.ui.shortcuts_open,
+            view: self.st.view,
+            tool: self.st.tool,
+            drawing: self.canvas.is_drawing(),
+            points: self.st.edit_surface().is_some(),
+            arrows_free: self.canvas.hot || nothing_focused,
         }
     }
 
-    /// Tab / Shift+Tab pick the next / previous point of the selected surface (the arrows then
-    /// nudge it). Tab no longer moves the keyboard focus here, so it never lands on a button by
-    /// surprise.
-    fn point_keys(&mut self, ctx: &egui::Context) {
-        let editing = self.st.view == View::Map && self.st.tool == Tool::Select && !self.st.locked();
-        if !editing || self.st.edit_surface().is_none() {
-            return;
-        }
-        let (next, prev) = ctx.input_mut(|i| {
-            // Shift+Tab first: the plain pattern also matches Shift.
-            let prev = i.consume_key(Modifiers::SHIFT, Key::Tab);
-            (i.consume_key(Modifiers::NONE, Key::Tab), prev)
-        });
-        if next || prev {
-            ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
-            if let Some(index) = self.st.cycle_point(next) {
-                self.canvas.set_corner(index);
-            }
+    pub fn keys(&mut self, ctx: &egui::Context) {
+        let w = self.when(ctx);
+        let actions = ctx.input_mut(|i| pressed(i, &w, &mut self.st.clipboard));
+        for action in actions {
+            self.run_action(ctx, action);
         }
     }
 

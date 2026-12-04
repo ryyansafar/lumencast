@@ -32,6 +32,11 @@ dirs = "7"
 [target.'cfg(target_os = "macos")'.dependencies]
 # Reads the cursor while files are dragged in from another app (winit reports no position then).
 core-graphics = "0.23"
+# The native macOS menu bar (MIT/Apache-2.0; objc2 0.6 / AppKit 0.3, already in the tree).
+muda = { version = "=0.22.0", default-features = false }
+# Reads the system pasteboard when Edit > Paste is chosen while typing (AppKit already in the tree).
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot", "eframe"] }

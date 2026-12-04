@@ -12,6 +12,7 @@ use glam::Vec2;
 use lumencast_core::{sample, OutputTarget};
 
 use crate::app::App;
+use crate::menubar::MenuStyle;
 use crate::state::{Tool, View};
 use crate::ui_harness::*;
 
@@ -39,6 +40,32 @@ fn poster() -> PathBuf {
     });
     img.save(&path).expect("write the test poster");
     path
+}
+
+/// Saves what the edited projector shows (guides included) as `name`.
+fn save_projector(h: &Harness<'static, App>, name: &str) {
+    let app = h.state();
+    let out = app.engine.output(app.st.projector).expect("rendered");
+    let path = out_dir().join(name);
+    lumencast_render::snapshot::save_png(&app.rs.device, &app.rs.queue, out, &path).unwrap();
+    println!("wrote {} ({}x{})", path.display(), out.size[0], out.size[1]);
+}
+
+/// Presses at `from` and moves to `to` without letting go (a drag in progress).
+fn hold_drag(h: &mut Harness<'static, App>, from: egui::Pos2, to: egui::Pos2) {
+    let button = egui::PointerButton::Primary;
+    h.event(egui::Event::PointerMoved(from));
+    h.event(egui::Event::PointerButton { pos: from, button, pressed: true, modifiers: egui::Modifiers::NONE });
+    for t in [0.25, 0.5, 0.75, 1.0] {
+        h.event(egui::Event::PointerMoved(from + (to - from) * t));
+        h.run_steps(1);
+    }
+    h.run_steps(2);
+}
+
+fn raster_pos(h: &Harness<'static, App>, p: Vec2) -> egui::Pos2 {
+    let raster = h.state().raster.expect("the map shows the raster");
+    raster.min + egui::vec2(p.x, p.y) * raster.size()
 }
 
 fn save(h: &mut Harness<'static, App>, name: &str) {
@@ -248,6 +275,71 @@ fn ui_snapshots() {
         h.state_mut().st.select_all();
         h.run_steps(5);
         save(&mut h, "17_three_selected.png");
+    }
+
+    // 18. The Keyboard shortcuts overlay (?).
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().ui.shortcuts_open = true;
+        h.run_steps(5);
+        save(&mut h, "18_shortcuts_overlay.png");
+    }
+
+    // 19. The projector while a corner is dragged: full crosshair, the ring, the two edges at the
+    //     corner thickened and the X / Y readout in projector pixels.
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().st.select_surface(Some(1));
+        h.run_steps(2);
+        let corner = h.state().st.project.surface(1).unwrap().shape.points()[2];
+        let from = raster_pos(&h, corner);
+        hold_drag(&mut h, from, from + egui::vec2(30.0, 16.0));
+        save(&mut h, "19_corner_drag_editor.png");
+        save_projector(&h, "19_projector_corner_drag.png");
+    }
+
+    // 20. The projector while a whole surface is dragged: the 18 % tint and the centre crosshair.
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().st.select_surface(Some(2));
+        h.run_steps(2);
+        let c = h.state().st.project.surface(2).unwrap().shape.centroid();
+        let from = raster_pos(&h, c);
+        hold_drag(&mut h, from, from + egui::vec2(-40.0, -20.0));
+        save_projector(&h, "20_projector_surface_drag.png");
+    }
+
+    // 21. Dragging the right edge of the wall by its middle handle (editor and projector).
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().st.select_surface(Some(1));
+        h.run_steps(2);
+        let pts = h.state().st.project.surface(1).unwrap().shape.points().to_vec();
+        let from = raster_pos(&h, (pts[1] + pts[2]) / 2.0);
+        hold_drag(&mut h, from, from + egui::vec2(36.0, 0.0));
+        save(&mut h, "21_edge_drag.png");
+        save_projector(&h, "21_projector_edge_drag.png");
+    }
+
+    // 22. The transform box around a multi-selection (canvas only).
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().st.selection.set([2, 3]);
+        h.run_steps(5);
+        save(&mut h, "22_transform_box.png");
+    }
+
+    // 23. The Windows / Linux layout: the menu bar at the top left, Edit open.
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().menu_style = MenuStyle::InWindow;
+        h.run_steps(3);
+        let edit = widget_rects(&h).into_iter().find(|(l, r)| l == "Edit" && r.top() < 48.0).map(|(_, r)| r);
+        if let Some(r) = edit {
+            click(&h, r.center());
+        }
+        h.run_steps(4);
+        save(&mut h, "23_menu_bar_windows_linux.png");
     }
 
     // 13. The output popover of a projector on a display that is not connected.

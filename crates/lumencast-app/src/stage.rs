@@ -63,6 +63,8 @@ impl App {
             live: self.out.is_live(&p),
             blackout,
             card: gain.filter(|_| !blackout).map(|g| (&card, g, identify)),
+            fx: &self.fx,
+            now: self.now,
         };
         let resp = self.canvas.show(ui, &mut self.st, tex, aspect, &look);
         let target = self.canvas.menu_target().filter(|_| !self.canvas.is_drawing());

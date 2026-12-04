@@ -1,17 +1,21 @@
 //! The left panel (design spec §4.5): SURFACES (tools, list, Duplicate and the … menu) on top,
-//! and below it LOOK for the selected surface, or the projector's room placement in Room view.
+//! and below it LOOK for the selected surfaces, or the projector's room placement in Room view.
+//!
+//! The list selects like a file list: click for just that surface, Cmd/Ctrl-click adds or
+//! removes one, Shift-click selects the range from the primary, double-click renames,
+//! right-click opens the same menu as the canvas. Locked surfaces can be selected here.
 
-use eframe::egui::{self, Align2, Pos2, Rect, RichText, Sense, Stroke, UiBuilder, Vec2};
+use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, UiBuilder, Vec2};
 use lumencast_core::{Shape, SourceKind};
 
 use crate::app::App;
 use crate::icons;
 use crate::look;
+use crate::menus::{self, Action};
 use crate::room_panel;
 use crate::source_ui::SourceEnv;
-use crate::state::{EditorState, Tool, View};
+use crate::state::{Tool, View};
 use crate::theme::*;
-use crate::toasts::Toast;
 use crate::widgets;
 
 const TOOL: Vec2 = Vec2::new(88.0, CONTROL_H);
@@ -27,14 +31,14 @@ impl App {
                 ui.set_width(inner.width());
                 self.surfaces_section(ui);
                 widgets::hairline(ui, GAP_12);
-                let selected = self.st.selected.is_some();
-                if self.st.view == View::Room && !selected {
+                let primary = self.st.primary();
+                if self.st.view == View::Room && primary.is_none() {
                     room_panel::show(ui, &mut self.st, &self.room_status);
                 } else {
-                    let preview = self.st.selected.and_then(|id| {
+                    let preview = primary.and_then(|id| {
                         self.engine.compositor.content_view(id).map(|v| self.tex.preview(&self.rs, id, v))
                     });
-                    let image = self.st.selected.and_then(|id| match &self.st.project.surface(id)?.source.kind {
+                    let image = primary.and_then(|id| match &self.st.project.surface(id)?.source.kind {
                         SourceKind::Image { path } => self.engine.compositor.image_status(path),
                         _ => None,
                     });
@@ -47,7 +51,7 @@ impl App {
     }
 
     fn surfaces_section(&mut self, ui: &mut egui::Ui) {
-        widgets::overline(ui, "Surfaces");
+        widgets::overline(ui, "Surfaces").on_hover_text(LIST_TIP);
         ui.horizontal(|ui| {
             for (tool, icon, label, tip) in [
                 (Tool::Select, icons::ADJUST, "Adjust", "Select and move surfaces (V)"),
@@ -62,6 +66,7 @@ impl App {
         ui.add_space(GAP_4);
         let drawing = self.canvas.is_drawing() || self.st.tool != Tool::Select;
         let surfaces = self.st.current().surfaces.clone();
+        let mut chosen = None;
         if surfaces.is_empty() {
             let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), LIST_ROW_H), Sense::hover());
             ui.painter().text(r.left_center(), Align2::LEFT_CENTER, "No surfaces yet.", body(), TEXT_2);
@@ -76,36 +81,41 @@ impl App {
                         ui.multiply_opacity(0.6);
                     }
                     for s in &surfaces {
-                        self.surface_row(ui, s);
+                        chosen = self.surface_row(ui, s).or(chosen);
                     }
                 });
         }
         ui.add_space(GAP_8);
         ui.horizontal(|ui| {
             ui.spacing_mut().interact_size.y = CONTROL_H_SMALL;
-            let has = self.st.selected.is_some();
+            let has = !self.st.selection.is_empty();
             let dup = ui.add_enabled_ui(has, |ui| {
                 ui.add_sized(Vec2::new(120.0, CONTROL_H_SMALL), egui::Button::new(format!("{} Duplicate", icons::COPY)))
             });
-            if dup.inner.on_hover_text(format!("Duplicate ({}D)", crate::topbar::cmd())).clicked() {
-                duplicate(&mut self.st);
+            if dup.inner.on_hover_text(menus::tip("Duplicate the selected surfaces", Action::Duplicate)).clicked() {
+                chosen = Some(Action::Duplicate);
             }
-            ui.add_enabled_ui(has, |ui| {
-                ui.menu_button(icons::DOTS_THREE, |ui| self.surface_menu(ui)).response.on_hover_text("More");
-            });
+            let more = ui.menu_button(icons::DOTS_THREE, |ui| menus::surface_items(ui, &self.st));
+            more.response.on_hover_text("More: the same menu as a right-click on a surface");
+            if let Some(Some(a)) = more.inner {
+                chosen = Some(a);
+            }
         });
+        if let Some(action) = chosen {
+            self.run_action(ui.ctx(), action);
+        }
     }
 
-    fn surface_row(&mut self, ui: &mut egui::Ui, s: &lumencast_core::Surface) {
+    /// One row of the list. Returns the menu action picked on it, if any.
+    fn surface_row(&mut self, ui: &mut egui::Ui, s: &lumencast_core::Surface) -> Option<Action> {
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), LIST_ROW_H), Sense::click());
-        resp.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::Button, true, self.st.selected == Some(s.id), &s.name)
-        });
-        let selected = self.st.selected == Some(s.id);
+        let selected = self.st.selection.contains(s.id);
+        let primary = self.st.selection.primary() == Some(s.id);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &s.name));
         if selected {
             ui.painter().rect_filled(rect, RADIUS_CONTROL, BG_3);
             let bar = Rect::from_min_size(rect.min, Vec2::new(2.0, rect.height()));
-            ui.painter().rect_filled(bar, 0, ACCENT);
+            ui.painter().rect_filled(bar, 0, if primary { ACCENT } else { ACCENT_DIM });
         } else if resp.hovered() {
             ui.painter().rect_filled(rect, RADIUS_CONTROL, BG_2);
         }
@@ -120,6 +130,14 @@ impl App {
             TEXT_3
         };
         ui.painter().text(eye.center(), Align2::CENTER_CENTER, eye_icon, egui::FontId::proportional(16.0), eye_color);
+        // The lock shows while locked, or on hover so it can be clicked.
+        let lock = Rect::from_center_size(Pos2::new(rect.right() - 62.0, rect.center().y), Vec2::splat(24.0));
+        let lock_resp = ui.interact(lock, ui.scope_id().with(("lock", s.id)), Sense::click());
+        if s.locked || resp.hovered() || lock_resp.hovered() {
+            let icon = if s.locked { icons::LOCK } else { icons::LOCK_OPEN };
+            let color = if lock_resp.hovered() { TEXT_1 } else { TEXT_3 };
+            ui.painter().text(lock.center(), Align2::CENTER_CENTER, icon, egui::FontId::proportional(14.0), color);
+        }
         let id_x = rect.left() + 36.0;
         ui.painter().text(
             Pos2::new(id_x, rect.center().y),
@@ -144,40 +162,10 @@ impl App {
         );
         let renaming = self.ui.renaming.as_ref().is_some_and(|(id, _)| *id == s.id);
         if renaming {
-            let field = Rect::from_min_max(
-                Pos2::new(name_x - 4.0, rect.top() + 4.0),
-                Pos2::new(rect.right() - 40.0, rect.bottom() - 4.0),
-            );
-            let mut text = self.ui.renaming.as_ref().map(|r| r.1.clone()).unwrap_or_default();
-            let edit = ui.put(field, egui::TextEdit::singleline(&mut text));
-            // Focus the field once when renaming starts. Requesting it every frame took the focus
-            // straight back after Enter, so the new name was never committed.
-            let focused_key = ui.scope_id().with(("rename-focused", s.id));
-            if !ui.data(|d| d.get_temp::<bool>(focused_key).unwrap_or(false)) {
-                edit.request_focus();
-                ui.data_mut(|d| d.insert_temp(focused_key, true));
-            }
-            let cancel = edit.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
-            let done = edit.lost_focus() || cancel;
-            if cancel {
-                text = s.name.clone();
-            }
-            if done {
-                ui.data_mut(|d| d.remove::<bool>(focused_key));
-            }
-            self.ui.renaming = Some((s.id, text.clone()));
-            if done {
-                if !text.trim().is_empty() && text != s.name {
-                    self.st.checkpoint();
-                    if let Some(t) = self.st.project.surface_mut(s.id) {
-                        t.name = text;
-                    }
-                }
-                self.ui.renaming = None;
-            }
+            self.rename_field(ui, rect, name_x, s);
         } else {
             let color = if s.enabled { TEXT_1 } else { TEXT_3 };
-            let clip = Rect::from_min_max(Pos2::new(name_x, rect.top()), Pos2::new(rect.right() - 44.0, rect.bottom()));
+            let clip = Rect::from_min_max(Pos2::new(name_x, rect.top()), Pos2::new(lock.left() - GAP_4, rect.bottom()));
             ui.painter().with_clip_rect(clip).text(
                 Pos2::new(name_x, rect.center().y),
                 Align2::LEFT_CENTER,
@@ -186,80 +174,87 @@ impl App {
                 color,
             );
         }
-        if eye_resp.on_hover_text("Show or hide on the projector").clicked() {
+        let lock_tip = if s.locked {
+            "Unlock: mouse drags move it again"
+        } else {
+            "Lock: mouse drags on the stage leave it alone"
+        };
+        if eye_resp.on_hover_text(menus::tip("Show or hide on the projector", Action::ToggleHidden)).clicked() {
             self.st.checkpoint();
             if let Some(t) = self.st.project.surface_mut(s.id) {
                 t.enabled = !t.enabled;
             }
+        } else if lock_resp.on_hover_text(menus::tip(lock_tip, Action::ToggleLocked)).clicked() {
+            self.st.checkpoint();
+            if let Some(t) = self.st.project.surface_mut(s.id) {
+                t.locked = !t.locked;
+            }
         } else if resp.double_clicked() {
             self.ui.renaming = Some((s.id, s.name.clone()));
         } else if resp.clicked() {
+            self.click_row(ui, s.id);
+        }
+        if resp.secondary_clicked() && !selected {
             self.st.select_surface(Some(s.id));
-            self.st.tool = Tool::Select;
         }
+        egui::Popup::context_menu(&resp).show(|ui| menus::surface_items(ui, &self.st)).and_then(|r| r.inner)
     }
 
-    fn surface_menu(&mut self, ui: &mut egui::Ui) {
-        let Some(id) = self.st.selected else { return };
-        if ui.button("Rename").clicked() {
-            let name = self.st.project.surface(id).map(|s| s.name.clone()).unwrap_or_default();
-            self.ui.renaming = Some((id, name));
-            ui.close();
-        }
-        if ui.button("Bring to front").clicked() {
-            self.reorder(id, true);
-            ui.close();
-        }
-        if ui.button("Send to back").clicked() {
-            self.reorder(id, false);
-            ui.close();
-        }
-        if ui.button(RichText::new("Delete").color(DANGER)).clicked() {
-            self.delete_selected();
-            ui.close();
-        }
-    }
-
-    fn reorder(&mut self, id: u32, front: bool) {
-        let p = self.st.current();
-        let Some(i) = p.surfaces.iter().position(|s| s.id == id) else { return };
-        if (front && i + 1 == p.surfaces.len()) || (!front && i == 0) {
-            return;
-        }
-        self.st.checkpoint();
-        let surfaces = &mut self.st.current_mut().surfaces;
-        let s = surfaces.remove(i);
-        if front {
-            surfaces.push(s);
+    /// Click: just this surface; Cmd/Ctrl-click: add or remove it; Shift-click: the range from
+    /// the primary to this one.
+    fn click_row(&mut self, ui: &egui::Ui, id: u32) {
+        let m = ui.input(|i| i.modifiers);
+        self.st.tool = Tool::Select;
+        if m.command {
+            self.st.selection.toggle(id);
+        } else if let (true, Some(from)) = (m.shift, self.st.selection.primary()) {
+            let ids = self.st.surface_ids();
+            let (a, b) = (ids.iter().position(|x| *x == from), ids.iter().position(|x| *x == id));
+            if let (Some(a), Some(b)) = (a, b) {
+                // From the primary to the clicked row, which becomes the primary.
+                let range: Vec<u32> =
+                    if a <= b { ids[a..=b].to_vec() } else { ids[b..=a].iter().rev().copied().collect() };
+                self.st.selection.set(range);
+            }
         } else {
-            surfaces.insert(0, s);
+            self.st.select_surface(Some(id));
         }
     }
 
-    /// Deletes the selected surface with an Undo toast.
-    pub fn delete_selected(&mut self) {
-        let Some(name) = self.st.selected.and_then(|id| self.st.project.surface(id)).map(|s| s.name.clone()) else {
-            return;
-        };
-        self.st.delete_selected();
-        self.ui.toasts.push(Toast::undo(&format!("{name} deleted"), self.st.undo_depth()));
+    fn rename_field(&mut self, ui: &mut egui::Ui, rect: Rect, name_x: f32, s: &lumencast_core::Surface) {
+        let field = Rect::from_min_max(
+            Pos2::new(name_x - 4.0, rect.top() + 4.0),
+            Pos2::new(rect.right() - 40.0, rect.bottom() - 4.0),
+        );
+        let mut text = self.ui.renaming.as_ref().map(|r| r.1.clone()).unwrap_or_default();
+        let edit = ui.put(field, egui::TextEdit::singleline(&mut text));
+        // Focus the field once when renaming starts. Requesting it every frame took the focus
+        // straight back after Enter, so the new name was never committed.
+        let focused_key = ui.scope_id().with(("rename-focused", s.id));
+        if !ui.data(|d| d.get_temp::<bool>(focused_key).unwrap_or(false)) {
+            edit.request_focus();
+            ui.data_mut(|d| d.insert_temp(focused_key, true));
+        }
+        let cancel = edit.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
+        let done = edit.lost_focus() || cancel;
+        if cancel {
+            text = s.name.clone();
+        }
+        if done {
+            ui.data_mut(|d| d.remove::<bool>(focused_key));
+        }
+        self.ui.renaming = Some((s.id, text.clone()));
+        if done {
+            if !text.trim().is_empty() && text != s.name {
+                self.st.checkpoint();
+                if let Some(t) = self.st.project.surface_mut(s.id) {
+                    t.name = text;
+                }
+            }
+            self.ui.renaming = None;
+        }
     }
 }
 
-pub fn duplicate(st: &mut EditorState) {
-    let Some(src) = st.selected.and_then(|id| st.project.surface(id)).cloned() else { return };
-    st.checkpoint();
-    let name = format!("{} copy", src.name);
-    let added = match src.shape.translated(glam::Vec2::splat(0.03)) {
-        Shape::Quad { corners } => st.project.add_quad(st.projector, &name, corners),
-        Shape::Polygon { points } => st.project.add_polygon(st.projector, &name, points),
-    };
-    if let Ok(id) = added {
-        if let Some(s) = st.project.surface_mut(id) {
-            s.source = src.source.clone();
-            s.react = src.react.clone();
-            s.opacity = src.opacity;
-        }
-        st.selected = Some(id);
-    }
-}
+const LIST_TIP: &str = "Click: select · Cmd/Ctrl-click: add or remove · Shift-click: a range · \
+    double-click: rename · right-click: more";

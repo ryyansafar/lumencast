@@ -6,6 +6,7 @@ use lumencast_core::OutputTarget;
 
 use crate::app::App;
 use crate::icons;
+use crate::menus;
 use crate::outputs_strip::{where_to, ChipState};
 use crate::testcard;
 use crate::textures::{fit_rect, uv01};
@@ -53,6 +54,12 @@ pub fn thumb_size(n: usize, avail: f32) -> Vec2 {
 impl App {
     pub fn show_view(&mut self, ui: &mut egui::Ui, rect: Rect, now: f64) {
         ui.painter().rect_filled(rect, 0, BG_0);
+        // Right-click anywhere: only Blackout and Unlock (nothing here edits).
+        let background = ui.interact(rect, ui.scope_id().with("show-background"), Sense::click());
+        let chosen = egui::Popup::context_menu(&background).show(|ui| menus::show_items(ui, &self.st));
+        if let Some(action) = chosen.and_then(|r| r.inner) {
+            self.run_action(ui.ctx(), action);
+        }
         let p = ui.painter();
         let margin = 48.0;
         let top = rect.top() + 40.0;

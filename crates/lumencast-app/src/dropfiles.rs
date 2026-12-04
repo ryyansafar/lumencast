@@ -49,7 +49,7 @@ pub fn target(st: &EditorState, raster: Option<Rect>, pointer: Option<Pos2>) -> 
             let n = Vec2::new((p.x - r.min.x) / r.width(), (p.y - r.min.y) / r.height());
             st.current().hit_test(n).map_or(DropTarget::NewSurface, DropTarget::Surface)
         }
-        _ => st.selected.map_or(DropTarget::NewSurface, DropTarget::Surface),
+        _ => st.primary().map_or(DropTarget::NewSurface, DropTarget::Surface),
     }
 }
 
@@ -143,7 +143,7 @@ mod tests {
         let before = st.project.surface_count();
         apply(&mut st, Path::new("/elsewhere/logo.JPG"), DropTarget::NewSurface);
         assert_eq!(st.project.surface_count(), before + 1);
-        let new = st.selected.unwrap();
+        let new = st.selection.primary().unwrap();
         let s = st.project.surface(new).unwrap();
         assert_eq!(s.name, "logo");
         assert_eq!(s.source.kind, SourceKind::Image { path: "/elsewhere/logo.JPG".into() });

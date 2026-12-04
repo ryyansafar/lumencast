@@ -25,7 +25,8 @@ pub struct HintInput {
     pub tool: Tool,
     pub pen_points: usize,
     pub has_surfaces: bool,
-    pub selected: bool,
+    /// How many surfaces are selected.
+    pub selected: usize,
     pub folded: bool,
     pub blackout: bool,
 }
@@ -51,7 +52,10 @@ pub fn hint(i: &HintInput) -> (&'static str, Tone) {
             "Keep clicking · click the first point or press Enter to finish · Backspace removes a point · Esc cancels"
         }
         Tool::Select if !i.has_surfaces => "No surfaces yet. Press Rectangle and drag around your wall or object.",
-        Tool::Select if !i.selected => "Click a surface to select it.",
+        Tool::Select if i.selected == 0 => "Click a surface to select it · drag on empty space to select several",
+        Tool::Select if i.selected > 1 => {
+            "Drag one to move them all · arrows nudge · Shift-click adds or removes · right-click for more"
+        }
         Tool::Select => "Drag a coloured corner to fit · drag inside to move · Tab picks a point · arrows nudge",
     };
     (text, Tone::Normal)
@@ -181,14 +185,14 @@ impl App {
     pub fn hint_row(&mut self, ui: &mut egui::Ui, rect: Rect) {
         ui.painter().rect_filled(rect, 0, BG_0);
         let current = self.st.current();
-        let selected = self.st.selected.and_then(|id| current.surfaces.iter().find(|s| s.id == id));
+        let selected = self.st.selected_surfaces();
         let input = HintInput {
             view: self.st.view,
             tool: self.st.tool,
             pen_points: self.canvas.pen_points(),
             has_surfaces: !current.surfaces.is_empty(),
-            selected: selected.is_some(),
-            folded: selected.is_some_and(|s| crosses_itself(s.shape.points())),
+            selected: selected.len(),
+            folded: selected.iter().any(|s| crosses_itself(s.shape.points())),
             blackout: self.st.blacked_out(current),
         };
         let (base, tone) = hint(&input);
@@ -228,7 +232,10 @@ impl App {
             x -= GAP_8;
         }
         if self.st.advanced && self.st.view == View::Map {
-            let text = readout(self.st.current(), self.st.selected, self.canvas.last_corner());
+            let text = match self.st.selection.len() {
+                n if n > 1 => format!("{n} surfaces · P{}", self.st.projector),
+                _ => readout(self.st.current(), self.st.primary(), self.canvas.last_corner()),
+            };
             ui.painter().text(Pos2::new(x, rect.center().y), Align2::RIGHT_CENTER, text, mono(), TEXT_2);
         }
     }
@@ -245,7 +252,7 @@ mod tests {
             tool: Tool::Select,
             pen_points: 0,
             has_surfaces: true,
-            selected: true,
+            selected: 1,
             folded: false,
             blackout: false,
         }
@@ -257,7 +264,8 @@ mod tests {
             hint(&input()).0,
             "Drag a coloured corner to fit · drag inside to move · Tab picks a point · arrows nudge"
         );
-        assert_eq!(hint(&HintInput { selected: false, ..input() }).0, "Click a surface to select it.");
+        assert!(hint(&HintInput { selected: 0, ..input() }).0.starts_with("Click a surface to select it"));
+        assert!(hint(&HintInput { selected: 3, ..input() }).0.starts_with("Drag one to move them all"));
         assert!(hint(&HintInput { has_surfaces: false, ..input() }).0.starts_with("No surfaces yet."));
         assert_eq!(hint(&HintInput { tool: Tool::Pen, ..input() }).0, "Click to place the first point.");
         assert!(hint(&HintInput { tool: Tool::Pen, pen_points: 2, ..input() }).0.starts_with("Keep clicking"));

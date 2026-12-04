@@ -127,7 +127,41 @@ fn selecting_a_surface_switches_projector() {
     let mut st = EditorState::new(project, None);
     st.select_surface(Some(s2));
     assert_eq!(st.projector, p2);
-    st.delete_selected();
+    assert_eq!(st.delete_selected().as_deref(), Some("Second deleted"));
     assert!(st.project.surface(s2).is_none());
     assert_eq!(st.projector, p2);
+}
+
+#[test]
+fn undo_brings_back_the_selection_and_its_projector() {
+    let mut project = lumencast_core::sample::boxes_and_wall();
+    let p2 = project.add_projector();
+    let mut st = EditorState::new(project, None);
+    st.selection.set([1, 2]);
+    st.checkpoint();
+    st.project.surface_mut(1).unwrap().opacity = 0.3;
+    st.select_projector(p2);
+    assert!(st.selection.is_empty());
+    st.undo();
+    assert_eq!((st.projector, st.selection.ids()), (1, &[1, 2][..]), "back on P1 with S1 S2 selected");
+    st.redo();
+    assert_eq!(st.project.surface(1).unwrap().opacity, 0.3);
+}
+
+#[test]
+fn several_surfaces_are_edited_at_once_and_mixed_values_are_named() {
+    let mut st = EditorState::new(lumencast_core::sample::boxes_and_wall(), None);
+    st.selection.set([2, 3, 1]);
+    let all = st.selected_surfaces();
+    assert!(look::mixed(&all).contains(&"Pattern"), "the sample's surfaces show different patterns");
+    assert!(!look::mixed(&all).contains(&"Brightness"));
+    let before = st.project.surface(1).unwrap().clone();
+    let mut after = before.clone();
+    after.opacity = 0.4;
+    for id in [2, 3] {
+        let pattern = st.project.surface(id).unwrap().source.pattern;
+        look::apply_change(&before, &after, st.project.surface_mut(id).unwrap());
+        let s = st.project.surface(id).unwrap();
+        assert_eq!((s.opacity, s.source.pattern), (0.4, pattern), "only the changed value is copied");
+    }
 }

@@ -32,6 +32,7 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                points are x y pairs, -0.5..1.5 (0..1 is the image)
   remove <surface>             delete a surface
   show <surface> | hide <surface>  enable or disable a surface
+  lock <surface> on|off        a locked surface ignores mouse drags in the editor
   opacity <surface> <0..1>     set surface opacity
   pattern <surface> <name>     testcard, solid, plasma, rings, stripes, pulse, grid
   color <surface> <r> <g> <b>  primary colour, 0..1 each
@@ -73,6 +74,7 @@ pub enum Command {
     AddSurface { projector: u32, name: String, shape: Shape },
     Remove { id: u32 },
     SetEnabled { id: u32, enabled: bool },
+    SetLocked { id: u32, on: bool },
     SetOpacity { id: u32, value: f32 },
     SetPattern { id: u32, pattern: Pattern },
     SetColor { id: u32, rgb: [f32; 3] },
@@ -201,6 +203,7 @@ impl Command {
             "remove" | "rm" | "delete" => Command::Remove { id: sid()? },
             "show" | "enable" => Command::SetEnabled { id: sid()?, enabled: true },
             "hide" | "disable" => Command::SetEnabled { id: sid()?, enabled: false },
+            "lock" => Command::SetLocked { id: sid()?, on: on_off(words.get(2))? },
             "opacity" => Command::SetOpacity { id: sid()?, value: ranged(&words, 2, "opacity", 0.0, 1.0)? },
             "pattern" => {
                 let name = words.get(2).ok_or_else(|| CoreError::Parse("missing pattern name".into()))?;
@@ -353,6 +356,7 @@ impl Command {
     fn apply_to_surface(&self, project: &mut Project) -> Result<String, CoreError> {
         let id = match self {
             Command::SetEnabled { id, .. }
+            | Command::SetLocked { id, .. }
             | Command::SetOpacity { id, .. }
             | Command::SetPattern { id, .. }
             | Command::SetColor { id, .. }
@@ -373,6 +377,7 @@ impl Command {
         let s = project.surface_mut(id).ok_or(CoreError::NoSurface(id))?;
         match self {
             Command::SetEnabled { enabled, .. } => s.enabled = *enabled,
+            Command::SetLocked { on, .. } => s.locked = *on,
             Command::SetOpacity { value, .. } => s.opacity = *value,
             Command::SetPattern { pattern, .. } => {
                 s.source.pattern = *pattern;
@@ -459,14 +464,15 @@ fn list(project: &Project) -> String {
                 format!("  reacts: {} (sensitivity {:.2})", r.target.label().to_ascii_lowercase(), r.sensitivity)
             });
             out.push(format!(
-                "  {:>3}  {:<16} {:<12} {:<12} opacity {:.2}{}{}",
+                "  {:>3}  {:<16} {:<12} {:<12} opacity {:.2}{}{}{}",
                 s.id,
                 s.name,
                 kind,
                 s.source.describe(),
                 s.opacity,
                 react,
-                if s.enabled { "" } else { "  (hidden)" }
+                if s.enabled { "" } else { "  (hidden)" },
+                if s.locked { "  (locked)" } else { "" }
             ));
         }
     }

@@ -10,6 +10,8 @@
 //!   line ends in `guides`.
 //! * `guides [on|off]` (editor only): the projector guides, or their state without an argument.
 //!   The player answers with an error: it never shows guides.
+//! * `select [ids…|all|none|invert]` (editor only): the editor's selection. Runtime state, never
+//!   saved and never an undo step; the player answers with an error.
 //! * `displays` / `displays json`: the connected displays, as text or as a one-line JSON array.
 //! * `batch <cmd> ; <cmd> ; ...`: several core commands applied as one step: all of them or
 //!   none (the editor records a single undo step).
@@ -31,10 +33,29 @@ agent commands:
 pub const EDITOR_HELP: &str = "\
 editor commands:
   guides on|off                show the shape being edited on the projectors: its outline,
-                               points and a crosshair (never in Show or during Blackout)";
+                               points and a crosshair (never in Show or during Blackout)
+  select <surface> ...         select these surfaces, e.g. select 1 2 3 (one projector at a
+                               time; the last one is the primary the Look section shows)
+  select all|none|invert       every surface of the projector being edited, none, or the
+                               others; 'select' alone lists the selection (never saved)";
 
 /// The reply of hosts that are not the editor to `guides`.
 pub const GUIDES_EDITOR_ONLY: &str = "error: guides only exist in the editor (lumencast); the player never shows them";
+
+/// The reply of hosts that are not the editor to `select`.
+pub const SELECT_EDITOR_ONLY: &str = "error: selection only exists in the editor (lumencast)";
+
+/// What `select` asks for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Select {
+    /// `select` alone: report the selection.
+    Report,
+    All,
+    None,
+    Invert,
+    /// These surface ids, in this order (the last one becomes the primary).
+    Ids(Vec<u32>),
+}
 
 /// Most commands in one `batch`.
 pub const MAX_BATCH: usize = 64;
@@ -63,6 +84,29 @@ pub enum HostCommand {
     Guides {
         on: Option<bool>,
     },
+    /// Change or report the editor's selection (runtime only, never part of the project).
+    Select(Select),
+}
+
+fn parse_select(rest: &str) -> Result<Select, String> {
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    match words.as_slice() {
+        [] => return Ok(Select::Report),
+        [w] => match w.to_ascii_lowercase().as_str() {
+            "all" => return Ok(Select::All),
+            "none" | "nothing" => return Ok(Select::None),
+            "invert" => return Ok(Select::Invert),
+            _ => {}
+        },
+        _ => {}
+    }
+    let id = |w: &&str| {
+        let digits = w.strip_prefix(['s', 'S']).unwrap_or(w);
+        digits
+            .parse::<u32>()
+            .map_err(|_| format!("error: '{w}' is not a surface id (use: select 1 2 3 | all | none | invert)"))
+    };
+    words.iter().map(id).collect::<Result<_, _>>().map(Select::Ids)
 }
 
 impl HostCommand {
@@ -105,6 +149,7 @@ impl HostCommand {
                 "off" => Ok(HostCommand::Guides { on: Some(false) }),
                 other => Err(format!("error: unknown guides option '{other}' (use: guides on|off)")),
             },
+            "select" => parse_select(rest).map(HostCommand::Select),
             "batch" => {
                 let parts: Vec<&str> = rest.split(';').map(str::trim).filter(|p| !p.is_empty()).collect();
                 if parts.is_empty() {
@@ -254,6 +299,13 @@ mod tests {
         assert_eq!(HostCommand::parse("GUIDES Off"), Ok(HostCommand::Guides { on: Some(false) }));
         assert_eq!(HostCommand::parse("guides"), Ok(HostCommand::Guides { on: None }));
         assert!(HostCommand::parse("guides maybe").unwrap_err().contains("guides on|off"));
+        assert_eq!(HostCommand::parse("select"), Ok(HostCommand::Select(Select::Report)));
+        assert_eq!(HostCommand::parse("select ALL"), Ok(HostCommand::Select(Select::All)));
+        assert_eq!(HostCommand::parse("select none"), Ok(HostCommand::Select(Select::None)));
+        assert_eq!(HostCommand::parse("select invert"), Ok(HostCommand::Select(Select::Invert)));
+        assert_eq!(HostCommand::parse("select 1 S2 s3"), Ok(HostCommand::Select(Select::Ids(vec![1, 2, 3]))));
+        assert!(HostCommand::parse("select 1 wall").unwrap_err().contains("not a surface id"));
+        assert!(!HostCommand::parse("select all").unwrap().mutates(), "selection is not part of the project");
         assert!(!HostCommand::parse("guides off").unwrap().mutates(), "guides never change the project");
         assert!(HostCommand::parse("snapshot 3 shot.png").unwrap_err().contains("absolute"));
         let not_png = std::env::temp_dir().join("shot.jpg");

@@ -7,9 +7,13 @@ mod bars;
 mod bottombar;
 mod cameras;
 mod canvas;
+mod canvas_paint;
+mod canvas_tools;
 mod console;
 mod control;
 mod dropfiles;
+mod edit;
+mod edit_shape;
 mod first_run;
 mod guides;
 mod health;
@@ -18,6 +22,8 @@ mod icons;
 mod keys;
 mod left_panel;
 mod look;
+mod menu_items;
+mod menus;
 mod output;
 mod output_popover;
 mod outputs_strip;
@@ -25,6 +31,7 @@ mod prefs;
 mod project_io;
 mod room;
 mod room_panel;
+mod selection;
 mod show_view;
 mod source_ui;
 mod stage;
@@ -45,6 +52,8 @@ mod ui_checks;
 mod ui_guides;
 #[cfg(test)]
 mod ui_harness;
+#[cfg(test)]
+mod ui_selection;
 #[cfg(test)]
 mod ui_snapshots;
 

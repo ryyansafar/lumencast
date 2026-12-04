@@ -1,12 +1,14 @@
 //! Keyboard shortcuts. Blackout (`B` when not typing, Cmd/Ctrl+B always) and unlock
 //! (Cmd/Ctrl+L) work in every view; everything that edits is refused while the show is locked.
 //! `G` switches the projector guides; in Map, Tab / Shift+Tab pick a point of the selected
-//! surface for the arrow keys.
+//! surface for the arrow keys. The selection shortcuts (select all, invert, copy, paste, hide,
+//! lock, order, …) are listed in `menus.rs`; none of them fires while a text field has the
+//! keyboard or a menu is open (the menu gets the arrows, Enter and Esc).
 
 use eframe::egui::{self, Key, Modifiers};
 
 use crate::app::App;
-use crate::left_panel::duplicate;
+use crate::menus;
 use crate::state::{Tool, View};
 use crate::topbar::LOCKED_REASON;
 
@@ -16,8 +18,7 @@ struct Pressed {
     redo: bool,
     save: bool,
     open: bool,
-    delete: bool,
-    duplicate: bool,
+    escape: bool,
     view: Option<usize>,
     tool: Option<Tool>,
 }
@@ -39,6 +40,11 @@ impl App {
         if typing {
             return;
         }
+        // A menu that was open last frame keeps the keyboard (and Esc closes it, nothing else).
+        let menu_open = egui::Popup::is_any_open(ctx);
+        if menu_open {
+            return;
+        }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::G)) {
             self.toggle_guides();
         }
@@ -56,12 +62,19 @@ impl App {
                 redo: cmd && i.modifiers.shift && i.key_pressed(Key::Z),
                 save: cmd && i.key_pressed(Key::S),
                 open: cmd && i.key_pressed(Key::O),
-                delete: i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
-                duplicate: cmd && i.key_pressed(Key::D),
+                escape: plain && i.key_pressed(Key::Escape),
                 view,
                 tool,
             }
         });
+        // While drawing, Backspace and the others belong to the pen; they are left alone.
+        let selecting = !self.canvas.is_drawing()
+            && (self.st.view == View::Room || (self.st.view == View::Map && self.st.tool == Tool::Select));
+        let actions = if selecting || self.st.locked() {
+            ctx.input_mut(|i| menus::pressed(i, &mut self.st.clipboard))
+        } else {
+            Vec::new()
+        };
         if k.save {
             self.save();
         }
@@ -69,7 +82,7 @@ impl App {
             self.switch_view(v, now);
         }
         if self.st.locked() {
-            if k.undo || k.redo || k.open || k.delete || k.duplicate || k.tool.is_some() {
+            if k.undo || k.redo || k.open || k.tool.is_some() || !actions.is_empty() {
                 self.st.status = LOCKED_REASON.into();
             }
             return;
@@ -83,38 +96,43 @@ impl App {
         if k.open {
             self.open_dialog();
         }
-        if k.duplicate {
-            duplicate(&mut self.st);
-        }
         if let Some(t) = k.tool.filter(|_| self.st.view == View::Map) {
             self.st.tool = t;
         }
-        if k.delete && !self.canvas.is_drawing() && self.st.view == View::Map && self.st.tool == Tool::Select {
-            self.delete_selected();
+        if !selecting {
+            return;
+        }
+        if k.escape {
+            // Esc lets go of the picked points first, then of the surfaces.
+            if self.st.selection.points().is_empty() {
+                self.st.deselect_all();
+            } else {
+                self.st.selection.clear_points();
+            }
+        }
+        for action in actions {
+            self.run_action(ctx, action);
         }
     }
 
     /// Tab / Shift+Tab pick the next / previous point of the selected surface (the arrows then
-    /// nudge it), Esc lets go of it. Tab no longer moves the keyboard focus here, so it never
-    /// lands on a button by surprise.
+    /// nudge it). Tab no longer moves the keyboard focus here, so it never lands on a button by
+    /// surprise.
     fn point_keys(&mut self, ctx: &egui::Context) {
         let editing = self.st.view == View::Map && self.st.tool == Tool::Select && !self.st.locked();
-        if !editing || self.st.selected.is_none() {
+        if !editing || self.st.edit_surface().is_none() {
             return;
         }
-        let (next, prev, esc) = ctx.input_mut(|i| {
+        let (next, prev) = ctx.input_mut(|i| {
             // Shift+Tab first: the plain pattern also matches Shift.
             let prev = i.consume_key(Modifiers::SHIFT, Key::Tab);
-            (i.consume_key(Modifiers::NONE, Key::Tab), prev, i.key_pressed(Key::Escape))
+            (i.consume_key(Modifiers::NONE, Key::Tab), prev)
         });
         if next || prev {
             ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
             if let Some(index) = self.st.cycle_point(next) {
                 self.canvas.set_corner(index);
             }
-        }
-        if esc {
-            self.st.point = None;
         }
     }
 

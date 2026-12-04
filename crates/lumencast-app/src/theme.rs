@@ -151,8 +151,9 @@ fn weight(bytes: &'static [u8], wght: f32) -> FontData {
 }
 
 /// Space Grotesk (400, 500, 700) and JetBrains Mono from their variable fonts, with the icon
-/// font as a fallback in every family so icons render inline. egui's own fonts stay as the
-/// last fallback for symbols the two families lack.
+/// font as a fallback in every family so icons render inline, and JetBrains Mono behind Space
+/// Grotesk for the key symbols (⌘ ⇧ ⌥) in shortcuts. egui's own fonts stay as the last
+/// fallback for symbols the families lack.
 pub fn fonts() -> FontDefinitions {
     let mut defs = FontDefinitions::default();
     let defaults_prop = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
@@ -171,9 +172,11 @@ pub fn fonts() -> FontDefinitions {
         v.extend(rest.iter().cloned());
         v
     };
-    defs.families.insert(FontFamily::Proportional, family("lc-regular", &defaults_prop));
-    defs.families.insert(medium(), family("lc-medium", &defaults_prop));
-    defs.families.insert(bold(), family("lc-bold", &defaults_prop));
+    let mut prop_fallbacks = vec!["lc-mono".to_string()];
+    prop_fallbacks.extend(defaults_prop);
+    defs.families.insert(FontFamily::Proportional, family("lc-regular", &prop_fallbacks));
+    defs.families.insert(medium(), family("lc-medium", &prop_fallbacks));
+    defs.families.insert(bold(), family("lc-bold", &prop_fallbacks));
     defs.families.insert(FontFamily::Monospace, family("lc-mono", &defaults_mono));
     defs
 }
@@ -288,6 +291,7 @@ mod tests {
         for font in [body(), button(), display(), mono()] {
             assert!(ctx.fonts_mut(|f| f.has_glyphs(&font, &all)), "{font:?} lacks icons");
             assert!(ctx.fonts_mut(|f| f.has_glyphs(&font, "Adjust 1920×1200 · BLACKOUT")), "{font:?}");
+            assert!(ctx.fonts_mut(|f| f.has_glyphs(&font, "⌘⇧⌥")), "{font:?} lacks the shortcut symbols");
         }
     }
 }

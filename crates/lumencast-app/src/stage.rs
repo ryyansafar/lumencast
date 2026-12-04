@@ -14,6 +14,18 @@ use crate::testcard::{self, Card};
 use crate::theme::*;
 use crate::widgets;
 
+/// Really leaving a projector is a normal edit: undoable and saved like choosing the target
+/// in the chip. The first Esc never reaches this; it only leaves fullscreen at runtime.
+fn leave_projector(st: &mut crate::state::EditorState, id: u32) {
+    if st.project.projector(id).is_some_and(|p| p.target != OutputTarget::Virtual) {
+        st.checkpoint();
+        if let Some(p) = st.project.projector_mut(id) {
+            p.target = OutputTarget::Virtual;
+            st.status = format!("{}: projector window closed, showing a preview window instead.", p.name);
+        }
+    }
+}
+
 impl App {
     fn identifying(&self, projector: u32) -> bool {
         self.ui.identify.get(&projector).is_some_and(|until| self.now < *until)
@@ -165,16 +177,33 @@ impl App {
             match event {
                 OutputEvent::ToggleBlackout => self.toggle_blackout(),
                 OutputEvent::Unlock => self.unlock(),
-                OutputEvent::LeftProjector(id) => {
-                    if let Some(p) = self.st.project.projector_mut(id) {
-                        if p.target != OutputTarget::Virtual {
-                            p.target = OutputTarget::Virtual;
-                            self.st.status =
-                                format!("{}: projector window closed, showing a preview window instead.", p.name);
-                        }
+                OutputEvent::LeftFullscreen(id) => {
+                    if let Some(p) = self.st.project.projector(id) {
+                        self.ui.toasts.push(crate::toasts::Toast::info(format!(
+                            "{} left fullscreen — press F on it or click the chip to go back",
+                            p.name
+                        )));
                     }
                 }
+                OutputEvent::LeftProjector(id) => leave_projector(&mut self.st, id),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leaving_a_projector_is_an_undoable_project_edit() {
+        let mut st = crate::state::EditorState::new(lumencast_core::Project::default(), None);
+        let id = st.project.projectors[0].id;
+        st.project.projectors[0].target = OutputTarget::Display { name: "EPSON PJ".into() };
+        leave_projector(&mut st, id);
+        assert_eq!(st.project.projectors[0].target, OutputTarget::Virtual);
+        assert!(st.dirty);
+        st.undo();
+        assert_eq!(st.project.projectors[0].target, OutputTarget::Display { name: "EPSON PJ".into() });
     }
 }

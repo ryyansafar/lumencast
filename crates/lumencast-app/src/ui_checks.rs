@@ -2,6 +2,7 @@
 //! the stability rule (design spec §3.4), the Show lock (§4.11, fuzzed) and the blackout keys.
 
 use eframe::egui::{self, Key, Modifiers};
+use egui_kittest::kittest::{NodeT, Queryable};
 use lumencast_core::sample;
 
 use crate::state::View;
@@ -175,4 +176,60 @@ fn rename_with_enter_commits() {
     assert_eq!(s.shape, before, "typing moved the surface");
     assert!(!app.st.project.projectors[0].blackout, "typing B toggled blackout");
     assert_eq!(app.st.view, View::Map, "typing a digit switched views");
+}
+
+/// Values an agent set through the command language are not clamped by opening Look.
+#[test]
+fn look_numeric_fields_keep_full_command_ranges() {
+    if !gpu_available() {
+        return eprintln!("no GPU; skipping");
+    }
+    let mut h = harness(false, false);
+    open_sample(&mut h);
+    command(&mut h, "speed 1 8");
+    command(&mut h, "scale 1 0.05");
+    h.state_mut().st.select_surface(Some(1));
+    h.run_steps(5);
+    let s = h.state().st.project.surface(1).unwrap();
+    assert_eq!(s.source.speed, 8.0);
+    assert_eq!(s.source.scale, 0.05);
+}
+
+/// While the show is locked the project menu's Settings item is visibly disabled.
+#[test]
+fn settings_is_disabled_while_locked() {
+    if !gpu_available() {
+        return eprintln!("no GPU; skipping");
+    }
+    let mut h = harness(false, false);
+    open_sample(&mut h);
+    h.state_mut().enter_show(0.0);
+    h.run_steps(2);
+    let menu = h.get_by_label_contains("Untitled");
+    menu.click();
+    h.run_steps(2);
+    let settings = h.get_by_label("Settings…");
+    assert!(settings.accesskit_node().is_disabled());
+}
+
+/// A successful autosave refreshes the file-risk clock instead of leaving it at the first edit.
+#[test]
+fn autosave_success_refreshes_the_not_saved_clock() {
+    if !gpu_available() {
+        return eprintln!("no GPU; skipping");
+    }
+    let mut h = harness(false, false);
+    open_sample(&mut h);
+    command(&mut h, "opacity 1 0.5");
+    {
+        let app = h.state_mut();
+        app.st.dirty = true;
+        app.now = 100.0;
+        app.file_tick(100.0);
+        assert_eq!(app.files.dirty_since, Some(100.0));
+        app.now = 131.0;
+        app.file_tick(131.0);
+        assert_eq!(app.files.dirty_since, Some(131.0));
+        assert_eq!(app.files.autosave_error, None);
+    }
 }

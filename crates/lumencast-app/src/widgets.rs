@@ -201,6 +201,42 @@ pub fn dashed_rect(painter: &egui::Painter, rect: Rect, color: Color32) {
 const LABEL_W: f32 = 96.0;
 const VALUE_W: f32 = 56.0;
 
+/// A slider whose rail covers the common range but whose numeric field accepts the wider
+/// command range. Existing values outside the rail are shown, never clamped by opening the editor.
+pub fn command_slider_row(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f32,
+    rail: std::ops::RangeInclusive<f32>,
+    edit: std::ops::RangeInclusive<f32>,
+) -> Response {
+    let width = ui.available_width();
+    let gap = ui.spacing().item_spacing.x;
+    let mut row = |ui: &mut Ui, offset: f32| {
+        ui.spacing_mut().slider_width = width - offset - VALUE_W - 2.0 * gap;
+        let rail_response = ui.add(
+            egui::Slider::new(&mut *value, rail.clone())
+                .clamping(egui::SliderClamping::Never)
+                .show_value(false)
+                .max_decimals(2),
+        );
+        let edit_response =
+            ui.add(egui::DragValue::new(value).range(edit.clone()).clamp_existing_to_range(false).max_decimals(2));
+        rail_response.union(edit_response)
+    };
+    let text_w = ui.painter().layout_no_wrap(label.to_string(), body(), TEXT_2).size().x;
+    if text_w > LABEL_W - GAP_4 {
+        ui.label(egui::RichText::new(label).color(TEXT_2));
+        return row(ui, 0.0);
+    }
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(LABEL_W, CONTROL_H), Sense::hover());
+        ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, label, body(), TEXT_2);
+        row(ui, LABEL_W)
+    })
+    .inner
+}
+
 /// A label with a slider to its right (as in the spec's wireframes). A label too long for the
 /// 96 px column goes on its own line above a full-width slider.
 pub fn slider_row(ui: &mut Ui, label: &str, slider: egui::Slider<'_>) -> Response {

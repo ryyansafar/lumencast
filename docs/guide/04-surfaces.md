@@ -2,19 +2,20 @@
 
 A **surface** is a shape on a projector's picture. Light only appears inside it. You make one surface for each thing you want to light: a wall, a box face, a window, a doorway.
 
-Contents: [Tools](#the-three-tools) · [Rectangle](#rectangle) · [Draw shape](#draw-shape) · [Adjust](#adjust-edit-points-and-move) · [Nudging](#nudging-with-the-keyboard) · [The list](#the-surfaces-list) · [Order](#order-whats-on-top) · [Folded outlines](#folded-outlines) · [Masks](#masks-coming-before-the-show) · [Selection](#selection-and-menus-coming-before-the-show)
+Contents: [Tools](#the-tools) · [Rectangle](#rectangle) · [Draw shape](#draw-shape) · [Adjust](#adjust-edit-points-and-move) · [Nudging](#nudging-with-the-keyboard) · [The list](#the-surfaces-list) · [Order](#order-whats-on-top) · [Folded outlines](#folded-outlines) · [Masks](#masks) · [Selection](#selection-and-menus)
 
-## The three tools
+## The tools
 
-The **Surfaces** section on the left has three tools. The active one is highlighted.
+The **Surfaces** section on the left has four tools. The active one is highlighted.
 
 | Tool | Key | Does |
 |---|---|---|
 | **Adjust** | V | Select surfaces, drag points, move surfaces. |
 | **Rectangle** | R | Drag out a four-corner surface. |
 | **Draw shape** | P | Click points to draw any outline. |
+| **Mask** | M | Draw a shape that lights nothing and hides what lies under it. |
 
-The keys work in the Map view when you are not typing in a text field.
+The keys work in the Map view when you are not typing in a text field. **M** starts the same drawing tools as Rectangle and Draw shape, but the new surface becomes a mask.
 
 The hint line above the canvas always tells you the next step for the current tool.
 
@@ -80,13 +81,14 @@ Every nudge can be undone. With Advanced on, the line above the canvas shows the
 
 ## The surfaces list
 
-The left panel lists the selected projector's surfaces. Each row shows: an **eye**, the id (`S1`), the name, and icons for the shape (a polygon mark for drawn shapes) and the source (pattern, image or camera).
+The left panel lists the selected projector's surfaces. Each row shows: an **eye**, the id (`S1`), the name, a **lock** (shown while locked or hovered), and icons for the shape (a polygon mark for drawn shapes), masks and the source (pattern, image or camera).
 
 - Click a row to select the surface and switch to **Adjust**.
 - The **eye** shows or hides the surface on the projector ("Show or hide on the projector"). Hidden surfaces have dim names and a dim outline on the canvas.
+- The **lock** keeps mouse drags on the stage from moving the surface. Locked surfaces are still selectable by right-click and in the list.
 - **Rename:** double-click the name (or use **…** then **Rename**). Type the new name, press **Enter** to keep it, or **Esc** to cancel.
 - **Duplicate** (button, or **⌘D**) copies the selected surface, nudged slightly down and right, named "NAME copy". It keeps the look, the React settings and the brightness.
-- **…** (more) menu: **Rename**, **Bring to front**, **Send to back**, **Delete**.
+- **…** (more) menu and right-click menu: the full surface menu described in [Selection and menus](#selection-and-menus).
 - **Delete** also works with the Delete or Backspace key (in Adjust, not while drawing). A toast "NAME deleted" has an **Undo** button.
 
 The list shows about six rows at once and scrolls.
@@ -95,18 +97,46 @@ The list shows about six rows at once and scrolls.
 
 Surfaces are drawn in list order: lower rows first, so **later rows appear on top**. **Bring to front** moves a surface to the end of the list (on top); **Send to back** moves it to the start.
 
-Where surfaces overlap, a surface on top covers the ones below it, scaled by its Brightness. Use this to cut a hole in a wall surface: draw an object's outline on top of the wall and set the top surface to **Solid colour** black with Brightness 1. This hides the wall's light behind the object. This is a manual workaround until real masks exist.
+Where surfaces overlap, a surface on top covers the ones below it, scaled by its Brightness. Masks are the exception: they are always black over every content surface of their projector, wherever they sit in the list.
 
 ## Folded outlines
 
 If two edges of a surface cross (a "bow-tie" rectangle, or a folded shape), its outline turns amber, its points get an amber halo, and the hint says "This outline crosses itself. Move the highlighted point." Move the point that has crossed.
 
-## Masks (coming before the show)
+## Masks
 
-**Coming before the show.** A **Mask surface**, made with the **M** key: a shape that lights nothing and hides what lies under it, for objects standing in front of the wall (a speaker stack, a person's chair, a plant). Until it ships, use the black-surface workaround above.
+A **Mask surface** lights nothing and hides everything under it on its projector. Use it for objects standing in front of the wall: a speaker stack, a chair, a plant.
 
-## Selection and menus (coming before the show)
+1. Press **M**.
+2. Drag a rectangle, or click points round the object exactly as with **Draw shape**. Finish the shape in the usual way.
+3. The surface is named `Mask N` and the status line says it stays black over everything on the projector.
 
-**Coming before the show.** Today you select one surface at a time. Planned: shift-click and marquee selection, select all (⌘A), invert selection (⌘Shift+I), copy and paste, lock and hide, and right-click context menus. See the table at the end of [Shortcuts](shortcuts.md).
+Masks draw over content surfaces regardless of list order. A mask has no look: the Look section explains this and offers **Make content**. To turn an ordinary surface into a mask, or back, use its right-click menu (**Make mask** / **Make content**) or the command `role <surface> mask|content`.
+
+![A mask over an object in front of the wall](../../design/screenshots/19_canvas_mask.png)
+
+## Selection and menus
+
+Selection is runtime state only; it is not saved in the project.
+
+- **Click** selects one surface. On the canvas, **Shift-click** or **⌘-click** adds a surface to the selection or removes it again. In the list, **⌘-click** toggles one row and **Shift-click** selects the range from the primary row to the clicked row.
+- **Drag on empty canvas** makes a marquee: every unlocked surface whose outline touches the box is selected. Hold **Alt** while dragging to select only surfaces completely inside it.
+- **⌘A** selects every surface of the current projector, **⌘Shift+A** or clicking empty canvas selects none, and **⌘Shift+I** inverts the selection.
+- Locked surfaces let clicks and drags pass through to what lies below, but right-click can still open their menu.
+- The last surface picked is the primary one: Look shows it and Rename renames it. With several selected, Look edits the same value on all of them.
+
+Copying and editing:
+
+- **⌘C / ⌘V** copies and pastes surfaces, including their shapes and looks. Each paste lands 10 projector pixels further down and right. The clipboard is also written as Lumencast text to the system clipboard, so surfaces can be pasted into another Lumencast window.
+- **⌘X** copies and deletes. **⌘D** duplicates.
+- **⌘Alt+C / ⌘Alt+V** copies and pastes only the look (source, React settings and brightness).
+- **H** hides the selection or shows it again. **L** locks it or unlocks it. Locked surfaces cannot be dragged or nudged, but can still be hidden, reordered, copied or deleted.
+- **`]`** / **`[`** bring forward / send backward; **Shift+]** / **Shift+[** bring to front / send to back.
+
+**Right-click** opens a menu beside the pointer. On a surface it contains Rename, Duplicate, Delete, copy and paste, hide/show, lock/unlock, Make mask / Make content, ordering, Select same source, Select all, Invert selection, Fit to raster (reset shape), and Convert to polygon for rectangles. On a point it contains Reset this point, Delete point, Insert point after and Select all points. On empty canvas it contains Paste, selection items, New rectangle here, New full-size rectangle and the Guides on projector switch. Menus close with Esc or a click elsewhere and can be used with the arrow keys and Enter.
+
+![A surface's right-click menu](../../design/screenshots/16_context_menu.png)
+
+![Three surfaces selected](../../design/screenshots/17_three_selected.png)
 
 Next: [Looks](05-looks.md).

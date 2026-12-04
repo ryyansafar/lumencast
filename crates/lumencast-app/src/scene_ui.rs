@@ -5,6 +5,7 @@
 
 use eframe::egui::{self, Align2, Pos2, RichText, Sense, Stroke, Vec2};
 use lumencast_core::scene::{DISTANCE_RANGE, HEIGHT_RANGE, OFFSET_RANGE, WALL_RANGE};
+use lumencast_core::surface::{SPEED_MAX, SPEED_MIN};
 use lumencast_core::{ScenePreset, SourceKind, Surface};
 
 use crate::theme::*;
@@ -36,7 +37,7 @@ pub fn controls(ui: &mut egui::Ui, s: &mut Surface, aspect: f32, mixed: &[&str])
             .on_hover_text("Where the light comes from: 0° right, 90° above, 180° left");
     }
     let pops_out = preset.pops_out();
-    widgets::slider_row(ui, "Speed", egui::Slider::new(&mut s.source.speed, 0.0..=5.0));
+    widgets::command_slider_row(ui, "Speed", &mut s.source.speed, 0.0..=5.0, SPEED_MIN..=SPEED_MAX);
     widgets::labelled(ui, "Colours", |ui| {
         // The picker round-trips through another colour type and nudges the floats, so only
         // accept its value when the user actually changed it.

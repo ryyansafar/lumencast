@@ -61,37 +61,71 @@ impl UiState {
     }
 }
 
-/// Output frame rate (the outputs are drawn in the editor's loop) and slow detection: below
-/// 90 % of 60 fps for 2 s.
+/// Output frame rate (the outputs are drawn in the editor's loop) and slow detection: more
+/// than 20 % below the display's refresh rate for 3 s. Displays that do not report a rate are
+/// compared with the editor's own median frame rate over the last 10 s.
 #[derive(Default)]
 pub struct FrameStats {
     /// Tests keep the rate fixed at 60 fps (headless frames are not real time).
     pub frozen: bool,
     pub fps: f32,
     pub render_ms: f32,
-    below_since: Option<f64>,
-    slow: bool,
+    now: f64,
+    samples: std::collections::VecDeque<(f64, f32)>,
+    /// Keyed by millihertz (0 = no reported display rate): when the rate first stayed low.
+    low_since: std::collections::HashMap<u32, f64>,
 }
 
 impl FrameStats {
-    pub fn update(&mut self, dt: f32, now: f64) {
+    pub fn update(&mut self, dt: f32, now: f64, refresh_rates: &[Option<f32>]) {
         if self.frozen {
             self.fps = 60.0;
             return;
         }
+        self.now = now;
         self.fps = 1.0 / dt.max(1e-4);
-        if self.fps < 54.0 {
-            let since = *self.below_since.get_or_insert(now);
-            self.slow = now - since >= 2.0;
-        } else {
-            self.below_since = None;
-            self.slow = false;
+        self.samples.push_back((now, self.fps));
+        while self.samples.front().is_some_and(|(t, _)| now - t > 10.0) {
+            self.samples.pop_front();
+        }
+        let active: std::collections::HashSet<u32> = refresh_rates.iter().map(|r| refresh_key(*r)).collect();
+        self.low_since.retain(|key, _| active.contains(key));
+        for refresh in refresh_rates {
+            let key = refresh_key(*refresh);
+            if self.fps < self.expected_fps(*refresh) * 0.8 {
+                self.low_since.entry(key).or_insert(now);
+            } else {
+                self.low_since.remove(&key);
+            }
         }
     }
 
-    pub fn slow_fps(&self) -> Option<u32> {
-        self.slow.then_some(self.fps.round() as u32)
+    /// The rate the output should reach: the display's refresh rate, or the editor's own median.
+    pub fn expected_fps(&self, refresh: Option<f32>) -> f32 {
+        refresh.filter(|r| *r > 0.0).unwrap_or_else(|| self.median_fps().unwrap_or(60.0))
     }
+
+    fn median_fps(&self) -> Option<f32> {
+        if self.samples.is_empty() {
+            return None;
+        }
+        let mut fps: Vec<f32> = self.samples.iter().map(|(_, fps)| *fps).collect();
+        fps.sort_by(f32::total_cmp);
+        Some(fps[fps.len() / 2])
+    }
+
+    /// Some(current fps) when this output stayed more than 20 % below its expected rate for 3 s.
+    pub fn slow_fps_for(&self, refresh: Option<f32>) -> Option<u32> {
+        if self.frozen {
+            return None;
+        }
+        let since = *self.low_since.get(&refresh_key(refresh))?;
+        (self.now - since >= 3.0).then_some(self.fps.round() as u32)
+    }
+}
+
+fn refresh_key(refresh: Option<f32>) -> u32 {
+    refresh.filter(|r| *r > 0.0).map(|r| (r * 1000.0).round() as u32).unwrap_or(0)
 }
 
 /// Window regions at the current size (§4.1). The left panel scrolls; nothing else resizes.
@@ -275,7 +309,9 @@ impl eframe::App for App {
         ctx.request_repaint();
         let (now, dt) = ctx.input(|i| (i.time, i.stable_dt));
         self.now = now;
-        self.stats.update(dt, now);
+        let refresh_rates: Vec<Option<f32>> =
+            self.st.project.projectors.iter().map(|p| self.target_refresh(p)).collect();
+        self.stats.update(dt, now, &refresh_rates);
         self.out.refresh(now);
         if self.first_run.is_some() {
             self.feed_engine(now);
@@ -344,5 +380,51 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
         }
+    }
+}
+
+#[cfg(test)]
+mod frame_stats_tests {
+    use super::FrameStats;
+
+    fn run(stats: &mut FrameStats, fps: f32, start: f64, seconds: f64, refresh: Option<f32>) {
+        let fps64 = f64::from(fps);
+        let frames = (seconds * fps64) as usize;
+        for i in 0..frames {
+            stats.update(1.0 / fps, start + i as f64 / fps64, &[refresh]);
+        }
+    }
+
+    #[test]
+    fn a_30hz_display_is_not_slow_at_30fps() {
+        let mut stats = FrameStats::default();
+        run(&mut stats, 30.0, 0.0, 5.0, Some(30.0));
+        assert_eq!(stats.slow_fps_for(Some(30.0)), None);
+    }
+
+    #[test]
+    fn slow_means_twenty_percent_down_for_three_seconds() {
+        let mut stats = FrameStats::default();
+        run(&mut stats, 60.0, 0.0, 1.0, Some(60.0));
+        run(&mut stats, 50.0, 1.0, 4.0, Some(60.0));
+        assert_eq!(stats.slow_fps_for(Some(60.0)), None, "50 fps is less than 20% down");
+        let mut stats = FrameStats::default();
+        run(&mut stats, 60.0, 0.0, 1.0, Some(60.0));
+        run(&mut stats, 45.0, 1.0, 2.9, Some(60.0));
+        assert_eq!(stats.slow_fps_for(Some(60.0)), None, "not sustained yet");
+        run(&mut stats, 45.0, 4.0, 0.3, Some(60.0));
+        assert_eq!(stats.slow_fps_for(Some(60.0)), Some(45));
+    }
+
+    #[test]
+    fn without_a_reported_refresh_the_editor_median_is_the_reference() {
+        let mut stats = FrameStats::default();
+        run(&mut stats, 30.0, 0.0, 10.0, None);
+        run(&mut stats, 25.0, 10.0, 4.0, None);
+        assert_eq!(stats.slow_fps_for(None), None, "25 fps is not 20% below a 30 fps editor");
+        let mut stats = FrameStats::default();
+        run(&mut stats, 30.0, 0.0, 10.0, None);
+        run(&mut stats, 20.0, 10.0, 4.0, None);
+        assert_eq!(stats.slow_fps_for(None), Some(20));
     }
 }

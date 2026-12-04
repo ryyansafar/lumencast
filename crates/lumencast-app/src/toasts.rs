@@ -19,6 +19,10 @@ impl Toast {
         Self { text: text.into(), undo_depth: Some(depth), error: false, born: None }
     }
 
+    pub fn info(text: impl Into<String>) -> Self {
+        Self { text: text.into(), undo_depth: None, error: false, born: None }
+    }
+
     pub fn error(text: &str) -> Self {
         Self { text: text.into(), undo_depth: None, error: true, born: None }
     }

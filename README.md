@@ -70,7 +70,7 @@ See [crates/lumencast-cli/README.md](crates/lumencast-cli/README.md) for the ful
 | Delete / Backspace | Delete the selected surface |
 | Arrows (+Shift) | Nudge the selected surface |
 | Enter / double-click | Finish a drawn shape |
-| Esc | Cancel drawing · leave a projector's full-screen output |
+| Esc | Cancel drawing · leave a projector's full-screen output for this session |
 
 ## Project layout
 
@@ -91,7 +91,7 @@ See [crates/lumencast-cli/README.md](crates/lumencast-cli/README.md) for the ful
 ## Roadmap
 
 - **v0.1 (Dec 2026):** surfaces, multiple projectors, virtual/real outputs, 3D practice room with 3D editing, CLI player, webcam interaction.
-- **Next:** webcam-driven effects and automatic surface detection, AI-generated content in the editor, video files, mesh warp and masks, edge blending, structured-light calibration.
+- **Next:** webcam-driven effects and automatic surface detection, visuals made by your own AI provider inside the editor, video files, mesh warp, edge blending, structured-light calibration.
 - **v1.6 / v2:** iOS and Android apps.
 
 ## Contributing

@@ -14,7 +14,7 @@ Show is a locked screen for the performance. Nothing can be changed by accident,
 
 **What is locked:** editing of any kind, Delete, drawing, Undo and Redo, **Open…**, **New**, **Backups…**, drag and drop, the command field, and the **Settings…** window. Pressing **Esc** on a projector's output does nothing, and its window cannot be closed. Trying a locked action shows "The show is locked. Hold Unlock (or press ⌘L) to make changes." in the bottom bar. If you close the editor window, Lumencast asks **Stop the show and quit?** with **Keep running** and **Quit**.
 
-**What still works:** **Blackout** (button, **B**, **⌘B**), looking at the thumbnails, and saving with **⌘S**.
+**What still works:** **Blackout** (button, **B**, **⌘B**), looking at the thumbnails, and saving with **⌘S**. Saving is safe while locked: it writes only the project file and changes nothing on the projectors. **Settings…** is disabled.
 
 **Leave:** hold **Hold to unlock** for about a second (a ring fills), or press **⌘L**. You return to the Map view. ⌘L also works while one of the projector windows has the keyboard.
 
@@ -64,9 +64,9 @@ To use this on the day, save a good calibration the evening before.
 
 ## Health
 
-The **Health** pill at the right of the outputs strip lists what Lumencast can check: missing displays, mirrored displays, a slow output, a missing camera, unsaved changes older than 4 minutes, autosave failures. The bar under the strip also warns about a missing display. See [Projectors and outputs](03-projectors-and-outputs.md#the-health-pill). The pill is not shown in the Show view, but the bottom bar shows its first item there.
+The **Health** pill at the right of the outputs strip lists what Lumencast can check: missing displays, mirrored displays, a slow output, a missing camera, project-file changes not saved for 4 minutes although autosave is current, and autosave failures. The bar under the strip also warns about a missing display. See [Projectors and outputs](03-projectors-and-outputs.md#the-health-pill). The pill is not shown in the Show view, but the bottom bar shows its first item there.
 
-Note: "Changes not saved for 4 minutes" counts time since the first unsaved change. Autosave does not clear it, because autosave never overwrites your real file.
+Note: while autosave succeeds, the save item is an information note, not a warning: `Not saved to the project file for N min (autosaved).` Its clock is refreshed by every successful autosave or save. A failed autosave is a warning.
 
 ## Pre-show checklist
 
@@ -131,7 +131,7 @@ Stay calm. If the picture is wrong or embarrassing, press **B** first. You can b
 
 ### The picture is on the wrong display
 
-Unlock, open the chip and under **Send to** choose the right display. If the projector picture covers your laptop instead, press **Esc** on it (unlocked): it moves to a preview window. See [Troubleshooting](troubleshooting.md#output-on-the-wrong-screen).
+Unlock, open the chip and under **Send to** choose the right display. If the projector picture covers your laptop instead, press **Esc** twice within 2 seconds on it (unlocked): the first Esc only leaves full screen, the second moves it to a preview window. See [Troubleshooting](troubleshooting.md#output-on-the-wrong-screen).
 
 ### Corners are off after a knock
 

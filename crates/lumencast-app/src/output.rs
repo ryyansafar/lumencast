@@ -1,7 +1,7 @@
 //! Projector outputs: for each projector, a virtual window on this screen or a borderless
 //! window covering the real projector's display. They show the same textures as the editor.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use eframe::egui::{self, Color32, ViewportBuilder, ViewportClass, ViewportCommand, ViewportId};
 use lumencast_core::{OutputTarget, Projector};
@@ -18,13 +18,24 @@ pub struct Outputs {
     last_refresh: f64,
     /// Projectors whose virtual window the user closed.
     pub(crate) closed: HashSet<u32>,
+    /// Projector -> when Esc first took its output out of fullscreen. Runtime only: never saved.
+    fullscreen_left: HashMap<u32, f64>,
+    /// Projector -> the refresh rate winit reports for the monitor its output window is on.
+    refresh_rates: HashMap<u32, f32>,
     /// Tests use a fixed display list.
     pub(crate) frozen: bool,
 }
 
 impl Default for Outputs {
     fn default() -> Self {
-        Self { displays: displays::list(), last_refresh: 0.0, closed: HashSet::new(), frozen: false }
+        Self {
+            displays: displays::list(),
+            last_refresh: 0.0,
+            closed: HashSet::new(),
+            fullscreen_left: HashMap::new(),
+            refresh_rates: HashMap::new(),
+            frozen: false,
+        }
     }
 }
 
@@ -36,7 +47,9 @@ fn display_rect(d: &Display) -> ([f32; 2], [f32; 2]) {
 }
 
 pub enum OutputEvent {
-    /// The user pressed Esc on (or closed) the projector's fullscreen output.
+    /// Esc first took a projector output out of fullscreen; the saved target is unchanged.
+    LeftFullscreen(u32),
+    /// Esc or close twice within two seconds really leaves the projector.
     LeftProjector(u32),
     /// B or Cmd/Ctrl+B pressed while an output window had the keyboard.
     ToggleBlackout,
@@ -59,6 +72,22 @@ impl Outputs {
 
     pub fn reopen(&mut self, projector: u32) {
         self.closed.remove(&projector);
+        self.fullscreen_left.remove(&projector);
+    }
+
+    /// True while Esc's first step has this projector out of fullscreen for this session.
+    pub fn fullscreen_paused(&self, projector: u32) -> bool {
+        self.fullscreen_left.contains_key(&projector)
+    }
+
+    /// The chip's way back: the output window is allowed to fullscreen itself again.
+    pub fn resume_fullscreen(&mut self, projector: u32) {
+        self.fullscreen_left.remove(&projector);
+    }
+
+    /// The refresh rate of the monitor this projector's output is really on, when winit reports it.
+    pub fn reported_refresh_rate(&self, projector: u32) -> Option<f32> {
+        self.refresh_rates.get(&projector).copied().filter(|r| *r > 0.0)
     }
 
     pub fn refresh(&mut self, now: f64) {
@@ -129,7 +158,12 @@ impl Outputs {
     ) -> Vec<OutputEvent> {
         let mut events = Vec::new();
         let mut virtual_index = 0;
+        let now = ctx.input(|i| i.time);
         for p in projectors {
+            if !matches!(&p.target, OutputTarget::Display { .. }) {
+                self.fullscreen_left.remove(&p.id);
+                self.refresh_rates.remove(&p.id);
+            }
             let Some((builder, is_projector)) = self.builder(p, virtual_index) else { continue };
             if !is_projector {
                 virtual_index += 1;
@@ -142,12 +176,33 @@ impl Outputs {
             let id = ViewportId::from_hash_of(("output", p.id, &p.target, is_projector));
             let card = (opts.card)(p.id);
             let win = Window { is_projector, tex, aspect, locked: opts.locked, card: card.as_ref() };
-            let (closed, left) = show_window(ctx, id, builder, &win, &mut events);
-            if closed {
+            let paused_at = self.fullscreen_left.get(&p.id).copied();
+            let result = show_window(ctx, id, builder, &win, &mut events, paused_at, now);
+            if result.closed {
                 self.closed.insert(p.id);
             }
-            if left {
+            if result.left_fullscreen {
+                self.fullscreen_left.insert(p.id, now);
+                events.push(OutputEvent::LeftFullscreen(p.id));
+            }
+            if result.refullscreened {
+                self.fullscreen_left.remove(&p.id);
+            }
+            if result.left_projector {
+                self.fullscreen_left.remove(&p.id);
                 events.push(OutputEvent::LeftProjector(p.id));
+            }
+            if is_projector {
+                match result.monitor_refresh_rate.filter(|r| *r > 0.0) {
+                    Some(rate) => {
+                        self.refresh_rates.insert(p.id, rate);
+                    }
+                    None => {
+                        self.refresh_rates.remove(&p.id);
+                    }
+                }
+            } else {
+                self.refresh_rates.remove(&p.id);
             }
         }
         events
@@ -162,17 +217,44 @@ struct Window<'a> {
     card: Option<&'a Card>,
 }
 
-/// Returns (closed by user, left projector with Esc).
+#[derive(Default)]
+struct WindowResult {
+    closed: bool,
+    left_fullscreen: bool,
+    refullscreened: bool,
+    left_projector: bool,
+    monitor_refresh_rate: Option<f32>,
+}
+
+/// What one Esc does on a projector output: first only leave fullscreen; a second within two
+/// seconds really switches the projector back to a preview window.
+fn esc_action(paused_at: Option<f64>, now: f64) -> EscAction {
+    if paused_at.is_some_and(|at| now - at <= 2.0) {
+        EscAction::SwitchTarget
+    } else {
+        EscAction::LeaveFullscreen
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EscAction {
+    LeaveFullscreen,
+    SwitchTarget,
+}
+
 fn show_window(
     ctx: &egui::Context,
     id: ViewportId,
     builder: ViewportBuilder,
     win: &Window,
     events: &mut Vec<OutputEvent>,
-) -> (bool, bool) {
-    let (mut closed, mut left) = (false, false);
+    paused_at: Option<f64>,
+    now: f64,
+) -> WindowResult {
+    let mut result = WindowResult::default();
     let is_projector = win.is_projector;
     ctx.show_viewport_immediate(id, builder, |ui, class| {
+        result.monitor_refresh_rate = ui.input(|i| i.viewport().monitor_refresh_rate);
         let draw = |ui: &mut egui::Ui| {
             let rect = fit_rect(ui.max_rect(), win.aspect);
             ui.painter().image(win.tex, rect, uv01(), Color32::WHITE);
@@ -193,15 +275,21 @@ fn show_window(
                 ui.ctx().set_cursor_icon(egui::CursorIcon::None);
             }
         });
-        if is_projector {
+        if is_projector && paused_at.is_none() {
             go_fullscreen_when_placed(ui.ctx(), id);
         }
         let (esc, close) = ui.input(|i| (i.key_pressed(egui::Key::Escape), i.viewport().close_requested()));
-        let (blackout, unlock) = ui.input_mut(|i| {
+        let (blackout, unlock, refullscreen) = ui.input_mut(|i| {
             let cmd_b = i.consume_key(egui::Modifiers::COMMAND, egui::Key::B);
             let b = i.consume_key(egui::Modifiers::NONE, egui::Key::B);
-            (cmd_b || b, i.consume_key(egui::Modifiers::COMMAND, egui::Key::L))
+            let unlock = i.consume_key(egui::Modifiers::COMMAND, egui::Key::L);
+            let f = i.consume_key(egui::Modifiers::NONE, egui::Key::F);
+            (cmd_b || b, unlock, f)
         });
+        if is_projector && refullscreen && paused_at.is_some() {
+            ui.ctx().send_viewport_cmd(ViewportCommand::Fullscreen(true));
+            result.refullscreened = true;
+        }
         if blackout {
             events.push(OutputEvent::ToggleBlackout);
         }
@@ -215,13 +303,24 @@ fn show_window(
             }
             return;
         }
-        closed = close && !is_projector;
-        if is_projector && (esc || close) {
-            left = true;
-            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+        result.closed = close && !is_projector;
+        if is_projector && (close || esc) {
+            match esc_action(paused_at, now) {
+                EscAction::LeaveFullscreen => {
+                    result.left_fullscreen = true;
+                    ui.ctx().send_viewport_cmd(ViewportCommand::Fullscreen(false));
+                    if close {
+                        ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);
+                    }
+                }
+                EscAction::SwitchTarget => {
+                    result.left_projector = true;
+                    ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
         }
     });
-    (closed, left)
+    result
 }
 
 /// Frames a projector window waits on its display before going fullscreen, and between retries.
@@ -248,5 +347,24 @@ fn go_fullscreen_when_placed(ctx: &egui::Context, id: ViewportId) {
     {
         ctx.send_viewport_cmd(ViewportCommand::Fullscreen(true));
         ctx.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn esc_only_switches_the_target_on_a_second_press_within_two_seconds() {
+        assert_eq!(esc_action(None, 10.0), EscAction::LeaveFullscreen);
+        assert_eq!(esc_action(Some(10.0), 11.9), EscAction::SwitchTarget);
+        assert_eq!(esc_action(Some(10.0), 12.0), EscAction::SwitchTarget);
+        assert_eq!(esc_action(Some(10.0), 12.1), EscAction::LeaveFullscreen);
+
+        let mut out = Outputs::default();
+        out.fullscreen_left.insert(1, 10.0);
+        assert!(out.fullscreen_paused(1));
+        out.resume_fullscreen(1);
+        assert!(!out.fullscreen_paused(1));
     }
 }

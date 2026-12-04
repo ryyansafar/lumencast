@@ -30,15 +30,29 @@ Undo, Redo, Open and Duplicate are refused while the show is locked.
 | V | Adjust tool |
 | R | Rectangle tool |
 | P | Draw shape tool |
+| M | Mask tool |
 | Click a surface | Select it |
+| Shift-click or ⌘-click a surface | Add it to the selection or remove it |
+| Drag on empty canvas | Marquee-select surfaces touching the box (Alt: only fully inside) |
 | Click empty canvas | Deselect |
 | Drag a handle | Move that point |
 | Drag inside a surface | Move the whole surface |
 | Drag with the Rectangle tool | Draw a four-corner surface |
-| Delete or Backspace | Delete the selected surface (Adjust tool, not while drawing) |
+| Delete or Backspace | Delete the selection (Adjust tool, not while drawing) |
+| ⌘A | Select all surfaces |
+| ⌘Shift+A | Select none |
+| ⌘Shift+I | Invert the selection |
+| ⌘C / ⌘V | Copy / paste surfaces (each paste 10 px further) |
+| ⌘X | Copy and delete |
+| ⌘Alt+C / ⌘Alt+V | Copy / paste only the look |
+| H | Hide or show the selection |
+| L | Lock or unlock the selection |
+| ] / [ | Bring forward / send backward |
+| Shift+] / Shift+[ | Bring to front / send to back |
+| Right-click | Context menu for a surface, point, empty canvas or projector |
 | Drop a PNG or JPG file | Show it on the surface under the pointer, a new full-size surface, or the selected surface |
 
-The tool keys V, R and P work in the Map view only.
+The tool keys V, R, P and M work in the Map view only.
 
 ## Points and guides
 
@@ -95,7 +109,8 @@ Keys pressed while a projector's own window has the keyboard.
 |---|---|
 | B or ⌘B | Blackout on / off |
 | ⌘L | Unlock the show |
-| Esc | Leave the projector's full-screen output (the projector goes back to **Preview window (this screen)**). Does nothing while the show is locked. |
+| Esc | First press only leaves full screen for this session. A second Esc within 2 seconds switches the projector to **Preview window (this screen)**. Does nothing while the show is locked. |
+| F | Put the output back into full screen after the first Esc |
 
 ## Room view
 
@@ -110,20 +125,10 @@ Keys pressed while a projector's own window has the keyboard.
 
 Keys 1, 2, 3, G, B, ⌘B, ⌘Z, ⌘Shift+Z and ⌘D work here as in the Map view.
 
-## Coming before the show
-
-These are planned and are not in the app yet. Key combinations may change.
+## Not in the app yet
 
 | Keys / mouse | Action |
 |---|---|
-| Shift-click | Add or remove a surface from the selection |
-| Drag on empty canvas | Marquee selection |
-| ⌘A | Select all surfaces |
-| ⌘Shift+I | Invert the selection |
-| ⌘C, ⌘V | Copy and paste surfaces |
-| Lock, hide | Lock a surface in place; hide it (the eye already hides today) |
-| Right-click | Context menus on surfaces and points |
-| M | Mask surface tool |
 | ? | Shortcuts overlay inside the app |
 
 Back to the [guide index](README.md).

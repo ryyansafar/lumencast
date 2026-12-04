@@ -36,7 +36,7 @@ The projector window should go truly full screen on the projector, with no menu 
 ## Output on the wrong screen
 
 - Open the projector's chip, and under **Send to** choose the right display (they are listed by name and size, for example `EPSON PJ — 1920×1080`).
-- If the projector picture covers your only screen, press **Esc** on it. The projector goes back to **Preview window (this screen)**. (Esc does nothing while the show is locked: hold **Hold to unlock** first.)
+- If the projector picture covers your only screen, press **Esc** once to leave full screen for this session, then **F** to go back or a second **Esc** within 2 seconds to switch the projector to **Preview window (this screen)**. (Esc does nothing while the show is locked: hold **Hold to unlock** first.)
 - If your displays are mirrored, Lumencast cannot use the projector separately. Set the projector to **Extended**: macOS System Settings, Displays, **Use as: Extended display**; Windows Win+P, Extend; Linux Join displays.
 - The editor window always opens on your main display.
 
@@ -78,7 +78,7 @@ The editor, and the live player (`lumencast-cli run`), listen on a local control
 ## Other things people hit
 
 - **Everything is locked and nothing changes.** You are in the Show view. Hold **Hold to unlock** or press ⌘L.
-- **A key does nothing.** Single-letter keys do not work while you are typing in a text field. Click the canvas first. V, R and P work in the Map view only.
+- **A key does nothing.** Single-letter keys do not work while you are typing in a text field. Click the canvas first. V, R, P and M work in the Map view only.
 - **The sample reappears.** The first-run screen shows only when there is no recent project. Opening or saving a project makes it the recent one.
 - **Images go missing on another computer.** Save the project, put the pictures in the same folder as the project, and copy the whole folder.
 - **"was changed outside Lumencast".** Another program changed the file. Choose **Reload** to take its version, or **Keep mine**.

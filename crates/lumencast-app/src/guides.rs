@@ -58,9 +58,14 @@ pub fn active(st: &EditorState, pointer: &Pointer) -> Option<Active> {
         return Some(Active::Centroid(id));
     }
     let picked = st.selected.zip(st.selected_point());
-    let (surface, index) = pointer.dragging.or(pointer.hover).or(picked)?;
-    let valid = st.project.surface(surface).is_some_and(|s| index < s.shape.points().len());
-    valid.then_some(Active::Point { surface, index })
+    let point = pointer.dragging.or(pointer.hover).or(picked).and_then(|(surface, index)| {
+        let valid = st.project.surface(surface).is_some_and(|s| index < s.shape.points().len());
+        valid.then_some(Active::Point { surface, index })
+    });
+    // Like KantanMapper: with nothing to point at, the mouse over the canvas is the crosshair, so
+    // the projector always shows where you are while you work in the editor.
+    let hovering_canvas = (st.view == View::Map).then_some(pointer.cursor).flatten();
+    point.or(hovering_canvas.map(Active::Cursor))
 }
 
 /// Where an active target is, in 0..1 output coordinates.
@@ -202,6 +207,23 @@ mod tests {
         let moving = Pointer { moving: Some(1), ..Pointer::default() };
         let centre = st.project.surface(1).unwrap().shape.centroid();
         assert_eq!(crosshairs(&build(&st, &moving)), vec![(1, centre)]);
+    }
+
+    #[test]
+    fn the_mouse_over_the_canvas_is_the_crosshair_when_nothing_else_is_active() {
+        let mut st = editor();
+        let cursor = Vec2::new(0.62, 0.37);
+        let over = Pointer { cursor: Some(cursor), ..Pointer::default() };
+        assert_eq!(crosshairs(&build(&st, &over)), vec![(1, cursor)], "select tool, mouse over the canvas");
+        let corners = st.project.surface(1).unwrap().shape.points().to_vec();
+        let hover = Pointer { hover: Some((1, 2)), ..over };
+        assert_eq!(crosshairs(&build(&st, &hover)), vec![(1, corners[2])], "a corner under the mouse wins");
+        assert!(crosshairs(&build(&st, &Pointer::default())).is_empty(), "mouse off the canvas");
+        st.guides = false;
+        assert!(build(&st, &over).is_empty(), "Guides on projector switched off");
+        st.guides = true;
+        st.view = View::Show;
+        assert!(build(&st, &over).is_empty(), "never in Show");
     }
 
     #[test]

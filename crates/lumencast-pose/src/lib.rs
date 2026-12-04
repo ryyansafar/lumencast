@@ -34,7 +34,7 @@ pub use config::{
     find_model, model_search_dirs, CoreMlFormat, CoreMlSettings, CoreMlUnits, PoseConfig, PoseModel, Provider,
     MODELS_DIR_ENV,
 };
-pub use engine::{ActiveProvider, PoseEngine, Timings};
+pub use engine::{environment as ort_environment, ActiveProvider, PoseEngine, Timings};
 pub use error::PoseError;
 pub use filter::OneEuro;
 pub use glam::Vec2;

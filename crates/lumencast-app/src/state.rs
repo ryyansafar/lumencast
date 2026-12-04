@@ -5,7 +5,17 @@ use std::path::PathBuf;
 
 use lumencast_core::{Project, Projector};
 
+use crate::edit::Clipboard;
+use crate::selection::Selection;
+
 const MAX_UNDO: usize = 200;
+
+/// One undo step: the project and the selection it was made with, so undo brings both back
+/// (undoing a delete selects the surfaces again).
+struct Step {
+    project: Project,
+    selection: Selection,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -31,7 +41,11 @@ pub struct EditorState {
     pub project: Project,
     /// Projector being edited (its image is shown on the canvas).
     pub projector: u32,
-    pub selected: Option<u32>,
+    /// Selected surfaces (all on the projector being edited) and points. Runtime only.
+    pub selection: Selection,
+    /// Surfaces and a look copied with Cmd/Ctrl+C and Cmd/Ctrl+Alt+C. Runtime only; kept when
+    /// another project is opened, so surfaces can be pasted into it.
+    pub clipboard: Clipboard,
     pub tool: Tool,
     pub view: View,
     pub advanced: bool,
@@ -45,22 +59,21 @@ pub struct EditorState {
     /// Draw the surface being edited onto the projector outputs (Map and Room only). Editor
     /// state only: never saved, on for every new editor.
     pub guides: bool,
-    /// The point picked with Tab (surface id, point index); arrows then nudge just that point.
-    /// Only counts while that surface is selected.
-    pub point: Option<(u32, usize)>,
     in_gesture: bool,
-    undo: Vec<Project>,
-    redo: Vec<Project>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
 }
 
 impl EditorState {
     pub fn new(project: Project, path: Option<PathBuf>) -> Self {
         let projector = project.projectors[0].id;
-        let selected = project.projectors[0].surfaces.first().map(|s| s.id);
+        let mut selection = Selection::default();
+        selection.set(project.projectors[0].surfaces.first().map(|s| s.id));
         Self {
             project,
             projector,
-            selected,
+            selection,
+            clipboard: Clipboard::default(),
             tool: Tool::Select,
             view: View::Map,
             advanced: false,
@@ -69,7 +82,6 @@ impl EditorState {
             status: "Ready".into(),
             blackout: false,
             guides: true,
-            point: None,
             in_gesture: false,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -86,17 +98,35 @@ impl EditorState {
         self.blackout || projector.blackout
     }
 
-    /// The point index picked with Tab on the selected surface, if any.
+    /// The surface picked last (the one the Look section previews), if it still exists.
+    pub fn primary(&self) -> Option<u32> {
+        self.selection.primary().filter(|id| self.project.surface(*id).is_some())
+    }
+
+    /// The surface whose points are being edited: the only selected one, unless it is locked.
+    pub fn edit_surface(&self) -> Option<u32> {
+        let id = self.selection.single()?;
+        self.project.surface(id).filter(|s| !s.locked).map(|s| s.id)
+    }
+
+    /// The selected points of the edit surface (clicked, Shift-clicked or picked with Tab).
+    pub fn selected_points(&self) -> Vec<usize> {
+        let Some(n) = self.edit_surface().and_then(|id| self.project.surface(id)).map(|s| s.shape.points().len())
+        else {
+            return Vec::new();
+        };
+        self.selection.points().iter().copied().filter(|i| *i < n).collect()
+    }
+
+    /// The active point of the edit surface (picked last), if any.
     pub fn selected_point(&self) -> Option<usize> {
-        let (id, index) = self.point?;
-        let s = self.project.surface(id).filter(|_| self.selected == Some(id))?;
-        (index < s.shape.points().len()).then_some(index)
+        self.selected_points().last().copied()
     }
 
     /// Tab / Shift+Tab: picks the next (or previous) point of the selected surface. Returns the
     /// new index.
     pub fn cycle_point(&mut self, forward: bool) -> Option<usize> {
-        let id = self.selected?;
+        let id = self.edit_surface()?;
         let n = self.project.surface(id)?.shape.points().len();
         if n == 0 {
             return None;
@@ -107,7 +137,7 @@ impl EditorState {
             (None, true) => 0,
             (None, false) => n - 1,
         };
-        self.point = Some((id, next));
+        self.selection.select_point(next);
         Some(next)
     }
 
@@ -133,7 +163,7 @@ impl EditorState {
 
     /// Call before any change so it can be undone.
     pub fn checkpoint(&mut self) {
-        self.undo.push(self.project.clone());
+        self.undo.push(Step { project: self.project.clone(), selection: self.selection.clone() });
         if self.undo.len() > MAX_UNDO {
             self.undo.remove(0);
         }
@@ -158,23 +188,29 @@ impl EditorState {
         }
     }
 
-    /// Undo and redo never change blackout: that is live show state, not an edit.
+    /// Undo and redo never change blackout: that is live show state, not an edit. They bring
+    /// back the selection the step was made with.
     pub fn undo(&mut self) {
-        if let Some(mut prev) = self.undo.pop() {
-            prev.keep_blackout_from(&self.project);
-            self.redo.push(std::mem::replace(&mut self.project, prev));
-            self.fix_selection();
-            self.dirty = true;
+        if let Some(prev) = self.undo.pop() {
+            let current = self.swap_step(prev);
+            self.redo.push(current);
         }
     }
 
     pub fn redo(&mut self) {
-        if let Some(mut next) = self.redo.pop() {
-            next.keep_blackout_from(&self.project);
-            self.undo.push(std::mem::replace(&mut self.project, next));
-            self.fix_selection();
-            self.dirty = true;
+        if let Some(next) = self.redo.pop() {
+            let current = self.swap_step(next);
+            self.undo.push(current);
         }
+    }
+
+    fn swap_step(&mut self, mut step: Step) -> Step {
+        step.project.keep_blackout_from(&self.project);
+        let project = std::mem::replace(&mut self.project, step.project);
+        let selection = std::mem::replace(&mut self.selection, step.selection);
+        self.fix_selection();
+        self.dirty = true;
+        Step { project, selection }
     }
 
     pub fn can_undo(&self) -> bool {
@@ -185,13 +221,17 @@ impl EditorState {
         !self.redo.is_empty()
     }
 
-    fn fix_selection(&mut self) {
+    /// Keeps the projector and the selection pointing at things that exist: the editor follows
+    /// the primary surface to its projector, and surfaces elsewhere or gone are let go of.
+    pub fn fix_selection(&mut self) {
         if self.project.projector(self.projector).is_none() {
             self.projector = self.project.projectors[0].id;
         }
-        if self.selected.is_some_and(|id| self.project.owner_of(id) != Some(self.projector)) {
-            self.selected = self.current().surfaces.last().map(|s| s.id);
+        if let Some(owner) = self.selection.primary().and_then(|id| self.project.owner_of(id)) {
+            self.projector = owner;
         }
+        let here: Vec<u32> = self.current().surfaces.iter().map(|s| s.id).collect();
+        self.selection.retain(|id| here.contains(&id));
     }
 
     /// The projector being edited.
@@ -208,35 +248,31 @@ impl EditorState {
     pub fn select_projector(&mut self, id: u32) {
         if self.project.projector(id).is_some() && id != self.projector {
             self.projector = id;
-            self.selected = None;
+            self.selection.clear();
             self.fix_selection();
         }
     }
 
-    /// Selects a surface (and switches to its projector).
+    /// Selects just this surface (and switches to its projector), or nothing.
     pub fn select_surface(&mut self, id: Option<u32>) {
-        if let Some(owner) = id.and_then(|s| self.project.owner_of(s)) {
-            self.projector = owner;
-        }
-        self.selected = id;
-    }
-
-    pub fn delete_selected(&mut self) {
-        if let Some(id) = self.selected {
-            self.checkpoint();
-            self.project.remove_surface(id);
-            self.selected = None;
-            self.fix_selection();
-            self.status = format!("Deleted surface S{id}");
+        match id.filter(|s| self.project.surface(*s).is_some()) {
+            Some(id) => {
+                if let Some(owner) = self.project.owner_of(id) {
+                    self.projector = owner;
+                }
+                self.selection.select_only(id);
+            }
+            None => self.selection.clear(),
         }
     }
 
-    /// Opens another project. Advanced, guides and the global blackout (live state) carry over,
-    /// and so does the view unless it was the locked show.
+    /// Opens another project. Advanced, guides, the clipboard and the global blackout (live
+    /// state) carry over, and so does the view unless it was the locked show.
     pub fn replace_project(&mut self, project: Project, path: Option<PathBuf>) {
         let view = if self.view == View::Show { View::Map } else { self.view };
         let (advanced, blackout, guides) = (self.advanced, self.blackout, self.guides);
-        *self = Self { advanced, blackout, guides, view, ..Self::new(project, path) };
+        let clipboard = std::mem::take(&mut self.clipboard);
+        *self = Self { advanced, blackout, guides, view, clipboard, ..Self::new(project, path) };
     }
 
     /// Writes the project to `path`. Returns the error text on failure.

@@ -39,6 +39,10 @@ pub struct Surface {
     /// Movement seen by a camera drives one look parameter. Older files have none.
     #[serde(default)]
     pub react: Option<React>,
+    /// Locked surfaces ignore mouse drags, nudges and the marquee in the editor (they can
+    /// still be selected from the list). Older files have none.
+    #[serde(default)]
+    pub locked: bool,
 }
 
 impl Surface {

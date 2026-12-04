@@ -1,7 +1,8 @@
 //! Projector guides (KantanMapper-style): while editing in Map or Room, every projector output
-//! shows its surfaces' outlines, the selected surface's points and a full-raster crosshair
-//! through the active point, so corners can be lined up with the real wall while looking at it.
-//! Never in Show, never during Blackout, never in snapshots unless asked for.
+//! shows its surfaces' outlines (every selected one in accent), the points of the surface being
+//! edited and a full-raster crosshair through the active point, so corners can be lined up with
+//! the real wall while looking at it. Never in Show, never during Blackout, never in snapshots
+//! unless asked for. The canvas marquee is never drawn on the projectors.
 //!
 //! This module only turns the editor state into plain [`GuideSet`] data; `lumencast-render`
 //! draws it. Points stay in the same 0..1 output coordinates the canvas places its handles
@@ -23,7 +24,7 @@ pub struct Pointer<'a> {
     pub dragging: Option<(u32, usize)>,
     /// A whole surface being dragged.
     pub moving: Option<u32>,
-    /// The selected surface's point under the mouse.
+    /// The edit surface's point under the mouse.
     pub hover: Option<(u32, usize)>,
     /// The mouse over the canvas, in 0..1 output coordinates.
     pub cursor: Option<Vec2>,
@@ -57,7 +58,7 @@ pub fn active(st: &EditorState, pointer: &Pointer) -> Option<Active> {
     if let Some(id) = pointer.moving {
         return Some(Active::Centroid(id));
     }
-    let picked = st.selected.zip(st.selected_point());
+    let picked = st.edit_surface().zip(st.selected_point());
     let point = pointer.dragging.or(pointer.hover).or(picked).and_then(|(surface, index)| {
         let valid = st.project.surface(surface).is_some_and(|s| index < s.shape.points().len());
         valid.then_some(Active::Point { surface, index })
@@ -100,14 +101,13 @@ pub fn build(st: &EditorState, pointer: &Pointer) -> Guides {
 
 fn projector_guides(st: &EditorState, p: &Projector, pointer: &Pointer, active: Option<Active>) -> GuideSet {
     let mut g = Vec::new();
-    let selected = p.surfaces.iter().find(|s| st.selected == Some(s.id));
-    for s in p.surfaces.iter().filter(|s| Some(s.id) != selected.map(|s| s.id)) {
+    for s in p.surfaces.iter().filter(|s| !st.selection.contains(s.id)) {
         let points = s.shape.points().to_vec();
         let (color, width, halo) = (rgba(GUIDE_OTHER), GUIDE_OTHER_OUTLINE, false);
         g.push(Guide::Path { points, closed: true, width, color, halo });
     }
-    if let Some(s) = selected {
-        selected_guides(&mut g, s);
+    for s in p.surfaces.iter().filter(|s| st.selection.contains(s.id)) {
+        selected_guides(&mut g, s, st.edit_surface() == Some(s.id));
     }
     let editing_here = st.projector == p.id;
     if editing_here && st.view == View::Map {
@@ -127,13 +127,17 @@ fn projector_guides(st: &EditorState, p: &Projector, pointer: &Pointer, active: 
     GuideSet { guides: g }
 }
 
-/// The selected surface: accent outline, a ring per point in its canvas handle colour, labels.
-fn selected_guides(g: &mut Vec<Guide>, s: &Surface) {
+/// A selected surface: accent outline; for the one being edited also a ring per point in its
+/// canvas handle colour, and labels.
+fn selected_guides(g: &mut Vec<Guide>, s: &Surface, with_points: bool) {
     let points = s.shape.points();
     let quad = matches!(s.shape, Shape::Quad { .. });
     let outline = if crosses_itself(points) { WARN } else { ACCENT };
     let (width, color) = (GUIDE_OUTLINE, rgba(outline));
     g.push(Guide::Path { points: points.to_vec(), closed: true, width, color, halo: true });
+    if !with_points {
+        return;
+    }
     for (i, at) in points.iter().copied().enumerate() {
         let c = if quad { HANDLES[i % 4] } else { ACCENT };
         let (radius, width, color) = (GUIDE_POINT_RADIUS, GUIDE_POINT_WIDTH, rgba(c));
@@ -173,7 +177,7 @@ mod tests {
 
     fn editor() -> EditorState {
         let mut st = EditorState::new(sample::boxes_and_wall(), None);
-        st.selected = Some(1);
+        st.selection.set([1]);
         st
     }
 
@@ -266,6 +270,27 @@ mod tests {
         let others = st.current().surfaces.len() - 1;
         let dim = set.guides.iter().filter(|x| matches!(x, Guide::Path { color, .. } if *color == rgba(GUIDE_OTHER)));
         assert_eq!(dim.count(), others, "every other surface gets a dim outline");
+    }
+
+    #[test]
+    fn every_selected_surface_is_outlined_but_only_the_edited_one_gets_points() {
+        let mut st = editor();
+        st.selection.set([1, 2, 3]);
+        let g = build(&st, &Pointer::default());
+        let set = &g[&1];
+        let accent = set.guides.iter().filter(|x| matches!(x, Guide::Path { color, .. } if *color == rgba(ACCENT)));
+        assert_eq!(accent.count(), 3, "an accent outline per selected surface");
+        let points =
+            set.guides.iter().filter(|x| matches!(x, Guide::Ring { radius, .. } if *radius == GUIDE_POINT_RADIUS));
+        assert_eq!(points.count(), 0, "no point rings while several are selected");
+        st.selection.set([2]);
+        st.selection.select_point(1);
+        let corner = st.project.surface(2).unwrap().shape.points()[1];
+        assert_eq!(
+            crosshairs(&build(&st, &Pointer::default())),
+            vec![(1, corner)],
+            "the crosshair on the active point"
+        );
     }
 
     #[test]

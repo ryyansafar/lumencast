@@ -144,6 +144,41 @@ pub struct SetLook {
     /// Show (true) or hide (false) the surface.
     #[serde(default)]
     pub enabled: Option<bool>,
+    /// Lock (true) so mouse drags in the editor cannot move it, or unlock (false).
+    #[serde(default)]
+    pub locked: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum SelectMode {
+    /// Every surface of the projector being edited.
+    All,
+    /// Nothing.
+    None,
+    /// Every surface of that projector that is not selected now.
+    Invert,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SelectSurfaces {
+    /// Surface ids to select (on one projector; the last one becomes the primary shown in the
+    /// Look section). Ignored when `mode` is given.
+    #[serde(default)]
+    pub surfaces: Vec<u32>,
+    /// "all", "none" or "invert" instead of a list of ids.
+    #[serde(default)]
+    pub mode: Option<SelectMode>,
+}
+
+pub fn select_surfaces(p: &SelectSurfaces) -> Result<String, String> {
+    match p.mode {
+        Some(SelectMode::All) => Ok("select all".into()),
+        Some(SelectMode::None) => Ok("select none".into()),
+        Some(SelectMode::Invert) => Ok("select invert".into()),
+        None if p.surfaces.is_empty() => Err("give `surfaces` (ids) or `mode` (all, none or invert)".into()),
+        None => Ok(format!("select {}", p.surfaces.iter().map(u32::to_string).collect::<Vec<_>>().join(" "))),
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
@@ -408,8 +443,13 @@ pub fn set_look(p: &SetLook) -> Result<String, String> {
     if let Some(on) = p.enabled {
         lines.push(format!("{} {id}", if on { "show" } else { "hide" }));
     }
+    if let Some(on) = p.locked {
+        lines.push(format!("lock {id} {}", if on { "on" } else { "off" }));
+    }
     if lines.is_empty() {
-        return Err("set_look needs at least one of: pattern, color, color_b, speed, scale, opacity, enabled".into());
+        return Err(
+            "set_look needs at least one of: pattern, color, color_b, speed, scale, opacity, enabled, locked".into()
+        );
     }
     Ok(batch(lines))
 }
@@ -562,6 +602,7 @@ mod tests {
             scale: Some(0.5),
             opacity: Some(0.8),
             enabled: Some(true),
+            locked: Some(true),
         };
         let line = set_look(&look).unwrap();
         assert!(line.starts_with(&format!("batch pattern {id} pulse ; color {id} 0 0.3 1 ;")), "{line}");
@@ -570,7 +611,7 @@ mod tests {
         assert_eq!(s.source.pattern, Pattern::Pulse);
         assert_eq!(s.source.color_a, [0.0, 0.3, 1.0]);
         assert_eq!(s.source.color_b, [1.0, 1.0, 1.0]);
-        assert_eq!((s.source.speed, s.source.scale, s.opacity, s.enabled), (2.0, 0.5, 0.8, true));
+        assert_eq!((s.source.speed, s.source.scale, s.opacity, s.enabled, s.locked), (2.0, 0.5, 0.8, true, true));
 
         let single = SetLook { surface: id, enabled: Some(false), ..Default::default() };
         assert_eq!(set_look(&single).unwrap(), format!("hide {id}"));
@@ -714,6 +755,22 @@ mod tests {
         assert_eq!(p.surface(id).unwrap().react, None);
         assert!(set_react(&react(true, None, Some(1.5), None, None)).unwrap_err().contains("between 0 and 1"));
         assert!(set_react(&react(true, None, None, Some(f32::NAN), None)).unwrap_err().contains("rest"));
+    }
+
+    #[test]
+    fn select_surfaces_maps_to_the_editor_select_command() {
+        let pick = |surfaces: Vec<u32>, mode| select_surfaces(&SelectSurfaces { surfaces, mode });
+        assert_eq!(pick(vec![1, 2, 3], None).unwrap(), "select 1 2 3");
+        assert_eq!(pick(vec![1], Some(SelectMode::Invert)).unwrap(), "select invert");
+        assert_eq!(pick(vec![], Some(SelectMode::All)).unwrap(), "select all");
+        assert_eq!(pick(vec![], Some(SelectMode::None)).unwrap(), "select none");
+        assert!(pick(vec![], None).is_err());
+        for line in ["select 1 2 3", "select invert"] {
+            assert!(matches!(
+                lumencast_control::HostCommand::parse(line),
+                Ok(lumencast_control::HostCommand::Select(_))
+            ));
+        }
     }
 
     #[test]

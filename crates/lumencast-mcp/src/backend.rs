@@ -168,6 +168,7 @@ impl Backend for Offline {
             HostCommand::Displays { json } => Ok(host::displays_reply(json)),
             HostCommand::Snapshot { .. } => Err("use the render_snapshot tool to see the output".into()),
             HostCommand::Guides { .. } => Err(host::GUIDES_EDITOR_ONLY.trim_start_matches("error:").trim().into()),
+            HostCommand::Select(_) => Err(host::SELECT_EDITOR_ONLY.trim_start_matches("error:").trim().into()),
             HostCommand::Core(cmds) => {
                 let mut next = self.project.clone();
                 let reply = host::apply(&mut next, &cmds).map_err(|e| e.to_string())?;

@@ -170,7 +170,8 @@ impl LumencastServer {
     #[tool(description = "Change what a surface shows; only the fields you pass change, all in one undo \
         step. pattern: testcard, solid, plasma, rings, stripes, pulse (smooth breathing) or grid. \
         Colours are [r, g, b] with 0..1 each (blue = [0, 0.3, 1]). speed 0..10 (1 normal, 0 frozen), \
-        scale 0.05..10 (pattern size), opacity 0..1, enabled true/false to show or hide.")]
+        scale 0.05..10 (pattern size), opacity 0..1, enabled true/false to show or hide, locked \
+        true/false so mouse drags in the editor cannot move it.")]
     async fn set_look(&self, Parameters(p): Parameters<tools::SetLook>) -> Result<CallToolResult, ErrorData> {
         self.exec(tools::set_look(&p)).await
     }
@@ -251,6 +252,17 @@ impl LumencastServer {
         Guides are never shown in Show, during Blackout or in snapshots. Editor only.")]
     async fn set_guides(&self, Parameters(p): Parameters<tools::SetGuides>) -> Result<CallToolResult, ErrorData> {
         self.exec(Ok(tools::set_guides(&p))).await
+    }
+
+    #[tool(description = "Select surfaces in the editor, as if the user clicked them: `surfaces` is a list \
+        of ids on one projector (the last becomes the primary shown in the Look section), or `mode` \
+        \"all\", \"none\" or \"invert\" for the projector being edited. The selection is never saved and \
+        is not an undo step. Editor only.")]
+    async fn select_surfaces(
+        &self,
+        Parameters(p): Parameters<tools::SelectSurfaces>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.exec(tools::select_surfaces(&p)).await
     }
 
     #[tool(description = "Run one line of the Lumencast text command language, for anything the other \

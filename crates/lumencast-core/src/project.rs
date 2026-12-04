@@ -216,7 +216,7 @@ impl Project {
         let count = self.surface_count();
         let pattern = if count == 0 { Pattern::TestCard } else { Pattern::ALL[2 + count % (Pattern::ALL.len() - 2)] };
         let source = Source { pattern, ..Source::default() };
-        let surface = Surface { id, name, enabled: true, opacity: 1.0, shape, source, react: None };
+        let surface = Surface { id, name, enabled: true, opacity: 1.0, shape, source, react: None, locked: false };
         self.projector_mut(projector).expect("checked above").surfaces.push(surface);
         Ok(id)
     }

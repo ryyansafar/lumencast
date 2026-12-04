@@ -100,11 +100,12 @@ edge). Ids come from `list` or `get_project`.
 | `remove_surface` | `id` | Deletes a surface |
 | `set_points` | `surface`, `points` | Replaces the outline (quad: exactly 4, TL TR BR BL) |
 | `move_surface` | `surface`, `dx`, `dy` | Moves a surface (fractions of the image) |
-| `set_look` | `surface`, `pattern?`, `color?`, `color_b?`, `speed?`, `scale?`, `opacity?`, `enabled?` | Changes what a surface shows |
+| `set_look` | `surface`, `pattern?`, `color?`, `color_b?`, `speed?`, `scale?`, `opacity?`, `enabled?`, `locked?` | Changes what a surface shows; `locked` stops mouse drags in the editor from moving it |
 | `set_source` | `surface`, `kind`: `pattern` / `image` / `camera`, `path?` (image), `camera?`, `mirror?` (camera) | Pattern, a PNG/JPEG file (relative to the project folder or absolute) or a live camera |
 | `set_react` | `surface`, `on`, `target?`: `brightness` / `speed` / `size`, `sensitivity?` (0..1), `rest?` (0..1), `camera?` | React to movement: what the camera sees moving drives the surface |
 | `render_snapshot` | `target`: projector id or `"room"`, `guides?` (live editor only) | Returns a PNG image (at most 1280 px wide), without the editor's projector guides unless `guides` is true |
 | `set_guides` | `on` | Editor only: show the shape being edited on the projectors (outline, points, crosshair) |
+| `select_surfaces` | `surfaces?` (ids), `mode?`: `all` / `none` / `invert` | Editor only: select surfaces as if clicked (never saved, not an undo step) |
 | `list_displays` | | Connected displays as JSON |
 | `run_command` | `line` | One line of the text command language (escape hatch) |
 | `help` | | The command language and the connection mode |

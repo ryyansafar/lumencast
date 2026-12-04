@@ -1,8 +1,12 @@
 //! The LOOK section (design spec §4.5): what the selected surface shows. Advanced controls are
 //! only appended at the very end, under a hairline, so toggling Advanced moves nothing.
+//!
+//! With several surfaces selected the controls show the primary (the one picked last), the
+//! header reads `Look · 3 surfaces` and names the values that differ ("Mixed: …"), and a change
+//! is copied to every selected surface (only the value that was changed; see [`apply_change`]).
 
 use eframe::egui::{self, RichText, Vec2};
-use lumencast_core::{Pattern, Shape, SourceKind};
+use lumencast_core::{Pattern, Shape, Source, SourceKind, Surface};
 
 use crate::hint::point_name;
 use crate::source_ui::{self, SourceEnv};
@@ -20,15 +24,93 @@ fn uses_colours(p: Pattern) -> usize {
     }
 }
 
+/// A look value of a surface, as text that can be compared.
+type LookValue = fn(&Surface) -> String;
+
+/// The look values that differ between the selected surfaces, by their label in this section.
+pub fn mixed(surfaces: &[&Surface]) -> Vec<&'static str> {
+    let differs = |f: LookValue| surfaces.windows(2).any(|w| f(w[0]) != f(w[1]));
+    let checks: [(&'static str, LookValue); 7] = [
+        ("Source", |s| s.source.kind.label().into()),
+        ("Pattern", |s| format!("{:?}", s.source.pattern)),
+        ("Colours", |s| format!("{:?}{:?}", s.source.color_a, s.source.color_b)),
+        ("Brightness", |s| s.opacity.to_string()),
+        ("Speed", |s| s.source.speed.to_string()),
+        ("Size", |s| s.source.scale.to_string()),
+        ("React to movement", |s| format!("{:?}", s.react)),
+    ];
+    checks.iter().filter(|(_, f)| differs(*f)).map(|(label, _)| *label).collect()
+}
+
+/// Copies what changed between `before` and `after` (the primary surface, as edited here) onto
+/// another selected surface, value by value: a value that differs between the selected surfaces
+/// stays as it is unless that very value was changed. Never the shape or the name.
+pub fn apply_change(before: &Surface, after: &Surface, target: &mut Surface) {
+    if after.opacity != before.opacity {
+        target.opacity = after.opacity;
+    }
+    if after.react != before.react {
+        target.react = after.react.clone();
+    }
+    let (b, a) = (&before.source, &after.source);
+    let t = &mut target.source;
+    if a.kind != b.kind {
+        t.kind = a.kind.clone();
+    }
+    if a.pattern != b.pattern {
+        t.pattern = a.pattern;
+    }
+    if a.color_a != b.color_a {
+        t.color_a = a.color_a;
+    }
+    if a.color_b != b.color_b {
+        t.color_b = a.color_b;
+    }
+    if a.speed != b.speed {
+        t.speed = a.speed;
+    }
+    if a.scale != b.scale {
+        t.scale = a.scale;
+    }
+    // A source setting not listed above changed: copy the whole source. (The update syntax
+    // keeps working when `Source` gains a field.)
+    #[allow(clippy::needless_update)]
+    let known = Source {
+        kind: a.kind.clone(),
+        pattern: a.pattern,
+        color_a: a.color_a,
+        color_b: a.color_b,
+        speed: a.speed,
+        scale: a.scale,
+        ..b.clone()
+    };
+    if known != *a {
+        *t = a.clone();
+    }
+}
+
 pub fn show(ui: &mut egui::Ui, st: &mut EditorState, preview: Option<egui::TextureId>, env: &mut SourceEnv) {
-    let Some(id) = st.selected else {
+    let Some(id) = st.primary() else {
         widgets::overline(ui, "Look");
         ui.label(RichText::new("Select a surface to choose what it shows.").color(TEXT_2));
         return;
     };
     let Some(before) = st.project.surface(id).cloned() else { return };
     let mut s = before.clone();
-    widgets::overline(ui, &format!("Look · {}", s.name));
+    let others: Vec<u32> = st.selected_surfaces().iter().map(|s| s.id).filter(|o| *o != id).collect();
+    let count = others.len() + 1;
+    let mixed = mixed(&st.selected_surfaces());
+    if count > 1 {
+        widgets::overline(ui, &format!("Look · {count} surfaces"));
+        let text = if mixed.is_empty() {
+            format!("A change applies to all {count}.")
+        } else {
+            format!("Mixed: {}. A change applies to all {count}.", mixed.join(", "))
+        };
+        ui.label(RichText::new(text).font(caption()).color(TEXT_2));
+    } else {
+        widgets::overline(ui, &format!("Look · {}", s.name));
+    }
     match preview {
         Some(tex) => {
             let image =
@@ -48,14 +130,12 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, preview: Option<egui::Textu
         "Camera" => source_ui::camera_controls(ui, &mut s, env),
         _ => {
             widgets::labelled(ui, "Pattern", |ui| {
-                egui::ComboBox::from_id_salt("pattern").width(168.0).selected_text(s.source.pattern.label()).show_ui(
-                    ui,
-                    |ui| {
-                        for p in Pattern::ALL {
-                            ui.selectable_value(&mut s.source.pattern, p, p.label());
-                        }
-                    },
-                );
+                let shown = if mixed.contains(&"Pattern") { "Mixed" } else { s.source.pattern.label() };
+                egui::ComboBox::from_id_salt("pattern").width(168.0).selected_text(shown).show_ui(ui, |ui| {
+                    for p in Pattern::ALL {
+                        ui.selectable_value(&mut s.source.pattern, p, p.label());
+                    }
+                });
             });
             let colours = uses_colours(s.source.pattern);
             if colours > 0 {
@@ -88,6 +168,11 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, preview: Option<egui::Textu
     }
     if s != before {
         st.checkpoint_gesture(ui.input(|i| i.pointer.any_down()));
+        for other in others {
+            if let Some(target) = st.project.surface_mut(other) {
+                apply_change(&before, &s, target);
+            }
+        }
         if let Some(target) = st.project.surface_mut(id) {
             *target = s;
         }

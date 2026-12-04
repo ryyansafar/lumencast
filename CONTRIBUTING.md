@@ -56,11 +56,52 @@ cargo test --workspace
   - `theme.rs` has every colour, size and radius token and the egui style; `widgets.rs` the small shared widgets. Do not use colour literals elsewhere. Fonts (Space Grotesk, JetBrains Mono, a Phosphor icon subset) and their licences are in `assets/` (see `assets/README-fonts.txt`).
   - Regions: `topbar.rs` (project menu, Save, Map | Room | Show, Guides on projector, Advanced, Blackout), `outputs_strip.rs` and `output_popover.rs` (projector chips, Health), `left_panel.rs` (Surfaces), `look.rs` (Look; `source_ui.rs` holds its source and React controls), `room_panel.rs`, `hint.rs` (hint row and the first-light path), `stage.rs` (raster, empty state, drops, output windows), `bottombar.rs` and `console.rs`, `bars.rs` (the bar under the strip), `toasts.rs`, `windows.rs` (Backups, Settings), `show_view.rs` (the locked Show screen), `first_run.rs`.
   - `guides.rs` turns the editor state (selection, the point being dragged or under the mouse or picked with Tab, the pen) into the projector guides: outlines, point rings, labels and a full-raster crosshair. They are editor state only (`EditorState::guides`, never saved) and never shown in Show, during Blackout or in a snapshot that did not ask for them (`snapshot … guides`). `ui_guides.rs` checks on the GPU that the crosshair lands on the output pixel under the canvas handle.
-  - `canvas.rs` is the 2D editor, `room.rs` the 3D room editor, `testcard.rs` the raster test card (Identify, empty projectors), `cameras.rs` starts and stops cameras, `dropfiles.rs` handles images dropped on the canvas.
+  - Selection: `selection.rs` holds the selection set (surfaces in the order picked, the last one is the primary; points of the single selected surface) and the hit tests (locked surfaces are skipped; the marquee). It is runtime state, never saved; each undo step stores the selection it was made with, so undo brings it back. `edit.rs` has every operation on the selection (delete, duplicate, copy/paste of surfaces or just their look, hide, lock, order) and `edit_shape.rs` the shape ones (move, nudge, Fit to raster, Convert to polygon, point operations), each exactly one undo step. `menus.rs` turns menu items (`menu_items.rs`) and shortcuts into one `Action` that `App::run_action` carries out, so a menu item and its key can never differ; `ui_selection.rs` checks clicks, the marquee, the menus and the shortcuts on the whole editor (GPU, skips without one).
+  - `canvas.rs` is the 2D editor (`canvas_paint.rs` paints it, `canvas_tools.rs` has Rectangle and Draw shape), `room.rs` the 3D room editor, `testcard.rs` the raster test card (Identify, empty projectors), `cameras.rs` starts and stops cameras, `dropfiles.rs` handles images dropped on the canvas.
   - `autosave.rs` (autosave, backups, recovery, revert calibration) and `prefs.rs` have no UI code and are unit-tested; `project_io.rs` wires them into the editor. `control.rs` answers the control socket and refuses changes while the show is locked (`gate`).
   - The **stability rule** (spec §3.4): Advanced may only fill a reserved slot or append at the end of a panel. `ui_checks.rs` fails if toggling Advanced moves any control or the stage, and fuzzes the Show lock; both need a GPU and skip without one.
 - `lumencast-cli`: the lite player.
 - `lumencast-ai`: AI providers. Never store API keys in project files.
+
+### Mouse and keyboard in the editor
+
+Cmd on macOS, Ctrl on Windows and Linux. No shortcut fires while a text field (rename, the console) has the keyboard or while a menu is open; Show refuses every one of them except Blackout and Unlock.
+
+| Mouse | Map view (Adjust tool) |
+|---|---|
+| Click a surface | select only it |
+| Shift-click, Cmd/Ctrl-click a surface | add it to the selection or remove it |
+| Click empty raster | select nothing |
+| Drag on empty raster | marquee: selects surfaces whose outline it touches; Alt: only those fully inside; Shift: adds |
+| Drag a selected surface | moves every selected surface together |
+| Double-click a surface | select only it and edit its points |
+| Click / Shift-click a handle | pick that point / add or remove points; dragging moves all picked points |
+| Right-click | menu for the surface, the point or the empty raster under the mouse (selects it first) |
+| List: click, Cmd/Ctrl-click, Shift-click, double-click | select, add or remove, select a range, rename |
+
+Locked surfaces ignore clicks, drags, nudges and the marquee on the stage (clicks go through to what is below); select them from the list, or right-click them, to unlock. In the Room view, Shift/Cmd/Ctrl-click adds or removes and right-click works on surfaces, projector lenses and empty space. In Show, right-click offers only Blackout and Unlock.
+
+| Key | Action |
+|---|---|
+| Cmd+A | select all surfaces of the projector being edited |
+| Cmd+Shift+A, Esc | select none (Esc first lets go of picked points) |
+| Cmd+Shift+I | invert the selection |
+| Cmd+D | duplicate the selection (10 px right and down) |
+| Delete, Backspace | delete the selection (Undo in the toast) |
+| Cmd+C, Cmd+X, Cmd+V | copy, cut, paste surfaces with their look; each paste lands 10 px further. The copy is also put on the system clipboard as RON text, so it pastes into another Lumencast window |
+| Cmd+Alt+C, Cmd+Alt+V | copy the primary's look, paste it onto every selected surface |
+| H | hide / show the selection |
+| L | lock / unlock the selection (Cmd+L unlocks the show) |
+| `]`, `[` | bring forward, send backward |
+| Shift+`]`, Shift+`[` | bring to front, send to back |
+| Arrows, Shift+arrows | nudge the picked points, or else the selection, by 1 / 10 projector pixels |
+| Tab, Shift+Tab | pick the next / previous point of the selected surface |
+| V, R, P | Adjust, Rectangle, Draw shape |
+| G | guides on projector |
+| B, Cmd+B | blackout |
+| 1, 2, 3 | Map, Room, Show |
+
+Agents and the console: `select 1 2 3`, `select all|none|invert` (editor only, never saved, not an undo step) and `lock S1 on|off` (saved in the project).
 
 ### Editor screenshots and data folder
 

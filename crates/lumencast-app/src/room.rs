@@ -2,6 +2,8 @@
 //! drag a surface's points across the walls (the point follows where that projector's beam
 //! hits the geometry under the mouse), click projected content to select it, click a lens to
 //! select a projector, and Shift-drag a lens to move the projector around the room.
+//! Shift- or Cmd/Ctrl-click adds or removes a surface; right-click a surface, a lens or empty
+//! space for its menu.
 
 use eframe::egui::{self, Color32, CursorIcon, Pos2, Sense, Stroke};
 use glam::{Vec2, Vec3};
@@ -9,6 +11,7 @@ use lumencast_core::{clamp_point, Projector, Shape};
 use lumencast_render::playground::Playground;
 use lumencast_render::projector_model::ProjectorModel;
 
+use crate::menus::MenuTarget;
 use crate::state::EditorState;
 use crate::textures::uv01;
 use crate::theme::{ACCENT, HANDLES, OUTLINE, OUTLINE_HALO, STROKE_HANDLE, STROKE_SELECTION, TEXT_3};
@@ -25,6 +28,8 @@ enum Drag {
 #[derive(Default)]
 pub struct RoomEditor {
     drag: Option<Drag>,
+    /// What the open right-click menu is about.
+    menu: Option<MenuTarget>,
 }
 
 struct View {
@@ -56,7 +61,19 @@ impl RoomEditor {
         crate::guides::Pointer { dragging, ..Default::default() }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, st: &mut EditorState, room: &mut Playground, tex: egui::TextureId) {
+    /// What the last right-click landed on.
+    pub fn menu_target(&self) -> Option<MenuTarget> {
+        self.menu
+    }
+
+    /// Draws the room and handles the mouse. Returns the response for the right-click menu.
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        st: &mut EditorState,
+        room: &mut Playground,
+        tex: egui::TextureId,
+    ) -> egui::Response {
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let view = View { rect };
         let painter = ui.painter_at(rect);
@@ -82,6 +99,7 @@ impl RoomEditor {
             painter.circle_stroke(*pos, 9.0, Stroke::new(STROKE_HANDLE + 2.0, OUTLINE_HALO));
             painter.circle_stroke(*pos, 9.0, Stroke::new(STROKE_HANDLE, *color));
         }
+        resp
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -114,7 +132,7 @@ impl RoomEditor {
         if resp.drag_started() {
             if let Some(pos) = resp.interact_pointer_pos() {
                 let shift = ui.input(|i| i.modifiers.shift);
-                self.drag = Some(if let (Some(index), Some(surface)) = (near_handle(pos), st.selected) {
+                self.drag = Some(if let (Some(index), Some(surface)) = (near_handle(pos), st.edit_surface()) {
                     st.checkpoint();
                     Drag::Point { surface, index }
                 } else if let Some(id) = near_lens(pos) {
@@ -150,18 +168,33 @@ impl RoomEditor {
                 if let Some(id) = near_lens(pos) {
                     // A lens click shows that projector's placement in the left panel.
                     st.select_projector(id);
-                    st.selected = None;
+                    st.selection.clear();
                 } else {
-                    pick_surface(st, room, view, pos);
+                    let m = ui.input(|i| i.modifiers);
+                    pick_surface(st, room, view, pos, m.shift || m.command);
                 }
             }
+        }
+        if resp.secondary_clicked() {
+            self.menu = resp.interact_pointer_pos().map(|pos| match near_lens(pos) {
+                Some(id) => MenuTarget::Projector(id),
+                None => match surface_at(st, room, view, pos) {
+                    Some(id) => {
+                        if !st.selection.contains(id) {
+                            st.select_surface(Some(id));
+                        }
+                        MenuTarget::Surface(id)
+                    }
+                    None => MenuTarget::RoomEmpty,
+                },
+            });
         }
     }
 }
 
 /// Screen positions of the selected surface's points, as they land in the room.
 fn surface_handles(st: &EditorState, room: &Playground, view: &View) -> Vec<(Pos2, usize, Color32)> {
-    let Some(id) = st.selected else { return Vec::new() };
+    let Some(id) = st.edit_surface() else { return Vec::new() };
     let (Some(owner), Some(surface)) =
         (st.project.owner_of(id).and_then(|o| st.project.projector(o)), st.project.surface(id))
     else {
@@ -219,14 +252,25 @@ fn drag_projector(st: &mut EditorState, room: &Playground, view: &View, pos: Pos
     p.placement.position[2] = hit.z.clamp(-2.5, 8.0);
 }
 
-/// Selects the surface whose light lands under the mouse (current projector first).
-fn pick_surface(st: &mut EditorState, room: &Playground, view: &View, pos: Pos2) {
+/// The surface whose light lands under the mouse (current projector first).
+fn surface_at(st: &EditorState, room: &Playground, view: &View, pos: Pos2) -> Option<u32> {
     let (o, d) = room.view_ray(view.to_uv(pos));
-    let Some(world) = room.hit(o, d) else { return };
+    let world = room.hit(o, d)?;
     let mut order: Vec<&Projector> = st.project.projectors.iter().collect();
     order.sort_by_key(|p| p.id != st.projector);
-    let found = order.iter().find_map(|p| model(p).world_to_image(world).and_then(|uv| p.hit_test(uv)));
-    st.select_surface(found);
+    order.iter().find_map(|p| model(p).world_to_image(world).and_then(|uv| p.hit_test(uv)))
+}
+
+/// Selects the surface whose light lands under the mouse; with `toggle` (Shift or Cmd/Ctrl)
+/// adds or removes it when it is on the projector being edited.
+fn pick_surface(st: &mut EditorState, room: &Playground, view: &View, pos: Pos2, toggle: bool) {
+    let found = surface_at(st, room, view, pos);
+    match found {
+        Some(id) if toggle && st.project.owner_of(id) == Some(st.projector) => st.selection.toggle(id),
+        Some(_) if toggle => st.select_surface(found),
+        None if toggle => {}
+        _ => st.select_surface(found),
+    }
 }
 
 #[cfg(test)]
@@ -246,7 +290,7 @@ mod tests {
         let mut room = Playground::new(&device);
         room.target.resize(&device, [1280, 720]);
         let mut st = EditorState::new(Project::default(), None);
-        let surface = st.selected.unwrap();
+        let surface = st.selection.primary().unwrap();
         let view = View { rect: egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(1280.0, 720.0)) };
 
         let target_uv = Vec2::new(0.3, 0.4);
@@ -265,14 +309,16 @@ mod tests {
         let mut room = Playground::new(&device);
         room.target.resize(&device, [1280, 720]);
         let mut st = EditorState::new(Project::default(), None);
-        let surface = st.selected.unwrap();
-        st.selected = None;
+        let surface = st.selection.primary().unwrap();
+        st.selection.clear();
         let view = View { rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0)) };
         let projector = st.current().clone();
         let world = room.image_point_in_room(&projector, Vec2::splat(0.5)).unwrap();
         let screen = view.to_screen(room.world_to_view(world).unwrap());
-        pick_surface(&mut st, &room, &view, screen);
-        assert_eq!(st.selected, Some(surface));
+        pick_surface(&mut st, &room, &view, screen, false);
+        assert_eq!(st.selection.ids(), [surface]);
+        pick_surface(&mut st, &room, &view, screen, true);
+        assert!(st.selection.is_empty(), "Shift-click again removes it");
     }
 
     #[test]

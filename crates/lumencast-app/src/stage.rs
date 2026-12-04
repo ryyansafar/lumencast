@@ -7,6 +7,7 @@ use lumencast_core::OutputTarget;
 use crate::app::App;
 use crate::canvas::{self, Look};
 use crate::dropfiles;
+use crate::menus::{self, MenuTarget};
 use crate::output::{OutputEvent, ShowOptions};
 use crate::state::{Tool, View};
 use crate::testcard::{self, Card};
@@ -63,9 +64,20 @@ impl App {
             blackout,
             card: gain.filter(|_| !blackout).map(|g| (&card, g, identify)),
         };
-        self.canvas.show(ui, &mut self.st, tex, aspect, &look);
+        let resp = self.canvas.show(ui, &mut self.st, tex, aspect, &look);
+        let target = self.canvas.menu_target().filter(|_| !self.canvas.is_drawing());
+        self.context_menu(&resp, target);
         if empty && !blackout && !identify && self.st.tool == Tool::Select {
             self.empty_block(ui, raster);
+        }
+    }
+
+    /// The right-click menu of the canvas or the Room view, for what was under the mouse.
+    pub(crate) fn context_menu(&mut self, resp: &egui::Response, target: Option<MenuTarget>) {
+        let Some(target) = target else { return };
+        let shown = egui::Popup::context_menu(resp).show(|ui| menus::items_for(ui, &self.st, target));
+        if let Some(action) = shown.and_then(|r| r.inner) {
+            self.run_action(&resp.ctx, action);
         }
     }
 
@@ -100,7 +112,9 @@ impl App {
         self.engine.playground.target.resize(&self.rs.device, size);
         self.engine.playground.selected_projector = Some(self.st.projector);
         let tex = self.tex.target(&self.rs, ("room", 0), &self.engine.playground.target);
-        self.room.show(ui, &mut self.st, &mut self.engine.playground, tex);
+        let resp = self.room.show(ui, &mut self.st, &mut self.engine.playground, tex);
+        let target = self.room.menu_target();
+        self.context_menu(&resp, target);
         if self.st.blackout {
             let p = ui.painter();
             p.text(rect.center(), Align2::CENTER_CENTER, "BLACKOUT", display(), DANGER);

@@ -340,3 +340,21 @@ fn only_read_commands_do_not_mutate() {
         assert!(Command::parse(line).unwrap().mutates(), "{line}");
     }
 }
+
+#[test]
+fn lock_command_is_saved_and_older_files_load_unlocked() {
+    let mut p = Project::default();
+    let id = first_surface(&p);
+    assert!(!p.surface(id).unwrap().locked, "new surfaces are unlocked");
+    assert_eq!(run(&mut p, &format!("lock S{id} on")).unwrap(), format!("ok surface {id}"));
+    assert!(p.surface(id).unwrap().locked);
+    assert!(run(&mut p, "list").unwrap().contains("(locked)"));
+    let back = Project::from_ron(&p.to_ron().unwrap()).unwrap();
+    assert!(back.surface(id).unwrap().locked, "the lock is part of the project file");
+    run(&mut p, &format!("lock {id} off")).unwrap();
+    assert!(!p.surface(id).unwrap().locked);
+    assert!(run(&mut p, &format!("lock {id} maybe")).is_err());
+    assert!(matches!(run(&mut p, "lock 99 on"), Err(CoreError::NoSurface(99))));
+    let old = include_str!("fixtures/format2_patterns_only.ron");
+    assert!(Project::from_ron(old).unwrap().surfaces().all(|s| !s.locked), "files without the field load unlocked");
+}

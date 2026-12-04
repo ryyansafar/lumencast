@@ -1,42 +1,68 @@
-//! The 2D canvas: shows the projector image and lets you draw and drag surfaces on it.
+//! The 2D canvas: shows the projector image and lets you draw, select and drag surfaces on it.
+//!
+//! Adjust tool, like a vector editor: click a surface to select only it; Shift- or
+//! Cmd/Ctrl-click adds or removes it; click empty raster to select nothing; drag on empty raster
+//! for a marquee (it picks surfaces whose outline it touches, Alt: only those fully inside,
+//! Shift: adds to the selection). Dragging a selected surface moves every selected surface.
+//! With one surface selected its handles show: click a handle to pick that point, Shift-click
+//! for several, drag to move all picked points. Locked surfaces let clicks, drags and the
+//! marquee through. Right-click opens the menu for what is under the mouse (`menus.rs`).
 
-use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke};
+use eframe::egui::{self, CursorIcon, Pos2, Rect, Sense};
 use glam::Vec2;
-use lumencast_core::{clamp_point, Shape};
-use lumencast_render::guides;
+use lumencast_core::clamp_point;
 
 use crate::guides::Pointer;
-use crate::hint::crosses_itself;
+use crate::menus::MenuTarget;
+use crate::selection::{hit_unlocked, marquee};
 use crate::state::{EditorState, Tool};
-use crate::testcard::{self, Card};
-use crate::textures::{fit_rect, uv01};
-use crate::theme::{self, *};
-use crate::widgets::pill_label;
+use crate::textures::fit_rect;
+use crate::theme::*;
 
 /// Handle ring radius (22 px diameter), on hover 26 px.
-const HANDLE_RADIUS: f32 = 11.0;
-const HANDLE_HOVER_RADIUS: f32 = 13.0;
+pub(crate) const HANDLE_RADIUS: f32 = 11.0;
+pub(crate) const HANDLE_HOVER_RADIUS: f32 = 13.0;
 /// Hit radius of a handle (32 px target).
-const GRAB_RADIUS: f32 = 16.0;
+pub(crate) const GRAB_RADIUS: f32 = 16.0;
 /// The pen's "close the shape" ring (28 px) appears within 14 px of the first point.
-const CLOSE_RADIUS: f32 = 14.0;
+pub(crate) const CLOSE_RADIUS: f32 = 14.0;
 
-enum Drag {
-    Point { id: u32, index: usize },
-    Move { id: u32, last: Vec2 },
-    NewRect { start: Vec2 },
+pub(crate) enum Drag {
+    /// The picked points of the edit surface; `index` was grabbed, `offset` keeps it where it
+    /// was relative to the mouse.
+    Points {
+        id: u32,
+        index: usize,
+        offset: Vec2,
+    },
+    /// Every selected, unlocked surface; `id` was grabbed.
+    Move {
+        id: u32,
+        last: Vec2,
+    },
+    NewRect {
+        start: Vec2,
+    },
+    /// Rubber band from `start`; `base` stays selected (Shift), `inside` is Alt.
+    Marquee {
+        start: Vec2,
+        base: Vec<u32>,
+        inside: bool,
+    },
 }
 
 #[derive(Default)]
 pub struct Canvas {
-    pen: Vec<Vec2>,
-    drag: Option<Drag>,
+    pub(crate) pen: Vec<Vec2>,
+    pub(crate) drag: Option<Drag>,
     /// The corner dragged or nudged last, for the hint row's readout.
     corner: usize,
-    /// The selected surface's point under the mouse this frame (the same hit test that grabs it).
-    hover_handle: Option<(u32, usize)>,
+    /// The edit surface's point under the mouse this frame (the same hit test that grabs it).
+    pub(crate) hover_handle: Option<(u32, usize)>,
     /// The mouse over the stage this frame, in 0..1 output coordinates.
     cursor: Option<Vec2>,
+    /// What the open right-click menu is about.
+    menu: Option<MenuTarget>,
 }
 
 /// How the raster should look this frame, decided by the app.
@@ -46,19 +72,19 @@ pub struct Look<'a> {
     pub blackout: bool,
     /// A test card over the raster, its brightness and whether it carries its labels
     /// (Identify, or an empty projector).
-    pub card: Option<(&'a Card, f32, bool)>,
+    pub card: Option<(&'a crate::testcard::Card, f32, bool)>,
 }
 
-struct Frame {
-    rect: Rect,
+pub(crate) struct Frame {
+    pub rect: Rect,
 }
 
 impl Frame {
-    fn to_screen(&self, p: Vec2) -> Pos2 {
+    pub fn to_screen(&self, p: Vec2) -> Pos2 {
         self.rect.min + egui::vec2(p.x * self.rect.width(), p.y * self.rect.height())
     }
 
-    fn to_norm(&self, p: Pos2) -> Vec2 {
+    pub fn to_norm(&self, p: Pos2) -> Vec2 {
         let d = p - self.rect.min;
         Vec2::new(d.x / self.rect.width(), d.y / self.rect.height())
     }
@@ -86,6 +112,11 @@ impl Canvas {
         self.corner = index;
     }
 
+    /// What the last right-click landed on (the open menu's subject).
+    pub fn menu_target(&self) -> Option<MenuTarget> {
+        self.menu
+    }
+
     /// Forgets the mouse and any drag (the canvas is not on screen).
     pub fn forget_pointer(&mut self) {
         self.drag = None;
@@ -93,19 +124,29 @@ impl Canvas {
         self.cursor = None;
     }
 
-    /// What the mouse is doing on the canvas this frame, for the projector guides.
+    /// What the mouse is doing on the canvas this frame, for the projector guides. The marquee
+    /// is never shown on the projectors.
     pub fn pointer(&self) -> Pointer<'_> {
         let mut p = Pointer { hover: self.hover_handle, cursor: self.cursor, pen: &self.pen, ..Pointer::default() };
         match &self.drag {
-            Some(Drag::Point { id, index }) => p.dragging = Some((*id, *index)),
+            Some(Drag::Points { id, index, .. }) => p.dragging = Some((*id, *index)),
             Some(Drag::Move { id, .. }) => p.moving = Some(*id),
             Some(Drag::NewRect { start }) => p.new_rect = self.cursor.map(|c| (*start, clamp_point(c))),
-            None => {}
+            Some(Drag::Marquee { .. }) | None => {}
         }
         p
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, st: &mut EditorState, output: egui::TextureId, aspect: f32, look: &Look) {
+    /// Draws the canvas and handles the mouse. Returns its response, so the caller can show the
+    /// right-click menu for [`Canvas::menu_target`].
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        st: &mut EditorState,
+        output: egui::TextureId,
+        aspect: f32,
+        look: &Look,
+    ) -> egui::Response {
         let avail = ui.available_rect_before_wrap();
         let resp = ui.allocate_rect(avail, Sense::click_and_drag());
         let frame = Frame { rect: raster_rect(avail, aspect) };
@@ -115,17 +156,7 @@ impl Canvas {
             .filter(|_| st.tool == Tool::Select && self.drag.is_none())
             .and_then(|p| Self::handle_at(&frame, st, p));
         let painter = ui.painter_at(avail);
-        painter.rect_filled(frame.rect, RADIUS_RASTER, RASTER);
-        painter.image(output, frame.rect, uv01(), Color32::WHITE);
-        if let Some((card, gain, labels)) = look.card {
-            testcard::paint(&painter, frame.rect, card, gain, labels);
-        }
-        if look.blackout {
-            painter.rect_filled(frame.rect, 0, Color32::from_black_alpha(178));
-            painter.text(frame.rect.center(), egui::Align2::CENTER_CENTER, "BLACKOUT", theme::display(), DANGER);
-        }
-        let border = if look.live { LIVE } else { LINE_STRONG };
-        painter.rect_stroke(frame.rect, RADIUS_RASTER, Stroke::new(STROKE_HAIRLINE, border), egui::StrokeKind::Outside);
+        self.paint_raster(&painter, &frame, output, look);
 
         if st.tool != Tool::Pen && !self.pen.is_empty() {
             self.pen.clear();
@@ -135,12 +166,17 @@ impl Canvas {
             Tool::Rect => self.rect_tool(&resp, &frame, st),
             Tool::Pen => self.pen_tool(ui, &resp, &frame, st),
         }
+        if resp.secondary_clicked() {
+            self.menu = resp.interact_pointer_pos().map(|pos| Self::right_click(&frame, st, pos));
+        }
         self.paint_surfaces(&painter, &frame, st, resp.hover_pos());
         self.paint_previews(&painter, &frame, &resp);
+        resp
     }
 
-    fn handle_at(frame: &Frame, st: &EditorState, pos: Pos2) -> Option<(u32, usize)> {
-        let id = st.selected?;
+    /// The handle of the edit surface under `pos`, if any.
+    pub(crate) fn handle_at(frame: &Frame, st: &EditorState, pos: Pos2) -> Option<(u32, usize)> {
+        let id = st.edit_surface()?;
         let s = st.project.surface(id)?;
         s.shape
             .points()
@@ -152,229 +188,160 @@ impl Canvas {
             .map(|(i, _)| (id, i))
     }
 
+    /// Right-click: picks what the menu is about, selecting it first if it was not selected.
+    /// Locked surfaces count here, so they can be unlocked from the canvas.
+    fn right_click(frame: &Frame, st: &mut EditorState, pos: Pos2) -> MenuTarget {
+        if st.tool == Tool::Select {
+            if let Some((id, index)) = Self::handle_at(frame, st, pos) {
+                if !st.selected_points().contains(&index) {
+                    st.selection.select_point(index);
+                }
+                return MenuTarget::Point(id, index);
+            }
+        }
+        let at = frame.to_norm(pos);
+        match st.current().hit_test(at) {
+            Some(id) => {
+                if !st.selection.contains(id) {
+                    st.selection.select_only(id);
+                }
+                MenuTarget::Surface(id)
+            }
+            None => MenuTarget::Empty(clamp_point(at).clamp(Vec2::ZERO, Vec2::ONE)),
+        }
+    }
+
     fn select_tool(&mut self, ui: &egui::Ui, resp: &egui::Response, frame: &Frame, st: &mut EditorState) {
-        let hover = resp.hover_pos();
-        if let Some(pos) = hover {
-            let icon = if self.drag.is_some() {
-                CursorIcon::Grabbing
-            } else if Self::handle_at(frame, st, pos).is_some() {
-                CursorIcon::Grab
-            } else if st.current().hit_test(frame.to_norm(pos)).is_some() {
-                CursorIcon::Move
-            } else {
-                CursorIcon::Default
+        let mods = ui.input(|i| i.modifiers);
+        let toggle = mods.shift || mods.command;
+        if let Some(pos) = resp.hover_pos() {
+            let icon = match &self.drag {
+                Some(Drag::Marquee { .. }) => CursorIcon::Crosshair,
+                Some(_) => CursorIcon::Grabbing,
+                None if Self::handle_at(frame, st, pos).is_some() => CursorIcon::Grab,
+                None if hit_unlocked(st.current(), frame.to_norm(pos)).is_some() => CursorIcon::Move,
+                None => CursorIcon::Default,
             };
             ui.ctx().set_cursor_icon(icon);
         }
 
-        if resp.drag_started() {
-            if let Some(pos) = resp.interact_pointer_pos() {
-                if let Some((id, index)) = Self::handle_at(frame, st, pos) {
-                    st.checkpoint();
-                    self.drag = Some(Drag::Point { id, index });
-                    self.corner = index;
-                    // The arrows then fine-tune the point just dragged.
-                    st.point = Some((id, index));
-                } else if let Some(id) = st.current().hit_test(frame.to_norm(pos)) {
-                    st.checkpoint();
-                    st.selected = Some(id);
-                    st.point = None;
-                    self.drag = Some(Drag::Move { id, last: frame.to_norm(pos) });
-                }
+        if resp.drag_started_by(egui::PointerButton::Primary) {
+            // Where the button went down, not where the drag was recognised a few pixels later.
+            let origin = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
+            if let Some(pos) = origin {
+                self.start_drag(frame, st, pos, toggle, mods.alt);
             }
         }
-        if resp.dragged() {
+        if resp.dragged_by(egui::PointerButton::Primary) {
             if let Some(pos) = resp.interact_pointer_pos() {
-                let n = frame.to_norm(pos);
-                match &mut self.drag {
-                    Some(Drag::Point { id, index }) => {
-                        if let Some(p) = st.project.surface_mut(*id).and_then(|s| s.shape.points_mut().get_mut(*index))
-                        {
-                            *p = clamp_point(n);
-                        }
-                    }
-                    Some(Drag::Move { id, last }) => {
-                        let delta = n - *last;
-                        *last = n;
-                        if let Some(s) = st.project.surface_mut(*id) {
-                            s.shape = s.shape.translated(delta);
-                        }
-                    }
-                    _ => {}
-                }
+                self.drag_to(st, frame.to_norm(pos), mods.alt);
             }
         }
         if resp.drag_stopped() {
+            if let Some(Drag::Marquee { .. }) = self.drag {
+                let n = st.selection.len();
+                st.status = format!("Selected {n} surface{}", if n == 1 { "" } else { "s" });
+            }
             self.drag = None;
         }
         if resp.clicked() {
             if let Some(pos) = resp.interact_pointer_pos() {
-                st.selected = st.current().hit_test(frame.to_norm(pos));
+                self.click(frame, st, pos, toggle);
             }
         }
+        if resp.double_clicked() {
+            if let Some(id) = resp.interact_pointer_pos().and_then(|p| hit_unlocked(st.current(), frame.to_norm(p))) {
+                if Self::handle_at(frame, st, resp.interact_pointer_pos().unwrap_or_default()).is_none() {
+                    st.selection.select_only(id);
+                    let name = st.project.surface(id).map(|s| s.name.clone()).unwrap_or_default();
+                    st.status = format!("Editing the points of {name}: drag one, or click it and use the arrows");
+                }
+            }
+        }
+        let menu_open = egui::Popup::is_any_open(ui.ctx());
         let nothing_focused = ui.ctx().memory(|m| m.focused().is_none());
-        if resp.hovered() || resp.has_focus() || nothing_focused {
+        if !menu_open && (resp.hovered() || resp.has_focus() || nothing_focused) {
             if let Some(index) = nudge(ui, st) {
                 self.corner = index;
             }
         }
     }
 
-    fn rect_tool(&mut self, resp: &egui::Response, frame: &Frame, st: &mut EditorState) {
-        resp.ctx.set_cursor_icon(CursorIcon::Crosshair);
-        if resp.drag_started() {
-            if let Some(pos) = resp.interact_pointer_pos() {
-                self.drag = Some(Drag::NewRect { start: clamp_point(frame.to_norm(pos)) });
-            }
-        }
-        if resp.drag_stopped() {
-            if let (Some(Drag::NewRect { start }), Some(pos)) = (self.drag.take(), resp.interact_pointer_pos()) {
-                let end = clamp_point(frame.to_norm(pos));
-                let (lo, hi) = (start.min(end), start.max(end));
-                if (hi - lo).min_element() > 0.01 {
-                    st.checkpoint();
-                    let corners = [lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)];
-                    if let Ok(id) = st.project.add_quad(st.projector, "", corners) {
-                        st.selected = Some(id);
-                        st.status = format!("Added S{id}. Drag its corners to fit.");
-                    }
-                    st.tool = Tool::Select;
-                }
-            }
-        }
-    }
-
-    fn pen_tool(&mut self, ui: &egui::Ui, resp: &egui::Response, frame: &Frame, st: &mut EditorState) {
-        ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
-        // Keys typed into a text field (renaming, the console) are not drawing commands.
-        let typing = ui.ctx().egui_wants_keyboard_input();
-        let (enter, esc, back) = ui.input(|i| {
-            (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape), i.key_pressed(egui::Key::Backspace))
-        });
-        let (enter, esc, back) = (enter && !typing, esc && !typing, back && !typing);
-        if esc {
-            self.pen.clear();
-            st.status = "Drawing cancelled".into();
-        }
-        if back {
-            self.pen.pop();
-        }
-        let mut finish = enter;
-        if resp.double_clicked() {
-            // The second click of a double-click already added a duplicate point.
-            if self.pen.len() >= 2 {
-                self.pen.pop();
-            }
-            finish = true;
-        } else if resp.clicked() {
-            if let Some(pos) = resp.interact_pointer_pos() {
-                let near_first = self.pen.first().is_some_and(|f| frame.to_screen(*f).distance(pos) < CLOSE_RADIUS);
-                if near_first && self.pen.len() >= 3 {
-                    finish = true;
-                } else {
-                    self.pen.push(clamp_point(frame.to_norm(pos)));
-                }
-            }
-        }
-        if finish && self.pen.len() >= 3 {
+    fn start_drag(&mut self, frame: &Frame, st: &mut EditorState, pos: Pos2, toggle: bool, inside: bool) {
+        let n = frame.to_norm(pos);
+        if let Some((id, index)) = Self::handle_at(frame, st, pos) {
             st.checkpoint();
-            if let Ok(id) = st.project.add_polygon(st.projector, "", std::mem::take(&mut self.pen)) {
-                if let Some(s) = st.project.surface_mut(id) {
-                    s.name = format!("Shape {id}");
+            if !st.selected_points().contains(&index) {
+                if toggle {
+                    st.selection.toggle_point(index);
+                } else {
+                    st.selection.select_point(index);
                 }
-                st.selected = Some(id);
-                st.tool = Tool::Select;
-                st.status = format!("Added S{id}. Drag points to refine it.");
             }
+            let at = st.project.surface(id).map_or(n, |s| s.shape.points()[index]);
+            self.drag = Some(Drag::Points { id, index, offset: at - n });
+            self.corner = index;
+        } else if let Some(id) = hit_unlocked(st.current(), n) {
+            st.checkpoint();
+            if !st.selection.contains(id) {
+                if toggle {
+                    st.selection.add(id);
+                } else {
+                    st.selection.select_only(id);
+                }
+            }
+            st.selection.clear_points();
+            self.drag = Some(Drag::Move { id, last: n });
+        } else {
+            let base = if toggle { st.selection.ids().to_vec() } else { Vec::new() };
+            self.drag = Some(Drag::Marquee { start: n, base, inside });
         }
     }
 
-    fn paint_surfaces(&self, painter: &egui::Painter, frame: &Frame, st: &EditorState, hover: Option<Pos2>) {
-        let hovered = hover.and_then(|p| st.current().hit_test(frame.to_norm(p)));
-        for s in &st.current().surfaces {
-            let selected = st.selected == Some(s.id);
-            let pts: Vec<Pos2> = s.shape.points().iter().map(|p| frame.to_screen(*p)).collect();
-            let folded = crosses_itself(s.shape.points());
-            if selected {
-                let color = if folded { WARN } else { OUTLINE };
-                painter.add(egui::Shape::closed_line(pts.clone(), Stroke::new(STROKE_SELECTION + 2.0, OUTLINE_HALO)));
-                painter.add(egui::Shape::closed_line(pts.clone(), Stroke::new(STROKE_SELECTION, color)));
-            } else {
-                let color = if folded {
-                    WARN
-                } else if s.enabled {
-                    Color32::from_white_alpha(90)
-                } else {
-                    TEXT_3
+    fn drag_to(&mut self, st: &mut EditorState, n: Vec2, alt: bool) {
+        match &mut self.drag {
+            Some(Drag::Points { id, index, offset }) => {
+                let Some(at) = st.project.surface(*id).and_then(|s| s.shape.points().get(*index).copied()) else {
+                    return;
                 };
-                painter.add(egui::Shape::closed_line(pts.clone(), Stroke::new(STROKE_HAIRLINE, color)));
+                st.move_selection(clamp_point(n + *offset) - at);
             }
-            if selected || hovered == Some(s.id) {
-                let at = frame.to_screen(s.shape.centroid());
-                pill_label(painter, at, &s.name, caption(), TEXT_2, Color32::from_black_alpha(153));
+            Some(Drag::Move { last, .. }) => {
+                let delta = n - *last;
+                *last = n;
+                st.move_selection(delta);
             }
-            if !selected {
-                continue;
+            Some(Drag::Marquee { start, base, inside }) => {
+                *inside = alt;
+                let hits = marquee(st.current(), *start, n, alt);
+                st.selection.set(base.iter().copied().chain(hits));
             }
-            let is_quad = matches!(s.shape, Shape::Quad { .. });
-            let picked = st.selected_point();
-            for (i, p) in pts.iter().enumerate() {
-                let hot = hover.is_some_and(|h| h.distance(*p) <= GRAB_RADIUS) || picked == Some(i);
-                let r = if hot { HANDLE_HOVER_RADIUS } else { HANDLE_RADIUS };
-                if folded {
-                    painter.circle_filled(*p, r + 6.0, WARN.gamma_multiply(0.35));
-                }
-                if picked == Some(i) {
-                    let c = if is_quad { HANDLES[i % 4] } else { OUTLINE };
-                    painter.circle_filled(*p, 4.0, OUTLINE_HALO);
-                    painter.circle_filled(*p, 3.0, c);
-                }
-                if is_quad {
-                    let c = HANDLES[i % 4];
-                    painter.circle_stroke(*p, r, Stroke::new(STROKE_HANDLE + 2.0, OUTLINE_HALO));
-                    painter.circle_stroke(*p, r, Stroke::new(STROKE_HANDLE, c));
-                } else {
-                    painter.circle_stroke(*p, r, Stroke::new(STROKE_HANDLE + 2.0, OUTLINE_HALO));
-                    painter.circle_stroke(*p, r, Stroke::new(STROKE_HANDLE, OUTLINE));
-                    if i == 0 {
-                        painter.circle_filled(*p, 4.0, OUTLINE);
-                    }
-                    let at = *p + egui::vec2(r + 6.0, -r - 2.0);
-                    pill_label(painter, at, &format!("{}", i + 1), mono(), OUTLINE, Color32::from_black_alpha(153));
-                }
-            }
+            _ => {}
         }
     }
 
-    fn paint_previews(&self, painter: &egui::Painter, frame: &Frame, resp: &egui::Response) {
-        let stroke = Stroke::new(STROKE_SELECTION, OUTLINE);
-        if let (Some(Drag::NewRect { start }), Some(pos)) = (&self.drag, resp.interact_pointer_pos()) {
-            let r = Rect::from_two_pos(frame.to_screen(*start), pos);
-            painter.rect_stroke(r, 0.0, Stroke::new(STROKE_SELECTION + 2.0, OUTLINE_HALO), egui::StrokeKind::Middle);
-            painter.rect_stroke(r, 0.0, stroke, egui::StrokeKind::Middle);
-        }
-        if !self.pen.is_empty() {
-            let mut pts: Vec<Pos2> = self.pen.iter().map(|p| frame.to_screen(*p)).collect();
-            for (i, p) in pts.iter().enumerate() {
-                painter.circle_stroke(*p, 6.0, Stroke::new(2.0, OUTLINE));
-                if i == 0 {
-                    painter.circle_filled(*p, 3.0, OUTLINE);
-                }
+    fn click(&mut self, frame: &Frame, st: &mut EditorState, pos: Pos2, toggle: bool) {
+        if let Some((_, index)) = Self::handle_at(frame, st, pos) {
+            if toggle {
+                st.selection.toggle_point(index);
+            } else {
+                st.selection.select_point(index);
             }
-            let first = pts[0];
-            if let Some(h) = resp.hover_pos() {
-                if h.distance(first) < CLOSE_RADIUS && pts.len() >= 3 {
-                    painter.circle_stroke(first, CLOSE_RADIUS, Stroke::new(STROKE_SELECTION, OUTLINE));
-                }
-                pts.push(h);
+            self.corner = index;
+        } else if let Some(id) = hit_unlocked(st.current(), frame.to_norm(pos)) {
+            if toggle {
+                st.selection.toggle(id);
+            } else {
+                st.selection.select_only(id);
             }
-            painter.add(egui::Shape::line(pts, stroke));
+        } else if !toggle {
+            st.selection.clear();
         }
     }
 }
 
-/// Arrow keys move the point picked with Tab (or else the whole selected surface) by exactly one
-/// projector pixel (Shift: ten). Returns the index of the point that moved.
+/// Arrow keys move the picked points (or else every selected surface) by exactly one projector
+/// pixel (Shift: ten). Returns the index of the active point if points moved.
 fn nudge(ui: &egui::Ui, st: &mut EditorState) -> Option<usize> {
     if ui.ctx().egui_wants_keyboard_input() {
         return None;
@@ -398,24 +365,5 @@ fn nudge(ui: &egui::Ui, st: &mut EditorState) -> Option<usize> {
     if dx == 0.0 && dy == 0.0 {
         return None;
     }
-    nudge_by(st, dx, dy)
-}
-
-/// Moves the picked point (or the whole selected surface) by `dx`, `dy` projector pixels as one
-/// undo step. Returns the index of the point that moved.
-pub fn nudge_by(st: &mut EditorState, dx: f32, dy: f32) -> Option<usize> {
-    let id = st.selected?;
-    let point = st.selected_point();
-    let size = [st.current().width, st.current().height];
-    let delta = guides::pixels_to_norm(dx, dy, size);
-    st.checkpoint();
-    let s = st.project.surface_mut(id)?;
-    match point {
-        Some(i) => {
-            let p = s.shape.points_mut().get_mut(i)?;
-            *p = clamp_point(*p + delta);
-        }
-        None => s.shape = s.shape.translated(delta),
-    }
-    point
+    st.nudge(dx, dy)
 }

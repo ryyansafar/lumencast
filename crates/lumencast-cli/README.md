@@ -200,6 +200,7 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                points are x y pairs, -0.5..1.5 (0..1 is the image)
   remove <surface>             delete a surface
   show <surface> | hide <surface>  enable or disable a surface
+  lock <surface> on|off        a locked surface ignores mouse drags in the editor
   opacity <surface> <0..1>     set surface opacity
   pattern <surface> <name>     testcard, solid, plasma, rings, stripes, pulse, grid
   color <surface> <r> <g> <b>  primary colour, 0..1 each
@@ -241,6 +242,10 @@ agent commands:
 editor commands:
   guides on|off                show the shape being edited on the projectors: its outline,
                                points and a crosshair (never in Show or during Blackout)
+  select <surface> ...         select these surfaces, e.g. select 1 2 3 (one projector at a
+                               time; the last one is the primary the Look section shows)
+  select all|none|invert       every surface of the projector being edited, none, or the
+                               others; 'select' alone lists the selection (never saved)
 
 player commands:
   save                         write the project back to its file

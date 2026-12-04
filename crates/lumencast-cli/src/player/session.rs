@@ -63,6 +63,7 @@ impl Session {
                     Outcome { snapshot: Some((target, path)), ..Outcome::reply("") }
                 }
                 Ok(HostCommand::Guides { .. }) => Outcome::reply(host::GUIDES_EDITOR_ONLY),
+                Ok(HostCommand::Select(_)) => Outcome::reply(host::SELECT_EDITOR_ONLY),
                 Ok(HostCommand::Core(cmds)) => match host::apply(&mut self.project, &cmds) {
                     Ok(reply) if verb == "help" || verb == "?" => {
                         Outcome::reply(format!("{reply}\n{HOST_HELP}\n{PLAYER_HELP}"))
@@ -195,6 +196,7 @@ mod tests {
         assert!(s.handle("snapshot room relative.png").reply.starts_with("error"));
         assert!(!s.handle("displays").reply.starts_with("error"));
         assert!(s.handle("guides on").reply.contains("only exist in the editor"), "the player never shows guides");
+        assert!(s.handle("select all").reply.contains("only exists in the editor"), "the player has no selection");
         std::fs::remove_file(path).ok();
     }
 }

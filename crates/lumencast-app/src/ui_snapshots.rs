@@ -70,7 +70,7 @@ fn add_second_projector_with_polygon(h: &mut Harness<'static, App>) {
         Vec2::new(0.28, 0.66),
     ];
     let surface = app.st.project.add_polygon(id, "Backdrop arch", points).expect("add_polygon failed");
-    app.st.selected = Some(surface);
+    app.st.selection.set([surface]);
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn ui_snapshots() {
         let mut h = sample_harness(false);
         add_second_projector_with_polygon(&mut h);
         h.state_mut().st.view = View::Room;
-        h.state_mut().st.selected = None;
+        h.state_mut().st.selection.clear();
         close_output_windows(&mut h);
         h.run_steps(6);
         save(&mut h, "04_room.png");
@@ -224,6 +224,30 @@ fn ui_snapshots() {
         h.state_mut().cameras = cameras;
         h.run_steps(5);
         save(&mut h, "15_camera_no_prompt.png");
+    }
+
+    // 16. Right-click on a surface: the surface menu beside the pointer, shortcuts on the right.
+    {
+        let mut h = sample_harness(false);
+        h.run_steps(3);
+        let c = h.state().st.project.surface(2).unwrap().shape.centroid();
+        let raster = h.state().raster.expect("the map shows the raster");
+        let pos = raster.min + egui::vec2(c.x, c.y) * raster.size();
+        h.event(egui::Event::PointerMoved(pos));
+        for pressed in [true, false] {
+            let button = egui::PointerButton::Secondary;
+            h.event(egui::Event::PointerButton { pos, button, pressed, modifiers: egui::Modifiers::NONE });
+        }
+        h.run_steps(6);
+        save(&mut h, "16_context_menu.png");
+    }
+
+    // 17. Three surfaces selected (Cmd+A): every outline highlighted, Look edits all three.
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().st.select_all();
+        h.run_steps(5);
+        save(&mut h, "17_three_selected.png");
     }
 
     // 13. The output popover of a projector on a display that is not connected.

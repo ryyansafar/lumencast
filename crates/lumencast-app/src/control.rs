@@ -11,7 +11,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use eframe::egui;
-use lumencast_control::host::{self, HostCommand, SnapshotTarget, EDITOR_HELP, HOST_HELP};
+use lumencast_control::host::{self, HostCommand, Select, SnapshotTarget, EDITOR_HELP, HOST_HELP};
 use lumencast_control::{ControlServer, Request};
 use lumencast_core::{Command, CoreError};
 
@@ -133,6 +133,41 @@ pub fn apply_guides(st: &mut EditorState, on: Option<bool>) -> String {
     format!("guides {state}{note}")
 }
 
+/// `select …`: changes or reports the editor's selection. Runtime state only: never an undo
+/// step, never saved, and fine while the show is locked (nothing is edited).
+pub fn apply_select(st: &mut EditorState, what: Select) -> String {
+    match what {
+        Select::Report => {}
+        Select::All => st.select_all(),
+        Select::None => st.deselect_all(),
+        Select::Invert => st.invert_selection(),
+        Select::Ids(ids) => {
+            if let Some(missing) = ids.iter().find(|id| st.project.surface(**id).is_none()) {
+                return format!("error: there is no surface {missing}");
+            }
+            // One projector at a time: the one the first surface is on.
+            let owner = st.project.owner_of(ids[0]);
+            let (here, elsewhere): (Vec<u32>, Vec<u32>) = ids.iter().partition(|id| st.project.owner_of(**id) == owner);
+            st.select_surface(Some(here[0]));
+            st.selection.set(here);
+            if !elsewhere.is_empty() {
+                let list: Vec<String> = elsewhere.iter().map(|id| format!("S{id}")).collect();
+                return format!("{} ({} not selected: on another projector)", select_reply(st), list.join(" "));
+            }
+        }
+    }
+    select_reply(st)
+}
+
+fn select_reply(st: &EditorState) -> String {
+    let ids: Vec<String> = st.selection.ids().iter().map(|id| format!("S{id}")).collect();
+    if ids.is_empty() {
+        format!("selected nothing on P{}", st.projector)
+    } else {
+        format!("selected {} on P{}", ids.join(" "), st.projector)
+    }
+}
+
 impl App {
     /// Answers every queued control command. Runs on the UI thread after the frame was
     /// rendered, so snapshots see the current state.
@@ -174,6 +209,7 @@ impl App {
             Ok(HostCommand::Displays { json }) => req.reply(host::displays_reply(json)),
             Ok(HostCommand::Snapshot { target, path, guides }) => self.control_snapshot(target, path, guides, req),
             Ok(HostCommand::Guides { on }) => req.reply(apply_guides(&mut self.st, on)),
+            Ok(HostCommand::Select(what)) => req.reply(apply_select(&mut self.st, what)),
             Ok(HostCommand::Core(cmds)) => {
                 let mut next = self.st.project.clone();
                 match host::apply(&mut next, &cmds) {
@@ -182,7 +218,7 @@ impl App {
                             // One undo step per agent command (a whole batch included).
                             self.st.checkpoint();
                             self.st.project = next;
-                            self.fix_selection();
+                            self.st.fix_selection();
                             let short: String = line.chars().take(80).collect();
                             self.st.status = format!("Agent: {short}");
                         }
@@ -192,17 +228,6 @@ impl App {
                     Err(e) => req.reply(format!("error: {e}")),
                 }
             }
-        }
-    }
-
-    /// Keeps the canvas pointing at things that still exist after an agent edit.
-    fn fix_selection(&mut self) {
-        if self.st.project.projector(self.st.projector).is_none() {
-            let first = self.st.project.projectors[0].id;
-            self.st.select_projector(first);
-        }
-        if self.st.selected.is_some_and(|id| self.st.project.surface(id).is_none()) {
-            self.st.selected = None;
         }
     }
 
@@ -304,6 +329,34 @@ mod tests {
             assert!(matches!(gate(line, false), Gate::Blackout(_)), "{line}");
         }
         assert!(matches!(gate("quit", false), Gate::Refuse(r) if r.contains("CLI player")));
+    }
+
+    #[test]
+    fn select_commands_change_the_selection_only() {
+        let mut project = lumencast_core::sample::boxes_and_wall();
+        let p2 = project.add_projector();
+        let other = project.add_quad(p2, "Other", lumencast_core::Shape::default_quad_corners()).unwrap();
+        let mut st = EditorState::new(project, None);
+        let before = st.project.clone();
+        let run = |st: &mut EditorState, line: &str| {
+            let Ok(HostCommand::Select(what)) = HostCommand::parse(line) else { panic!("{line}") };
+            apply_select(st, what)
+        };
+        assert_eq!(run(&mut st, "select 1 3"), "selected S1 S3 on P1");
+        assert_eq!(st.selection.primary(), Some(3), "the last one is the primary");
+        assert_eq!(run(&mut st, "select invert"), "selected S2 on P1");
+        assert_eq!(run(&mut st, "select all"), "selected S1 S2 S3 on P1");
+        assert_eq!(run(&mut st, "select none"), "selected nothing on P1");
+        assert_eq!(run(&mut st, "select 9"), "error: there is no surface 9");
+        assert_eq!(
+            run(&mut st, &format!("select {other} 1")),
+            format!("selected S{other} on P{p2} (S1 not selected: on another projector)")
+        );
+        assert_eq!(st.projector, p2, "the editor follows the selection to its projector");
+        assert_eq!(run(&mut st, "select"), format!("selected S{other} on P{p2}"));
+        assert_eq!(st.project, before);
+        assert!(!st.can_undo() && !st.dirty, "selecting is not an edit");
+        assert_eq!(gate("select all", true), Gate::Allow, "allowed while the show is locked");
     }
 
     #[test]

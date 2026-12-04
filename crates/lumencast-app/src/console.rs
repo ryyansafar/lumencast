@@ -5,7 +5,7 @@ use eframe::egui;
 use lumencast_control::host;
 use lumencast_core::Command;
 
-use crate::control::{apply_blackout, apply_guides, gate, Gate};
+use crate::control::{apply_blackout, apply_guides, apply_select, gate, Gate};
 use crate::state::EditorState;
 use crate::theme::*;
 
@@ -51,10 +51,19 @@ pub fn run(line: &str, st: &mut EditorState) -> (String, bool) {
     if let Gate::Blackout(cmds) = gate(line, st.locked()) {
         return apply_blackout(st, &cmds).map_or_else(|e| (format!("error: {e}"), true), |r| (r, false));
     }
-    if line.split_whitespace().next().is_some_and(|v| v.eq_ignore_ascii_case("guides")) {
+    if line
+        .split_whitespace()
+        .next()
+        .is_some_and(|v| v.eq_ignore_ascii_case("guides") || v.eq_ignore_ascii_case("select"))
+    {
         return match host::HostCommand::parse(line) {
             Ok(host::HostCommand::Guides { on }) => (apply_guides(st, on), false),
-            Ok(_) => ("error: use guides on|off".into(), true),
+            Ok(host::HostCommand::Select(what)) => {
+                let reply = apply_select(st, what);
+                let error = reply.starts_with("error");
+                (reply, error)
+            }
+            Ok(_) => ("error: use guides on|off or select 1 2 3 | all | none | invert".into(), true),
             Err(e) => (e, true),
         };
     }
@@ -96,6 +105,17 @@ mod tests {
         let (reply, error) = run("opacity S1 7", &mut st);
         assert!(error && reply.starts_with("error"), "{reply}");
         assert_eq!(st.project, before, "a failed command changes nothing");
+    }
+
+    #[test]
+    fn select_and_lock_from_the_console() {
+        let mut st = EditorState::new(lumencast_core::sample::boxes_and_wall(), None);
+        assert_eq!(run("select 1 2", &mut st), ("selected S1 S2 on P1".to_string(), false));
+        assert_eq!(st.selection.ids(), [1, 2]);
+        assert!(!st.can_undo(), "selecting is not an undo step");
+        assert_eq!(run("lock S1 on", &mut st).0, "ok surface 1");
+        assert!(st.project.surface(1).unwrap().locked && st.can_undo(), "locking is");
+        assert!(run("select S7", &mut st).1);
     }
 
     #[test]

@@ -72,7 +72,7 @@ fn viewer(ui: &mut egui::Ui, s: &mut Surface, aspect: f32, pops_out: bool) {
         .on_hover_text("From the surface's bottom edge up to your eyes");
     widgets::slider_row(ui, "Left / right (m)", egui::Slider::new(&mut v.offset, -4.0..=4.0));
     let line = format!(
-        "You stand {:.1} m away, eyes {:.1} m high, offset {:.1} m. The illusion is right from there.",
+        "You stand {:.1} m away, eyes {:.1} m high,\noffset {:.1} m. The illusion is right from there.",
         v.distance, v.height, v.offset
     );
     ui.label(RichText::new(line).small().color(TEXT_2));

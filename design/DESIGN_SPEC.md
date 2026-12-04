@@ -328,11 +328,11 @@ Advanced readout examples: `S2 · TL   x 112   y 74 px      ←→ 1 px · Shift
 - Polygon points: white rings with a mono number beside each (`1`…`n`), point 1 drawn with a filled centre. Answers Tomasz #9.
 - Surface name label: 11 px, `text-2` on a 60 % black pill, centred, shown for unselected surfaces only on hover and always for the selected one. Never drawn on the projector output.
 - Folded polygon or bow-tie quad: outline turns `warn`, offending points get an amber halo, the hint row explains. The shape is still kept (the user may be mid-drag) but the output for that surface holds its last valid shape.
-- **Empty projector:** the raster shows the raster test card (the same one Identify uses) at 35 % brightness, and a centred block: headline `Draw your first surface` (28 px Bold), one line `Drag a rectangle around the wall or object you want to light.` (13 px `text-2`), primary button `Rectangle  R`, text button `Draw shape  P`. The real output shows the raster card at full brightness so the edges of the throw are findable (Tomasz #11).
+- **Empty projector:** the raster shows the raster test card (the same one Identify uses) at 35 % brightness, and a centred block: headline `Draw your first surface` (28 px semibold), one line `Drag a rectangle around the wall or object you want to light.` (13 px `text-2`), primary button `Rectangle  R`, text button `Draw shape  P`. The real output shows the raster card at full brightness so the edges of the throw are findable (Tomasz #11).
 - **Drawing:** crosshair cursor, live preview edge from the last point to the cursor, first point gets a 28 px "close" ring when the cursor is within 14 px.
 - **Dropping a file:** dragging a PNG or JPG over the stage highlights the surface under the cursor with an `accent` outline and the label `Show on Box front`. Dropping on empty raster creates a full-raster rectangle with that image.
 - **Agent touch:** the surface outline flashes `agent` violet for 600 ms.
-- **Blackout:** the raster is covered with 70 % black and the word `BLACKOUT` (40 px Bold, `danger`), handles stay usable so alignment can continue in the dark.
+- **Blackout:** the raster is covered with 70 % black and the word `BLACKOUT` (40 px Unbounded 600, `danger`), handles stay usable so alignment can continue in the dark.
 
 ### 4.8 Bottom bar (32 px, 16 px side padding)
 
@@ -390,7 +390,7 @@ Layout: top bar and bottom bar unchanged in size. The Outputs strip, left panel 
 +------------------------------------------------------------------------------------------------------+
 ```
 
-- Headline `SHOW` 40 px Bold; under it `Locked` 15 px `text-2`. Right: `Running 01:12:40` in mono 15.
+- Headline `SHOW` 40 px Unbounded 600; under it `Locked` 15 px `text-2`. Right: `Running 01:12:40` in mono 15.
 - One live thumbnail per projector, 16:9, as large as fits in a row (two projectors: 560 × 315 each; one: 880 × 495). Under each: id + name (15 px Medium) and a state line in the chip vocabulary, state word in caps.
 - `Hold to unlock`: 240 × 44, hold 0.8 s (a ring fills), or `⌘/Ctrl+L`. Returns to Map.
 - What is disabled: all editing, Delete, drawing, undo/redo, file open, drag and drop, the command field. `Esc` does nothing, on the editor and on every output window. Closing the main window asks `Stop the show and quit?  [Keep running] [Quit]`.
@@ -435,31 +435,33 @@ Dark only for v0.1. Typography first, one accent, colour reserved for state.
 
 ### 5.1 Type
 
-Families (both SIL OFL, bundle as static TTF; egui has no synthetic weights, so each weight is its own family):
+Families (all SIL OFL 1.1, bundled as variable TTFs; egui has no synthetic weights, so each weight is its own family with variation coordinates):
 
 | Family name in egui | File | Use |
 |---|---|---|
-| `Proportional` (default) | SpaceGrotesk-Regular | body |
-| `Name("medium")` | SpaceGrotesk-Medium | names, buttons, chips |
-| `Name("bold")` | SpaceGrotesk-Bold | headlines, BLACKOUT, SHOW |
-| `Monospace` | JetBrainsMono-Regular | ids, numbers, resolution, console, timers |
+| `Proportional` (default) | Inter, `wght` 400, `opsz` 14 | all interface text |
+| `Name("medium")` | Inter, `wght` 500, `opsz` 14 | names, buttons, chips |
+| `Name("semibold")` | Inter, `wght` 600, `opsz` 14 | headlines and emphasized controls |
+| `Name("display")` | Unbounded, `wght` 600 | wordmark, first-run title, `SHOW`, canvas `BLACKOUT` |
+| `Monospace` | Geist Mono, `wght` 400 | ids, numbers, coordinates, resolution, console, timers |
 
-Keep the bundled icon font as a fallback in each family so icons render inline.
+Keep the bundled icon font as a fallback in each family so icons render inline; its subset is remapped to U+F000..U+F01D because Inter uses Phosphor's original private-use codepoints for alternate glyphs. Inter follows the display and monospace families for symbols they lack (including ⌘, ⇧ and ⌥); egui's own fonts remain last.
 
 | Token | Size / line | Family | Use |
 |---|---|---|---|
-| `display` | 40 / 44 | bold | `SHOW`, canvas `BLACKOUT` |
-| `title` | 28 / 32 | bold | empty-state and first-run headlines |
+| `display` | 40 / 44 | display | `SHOW`, canvas `BLACKOUT` |
+| `display-title` | 28 / 32 | display | wordmark and first-run headline |
+| `title` | 28 / 32 | semibold | empty-state and overlay headlines |
 | `emphasis` | 15 / 20 | medium | project name, Show thumbnails, popover titles |
-| `body` | 13 / 18 | regular | everything else |
-| `button` | 13 / 18 | medium | buttons, chips, segmented controls |
-| `caption` | 11 / 14 | regular | helper text, canvas labels |
-| `overline` | 11 / 14 | medium, uppercase, letter-spacing +1.0 | section labels |
+| `body` | 13.5 / 18 | regular | everything else |
+| `button` | 13.5 / 18 | medium | buttons, chips, segmented controls |
+| `caption` | 11.5 / 15 | regular | helper text, canvas labels |
+| `overline` | 11 / 15 | semibold, uppercase, letter-spacing +0.66 (+6%) | section labels |
 | `mono` | 12 / 16 | mono | readouts, ids, console |
 
-The hierarchy is deliberately two-level: almost everything is 13 px, and each screen has at most one thing at 28 or 40 px. Section headings are small overlines, not the 20 px grey titles in today's build.
+The hierarchy is deliberately two-level: almost everything is 13.5 px, and each screen has at most one thing at 28 or 40 px. Section headings are small overlines, not the 20 px grey titles in today's build. Unbounded is display type only, never body text or controls.
 
-egui mapping: `TextStyle::Body` 13, `Button` 13 (medium via `RichText::family`), `Small` 11, `Heading` 28 (bold), `Monospace` 12, plus `TextStyle::Name("display")` 40 and `Name("emphasis")` 15. Letter spacing through `TextFormat::extra_letter_spacing`.
+egui mapping: `TextStyle::Body` 13.5, `Button` 13.5 (medium via `RichText::family`), `Small` 11.5, `Heading` 28 (semibold), `Monospace` 12, plus `TextStyle::Name("display")` 40 and `Name("emphasis")` 15. Letter spacing through `TextFormat::extra_letter_spacing`. egui 0.38 supports variation coordinates but not OpenType feature selection, so `tnum` cannot be forced; numeric readouts use Geist Mono.
 
 ### 5.2 Colour tokens
 
@@ -534,7 +536,7 @@ Principle: no carousel, no coach marks, no modal that must be dismissed. A new u
 ### 6.1 First run (one screen, one question)
 Shown only when there is no recent project and no file argument. Full window, `bg-0`.
 
-- Headline (28 px Bold): `Where should the light go?`
+- Headline (28 px Unbounded 600): `Where should the light go?`
 - Sub-line (13 px `text-2`): `You can change this any time.`
 - Cards, 320 × 120, in a row, one per choice:
   - one per connected non-primary display: title = display name, line 2 = `1920×1200`, line 3 = `Projector`; the first is pre-selected.
@@ -665,7 +667,7 @@ Acceptance: a chip per projector with name, display, resolution and state word; 
 
 **A6. Visual language pass** · M
 Why: HJ §1: the 50 ms impression. Five of six locked "clean, generic, fragile".
-Acceptance: Space Grotesk and JetBrains Mono bundled; all colours come from `theme.rs`; region sizes match 4.1 at 1440 × 900 within 1 px; section labels are overlines; the selection outline is white; no default-egui blue remains; screenshots 01–06 regenerated.
+Acceptance: Inter, Geist Mono and Unbounded bundled; all colours come from `theme.rs`; region sizes match 4.1 at 1440 × 900 within 1 px; section labels are overlines; the selection outline is white; no default-egui blue remains; screenshots 01–06 regenerated.
 
 **A7. Stability rule, hint row and bottom bar** · S
 Why: Diego min 14–17; HJ Scarr 2011; Priya #6.
@@ -743,7 +745,7 @@ Acceptance: the chip shows the port in Advanced and the client name when connect
 
 Shared style block (paste at the top of each prompt):
 
-> Desktop app UI, 1440×900, dark theme. Product: Lumencast, a projection-mapping tool. Style: restrained, typography-first, technical. Fonts: Space Grotesk for all UI text, JetBrains Mono for numbers and ids. Background #0B0C0E, panels #121417, controls #1A1D21, hairlines #262A31, text #ECEEF1, secondary text #A3AAB5, labels #6C737E. One accent only: cyan #3CD6F5 for selection and focus. State colours used sparingly: green #3DDC84 means live, amber #FFB224 means warning, red #FF4D4D means blackout, violet #A78BFA means AI agent. 13px body text, small 11px uppercase letter-spaced section labels, at most one large headline per screen. 6px corner radius on controls, 8px on chips. Flat, no gradients, no glow, no drop shadows, no decorative illustration, generous empty space. Thin line icons, 16px.
+> Desktop app UI, 1440×900, dark theme. Product: Lumencast, a projection-mapping tool. Style: restrained, typography-first, technical. Fonts: Inter for all UI text, Geist Mono for numbers and ids, Unbounded for display titles only. Background #0B0C0E, panels #121417, controls #1A1D21, hairlines #262A31, text #ECEEF1, secondary text #A3AAB5, labels #6C737E. One accent only: cyan #3CD6F5 for selection and focus. State colours used sparingly: green #3DDC84 means live, amber #FFB224 means warning, red #FF4D4D means blackout, violet #A78BFA means AI agent. 13.5px body text, small 11px uppercase letter-spaced section labels, at most one large headline per screen. 6px corner radius on controls, 8px on chips. Flat, no gradients, no glow, no drop shadows, no decorative illustration, generous empty space. Thin line icons, 16px.
 
 **1. Map screen, Simple**
 > [style block] Main editing screen. Top bar 48px: small logo mark, file name "openday.ron", a dim "Saved" button, undo and redo icons, a centred segmented control "Map | Room | Show" with Map active, an "Advanced" switch turned off, and at the far right an outlined red button "BLACKOUT" with a small key cap "B". Below it a 56px strip with one rounded chip reading "P1  Projector 1 · EPSON PJ · 1920×1200 · Live" with a green dot and a cyan outline, a ghost button "+ Projector", and at the right a quiet pill "All good". Left panel 312px wide with two sections. Section "SURFACES": three buttons "Adjust", "Rectangle", "Draw shape" (Adjust active), then a list of three rows, each with an eye icon, a dim mono id (S1, S2, S3), a name (Wall, Box front, Box top) and a small source icon; "Box front" is selected. Below the list: "Duplicate" and a "…" button. Section "LOOK · Box front": a 16:9 live preview, a segmented control "Pattern | Image | Camera" with Camera active, a dropdown "FaceTime HD", a switch "React to movement" turned on, a thin movement meter, sliders "Sensitivity" and "Brightness". The large central area is near-black with a thin hint line at the top: "Drag a coloured corner to fit · drag inside to move · arrows nudge". Centred in it, a black 16:9 projector frame with a thin grey border containing three quadrilaterals: a large wall showing a broadcast test card grid, and two smaller box faces. The selected one has a thin white outline and four ring handles at its corners coloured red (top-left), green (top-right), blue (bottom-right), yellow (bottom-left). Bottom bar 32px: "Ready" on the left, a small chip "FaceTime HD · 30 fps" on the right.

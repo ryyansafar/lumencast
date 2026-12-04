@@ -1,0 +1,77 @@
+(
+    format: 2,
+    name: "lumencast-before-scenes",
+    projectors: [
+        (
+            id: 1,
+            name: "Projector 1",
+            width: 1920,
+            height: 1080,
+            target: Display(
+                name: "EPSON PJ",
+            ),
+            surfaces: [
+                (
+                    id: 1,
+                    name: "Wall",
+                    enabled: true,
+                    opacity: 1.0,
+                    shape: Quad(
+                        corners: ((0.06, 0.08), (0.6, 0.08), (0.6, 0.9), (0.06, 0.9)),
+                    ),
+                    source: (
+                        kind: Image(
+                            path: "media/poster.png",
+                        ),
+                        pattern: TestCard,
+                        color_a: (0.1, 0.8, 1.0),
+                        color_b: (1.0, 0.2, 0.6),
+                        speed: 1.0,
+                        scale: 1.0,
+                    ),
+                    react: None,
+                ),
+                (
+                    id: 2,
+                    name: "Box front",
+                    enabled: false,
+                    opacity: 0.5,
+                    shape: Polygon(
+                        points: [(0.68, 0.52), (0.92, 0.52), (0.92, 0.88), (0.68, 0.88), (0.6, 0.7)],
+                    ),
+                    source: (
+                        kind: Camera(
+                            device: Some("FaceTime HD Camera"),
+                            mirror: false,
+                        ),
+                        pattern: Plasma,
+                        color_a: (1.0, 0.5, 0.0),
+                        color_b: (1.0, 0.2, 0.6),
+                        speed: 2.0,
+                        scale: 1.5,
+                    ),
+                    react: Some((
+                        target: Brightness,
+                        sensitivity: 0.8,
+                        rest: 0.1,
+                        device: None,
+                    )),
+                ),
+            ],
+            placement: (
+                position: (0.0, 1.4, 2.6),
+                yaw_deg: 0.0,
+                pitch_deg: -6.0,
+                throw_ratio: 1.2,
+                lens_shift_v: 0.0,
+                brightness: 1.6,
+            ),
+        ),
+    ],
+    room: (
+        ambient: 0.35,
+        model_path: None,
+    ),
+    next_projector_id: 2,
+    next_surface_id: 3,
+)

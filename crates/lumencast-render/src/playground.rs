@@ -91,6 +91,7 @@ impl Playground {
                     format: COLOR_FORMAT,
                     blend,
                     samples: 1,
+                    constants: &[],
                 },
             )
         };

@@ -144,6 +144,7 @@ fn offline_session_edits_and_saves_the_project() {
         "move_surface",
         "set_look",
         "set_source",
+        "set_viewer",
         "set_react",
         "render_snapshot",
         "list_displays",

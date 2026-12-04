@@ -1,0 +1,30 @@
+//! The Mask tool: drag out a rectangle or click points round an object, like Rectangle and
+//! Draw shape, and the new surface becomes a mask (pure black over everything on its
+//! projector), so the object in front of the wall gets no light.
+
+use eframe::egui;
+use lumencast_core::Role;
+
+use super::{Canvas, Drag, Frame};
+use crate::state::EditorState;
+
+impl Canvas {
+    pub(super) fn mask_tool(&mut self, ui: &egui::Ui, resp: &egui::Response, frame: &Frame, st: &mut EditorState) {
+        let before = st.project.next_surface_id;
+        // A drag draws a rectangle; clicks place the points of any outline.
+        if self.pen.is_empty() {
+            self.rect_tool(resp, frame, st);
+        }
+        if !matches!(self.drag, Some(Drag::NewRect { .. })) {
+            self.pen_tool(ui, resp, frame, st);
+        }
+        // The new surface was added in the same undo step: make it a mask.
+        if st.project.next_surface_id != before {
+            if let Some(s) = st.selected.and_then(|id| st.project.surface_mut(id)) {
+                s.role = Role::Mask;
+                s.name = format!("Mask {}", s.id);
+                st.status = format!("Added mask S{}. It stays black over everything on this projector.", s.id);
+            }
+        }
+    }
+}

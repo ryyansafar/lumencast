@@ -8,12 +8,14 @@
 
 use glam::Vec2;
 
+use crate::command_scene::{apply_scene, parse_role, parse_scene, parse_viewer, parse_wall_size, scene_note};
 use crate::command_source::{apply_source, camera_name, parse_react, parse_source, react_note, rest_of_line};
 use crate::error::CoreError;
 use crate::project::{OutputTarget, Project, MAX_OUTPUT_SIZE, MIN_OUTPUT_SIZE};
+use crate::scene::{SceneParam, Viewer};
 use crate::source::{ReactTarget, SourceKind};
 use crate::surface::{
-    check_range, clamp_point, Pattern, Shape, COORD_MAX, COORD_MIN, SCALE_MAX, SCALE_MIN, SPEED_MAX, SPEED_MIN,
+    check_range, clamp_point, Pattern, Role, Shape, COORD_MAX, COORD_MIN, SCALE_MAX, SCALE_MIN, SPEED_MAX, SPEED_MIN,
 };
 
 /// Most points one surface may have (keeps command lines and files small).
@@ -38,14 +40,28 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
   color2 <surface> <r> <g> <b> secondary colour, 0..1 each
   speed <surface> <0..10>      animation speed (0 = frozen, 1 = normal)
   scale <surface> <0.05..10>   pattern size (1 = normal)
-  source <surface> pattern|image <file>|camera [name]
+  source <surface> pattern|image <file>|camera [name]|scene <scene>
                                what a surface shows: its pattern, a PNG or JPEG file
-                               (relative to the project's folder) or a live camera
-                               (no name = the first camera found)
+                               (relative to the project's folder), a live camera
+                               (no name = the first camera found) or a trompe-l'oeil
+                               scene: window, tunnel, cubes, room or bricks
+  scene <surface> depth|punch|light <value>
+                               depth 0..1 (how deep the illusion goes), punch 0..1
+                               (extra contrast for cheap projectors), light 0..360
+                               (degrees the light comes from: 0 right, 90 above)
+  viewer <surface> <distance> <height> [offset]
+                               where the viewer's eyes are, in metres: distance from
+                               the wall (0.3..30), height above the surface's bottom
+                               edge (-10..10), right of its centre (-30..30, default 0)
+  size <surface> <width> <height>|auto
+                               the surface's real size in metres (0.1..50 each);
+                               auto = 3 m wide, as tall as its shape suggests
+  role <surface> mask|content  a mask is pure black over every surface of its
+                               projector (keeps light off objects in front)
   mirror <surface> on|off      flip a camera picture left to right
   react <surface> off|on [brightness|speed|size]
                                movement seen by the camera changes the brightness,
-                               pattern speed or pattern size (patterns and cameras)
+                               speed or size (scenes: punch, speed and depth too)
   sensitivity <surface> <0..1> how little movement gives the full effect
   rest <surface> <0..1>        the level when nothing moves (0 = dark/still, 1 = full)
   react-camera <surface> <name>|default
@@ -68,32 +84,121 @@ pub enum Command {
     Status,
     Help,
     AddProjector,
-    RemoveProjector { id: u32 },
-    AddQuad { projector: u32, name: String },
-    AddSurface { projector: u32, name: String, shape: Shape },
-    Remove { id: u32 },
-    SetEnabled { id: u32, enabled: bool },
-    SetOpacity { id: u32, value: f32 },
-    SetPattern { id: u32, pattern: Pattern },
-    SetColor { id: u32, rgb: [f32; 3] },
-    SetColorB { id: u32, rgb: [f32; 3] },
-    SetSpeed { id: u32, value: f32 },
-    SetScale { id: u32, value: f32 },
-    SetSource { id: u32, kind: SourceKind },
-    SetMirror { id: u32, on: bool },
-    SetReact { id: u32, on: bool, target: Option<ReactTarget> },
-    SetSensitivity { id: u32, value: f32 },
-    SetRest { id: u32, value: f32 },
-    SetReactCamera { id: u32, device: Option<String> },
-    SetPoint { id: u32, index: usize, pos: Vec2 },
-    SetPoints { id: u32, points: Vec<Vec2> },
-    Move { id: u32, delta: Vec2 },
-    Blackout { on: bool, projector: Option<u32> },
-    SetOutput { projector: u32, target: OutputTarget },
-    SetResolution { projector: u32, width: u32, height: u32 },
+    RemoveProjector {
+        id: u32,
+    },
+    AddQuad {
+        projector: u32,
+        name: String,
+    },
+    AddSurface {
+        projector: u32,
+        name: String,
+        shape: Shape,
+    },
+    Remove {
+        id: u32,
+    },
+    SetEnabled {
+        id: u32,
+        enabled: bool,
+    },
+    SetOpacity {
+        id: u32,
+        value: f32,
+    },
+    SetPattern {
+        id: u32,
+        pattern: Pattern,
+    },
+    SetColor {
+        id: u32,
+        rgb: [f32; 3],
+    },
+    SetColorB {
+        id: u32,
+        rgb: [f32; 3],
+    },
+    SetSpeed {
+        id: u32,
+        value: f32,
+    },
+    SetScale {
+        id: u32,
+        value: f32,
+    },
+    SetSource {
+        id: u32,
+        kind: SourceKind,
+    },
+    SetScene {
+        id: u32,
+        param: SceneParam,
+        value: f32,
+    },
+    SetViewer {
+        id: u32,
+        viewer: Viewer,
+    },
+    /// The surface's real size in metres; `None` = the default.
+    SetWallSize {
+        id: u32,
+        size: Option<[f32; 2]>,
+    },
+    SetRole {
+        id: u32,
+        role: Role,
+    },
+    SetMirror {
+        id: u32,
+        on: bool,
+    },
+    SetReact {
+        id: u32,
+        on: bool,
+        target: Option<ReactTarget>,
+    },
+    SetSensitivity {
+        id: u32,
+        value: f32,
+    },
+    SetRest {
+        id: u32,
+        value: f32,
+    },
+    SetReactCamera {
+        id: u32,
+        device: Option<String>,
+    },
+    SetPoint {
+        id: u32,
+        index: usize,
+        pos: Vec2,
+    },
+    SetPoints {
+        id: u32,
+        points: Vec<Vec2>,
+    },
+    Move {
+        id: u32,
+        delta: Vec2,
+    },
+    Blackout {
+        on: bool,
+        projector: Option<u32>,
+    },
+    SetOutput {
+        projector: u32,
+        target: OutputTarget,
+    },
+    SetResolution {
+        projector: u32,
+        width: u32,
+        height: u32,
+    },
 }
 
-fn num<T: std::str::FromStr>(words: &[&str], i: usize, what: &str) -> Result<T, CoreError> {
+pub(crate) fn num<T: std::str::FromStr>(words: &[&str], i: usize, what: &str) -> Result<T, CoreError> {
     let w = words.get(i).ok_or_else(|| CoreError::Parse(format!("missing {what}")))?;
     w.parse().map_err(|_| CoreError::Parse(format!("'{w}' is not a valid {what}")))
 }
@@ -107,7 +212,7 @@ fn id(words: &[&str], i: usize, kind: char) -> Result<u32, CoreError> {
 }
 
 /// Reads a number and checks it lies within `lo..=hi`.
-fn ranged(words: &[&str], i: usize, what: &str, lo: f32, hi: f32) -> Result<f32, CoreError> {
+pub(crate) fn ranged(words: &[&str], i: usize, what: &str, lo: f32, hi: f32) -> Result<f32, CoreError> {
     check_range(what, num(words, i, what)?, lo, hi).map_err(CoreError::Invalid)
 }
 
@@ -212,6 +317,12 @@ impl Command {
             "color2" | "colour2" | "color-b" => Command::SetColorB { id: sid()?, rgb: rgb(&words)? },
             "scale" => Command::SetScale { id: sid()?, value: ranged(&words, 2, "scale", SCALE_MIN, SCALE_MAX)? },
             "source" => parse_source(line, &words, sid()?)?,
+            "scene" => parse_scene(&words, sid()?)?,
+            "viewer" => parse_viewer(&words, sid()?)?,
+            "role" => parse_role(&words, sid()?)?,
+            // `size P1 1920 1080` is an old spelling of `resolution`; without the P it is the
+            // real size of a surface.
+            "size" if !words.get(1).is_some_and(|w| w.starts_with(['p', 'P'])) => parse_wall_size(&words, sid()?)?,
             "mirror" => Command::SetMirror { id: sid()?, on: on_off(words.get(2))? },
             "react" => parse_react(&words, sid()?)?,
             "sensitivity" => Command::SetSensitivity { id: sid()?, value: ranged(&words, 2, "sensitivity", 0.0, 1.0)? },
@@ -360,6 +471,10 @@ impl Command {
             | Command::SetSpeed { id, .. }
             | Command::SetScale { id, .. }
             | Command::SetSource { id, .. }
+            | Command::SetScene { id, .. }
+            | Command::SetViewer { id, .. }
+            | Command::SetWallSize { id, .. }
+            | Command::SetRole { id, .. }
             | Command::SetMirror { id, .. }
             | Command::SetReact { id, .. }
             | Command::SetSensitivity { id, .. }
@@ -388,6 +503,10 @@ impl Command {
             | Command::SetSensitivity { .. }
             | Command::SetRest { .. }
             | Command::SetReactCamera { .. } => apply_source(self, s, id)?,
+            Command::SetScene { .. }
+            | Command::SetViewer { .. }
+            | Command::SetWallSize { .. }
+            | Command::SetRole { .. } => apply_scene(self, s, id)?,
             Command::SetPoints { points, .. } => {
                 let kind = if matches!(s.shape, Shape::Quad { .. }) { "quad" } else { "polygon" };
                 s.shape = shape_from(kind, points.clone())?;
@@ -420,8 +539,10 @@ impl Command {
             _ => unreachable!(),
         }
         let note = match self {
-            Command::SetSource { .. } | Command::SetReact { on: true, .. } => react_note(s),
-            _ => None,
+            Command::SetSource { .. } | Command::SetReact { on: true, .. } => {
+                scene_note(self, s, id).or_else(|| react_note(s).map(str::to_string))
+            }
+            _ => scene_note(self, s, id),
         };
         Ok(match note {
             Some(note) => format!("ok surface {id} ({note})"),
@@ -458,14 +579,26 @@ fn list(project: &Project) -> String {
             let react = s.active_react().map_or(String::new(), |r| {
                 format!("  reacts: {} (sensitivity {:.2})", r.target.label().to_ascii_lowercase(), r.sensitivity)
             });
+            let shows = if s.is_mask() { "Mask (black)".to_string() } else { s.source.describe() };
+            let scene = match &s.source.kind {
+                SourceKind::Scene { depth, punch, .. } if !s.is_mask() => {
+                    let ([w, h], v) = (s.wall_size(p.aspect()), &s.world.viewer);
+                    format!(
+                        "  depth {depth:.2} punch {punch:.2}; wall {w:.2} x {h:.2} m; viewer {:.2} m away, eyes {:.2} m, offset {:.2} m",
+                        v.distance, v.height, v.offset
+                    )
+                }
+                _ => String::new(),
+            };
             out.push(format!(
-                "  {:>3}  {:<16} {:<12} {:<12} opacity {:.2}{}{}",
+                "  {:>3}  {:<16} {:<12} {:<12} opacity {:.2}{}{}{}",
                 s.id,
                 s.name,
                 kind,
-                s.source.describe(),
+                shows,
                 s.opacity,
                 react,
+                scene,
                 if s.enabled { "" } else { "  (hidden)" }
             ));
         }

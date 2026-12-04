@@ -13,6 +13,8 @@ use crate::textures::{fit_rect, uv01};
 use crate::theme::{self, *};
 use crate::widgets::pill_label;
 
+mod mask;
+
 /// Handle ring radius (22 px diameter), on hover 26 px.
 const HANDLE_RADIUS: f32 = 11.0;
 const HANDLE_HOVER_RADIUS: f32 = 13.0;
@@ -127,13 +129,14 @@ impl Canvas {
         let border = if look.live { LIVE } else { LINE_STRONG };
         painter.rect_stroke(frame.rect, RADIUS_RASTER, Stroke::new(STROKE_HAIRLINE, border), egui::StrokeKind::Outside);
 
-        if st.tool != Tool::Pen && !self.pen.is_empty() {
+        if !matches!(st.tool, Tool::Pen | Tool::Mask) && !self.pen.is_empty() {
             self.pen.clear();
         }
         match st.tool {
             Tool::Select => self.select_tool(ui, &resp, &frame, st),
             Tool::Rect => self.rect_tool(&resp, &frame, st),
             Tool::Pen => self.pen_tool(ui, &resp, &frame, st),
+            Tool::Mask => self.mask_tool(ui, &resp, &frame, st),
         }
         self.paint_surfaces(&painter, &frame, st, resp.hover_pos());
         self.paint_previews(&painter, &frame, &resp);
@@ -294,6 +297,9 @@ impl Canvas {
         for s in &st.current().surfaces {
             let selected = st.selected == Some(s.id);
             let pts: Vec<Pos2> = s.shape.points().iter().map(|p| frame.to_screen(*p)).collect();
+            if s.is_mask() {
+                crate::masks::paint_mask(painter, &pts);
+            }
             let folded = crosses_itself(s.shape.points());
             if selected {
                 let color = if folded { WARN } else { OUTLINE };

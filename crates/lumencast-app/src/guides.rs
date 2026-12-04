@@ -99,7 +99,18 @@ fn projector_guides(st: &EditorState, p: &Projector, pointer: &Pointer, active: 
     for s in p.surfaces.iter().filter(|s| Some(s.id) != selected.map(|s| s.id)) {
         let points = s.shape.points().to_vec();
         let (color, width, halo) = (rgba(GUIDE_OTHER), GUIDE_OTHER_OUTLINE, false);
-        g.push(Guide::Path { points, closed: true, width, color, halo });
+        if s.is_mask() {
+            // Masks are black on the wall: a dashed outline shows where they are.
+            g.extend(dashes(&points, [p.width, p.height], 10.0, 6.0).map(|points| Guide::Path {
+                points,
+                closed: false,
+                width: GUIDE_OUTLINE,
+                color,
+                halo: true,
+            }));
+        } else {
+            g.push(Guide::Path { points, closed: true, width, color, halo });
+        }
     }
     if let Some(s) = selected {
         selected_guides(&mut g, s);
@@ -138,11 +149,28 @@ fn selected_guides(g: &mut Vec<Guide>, s: &Surface) {
     }
 }
 
-/// The pen's points and its rubber band to the mouse, or the rectangle being dragged out.
+/// The closed outline `points` (0..1 of a `size` output) cut into dashes `dash` output pixels
+/// long with `gap` pixels between them.
+fn dashes(points: &[Vec2], size: [u32; 2], dash: f32, gap: f32) -> impl Iterator<Item = Vec<Vec2>> + '_ {
+    let px = Vec2::new(size[0].max(1) as f32, size[1].max(1) as f32);
+    (0..points.len()).flat_map(move |i| {
+        let (a, b) = (points[i], points[(i + 1) % points.len()]);
+        let len = ((b - a) * px).length();
+        let n = (len / (dash + gap)).ceil().max(1.0) as usize;
+        (0..n).map(move |k| {
+            let t0 = k as f32 * (dash + gap) / len.max(1e-6);
+            let t1 = (t0 + dash / len.max(1e-6)).min(1.0);
+            vec![a.lerp(b, t0.min(1.0)), a.lerp(b, t1)]
+        })
+    })
+}
+
+/// The pen's points and its rubber band to the mouse, or the rectangle being dragged out (the
+/// Mask tool does both).
 fn drawing_guides(g: &mut Vec<Guide>, tool: Tool, pointer: &Pointer) {
     let color = rgba(ACCENT);
     match tool {
-        Tool::Pen if !pointer.pen.is_empty() => {
+        Tool::Pen | Tool::Mask if !pointer.pen.is_empty() => {
             let mut points = pointer.pen.to_vec();
             points.extend(pointer.cursor);
             g.push(Guide::Path { points, closed: false, width: GUIDE_OUTLINE, color, halo: true });
@@ -150,7 +178,7 @@ fn drawing_guides(g: &mut Vec<Guide>, tool: Tool, pointer: &Pointer) {
                 g.push(Guide::Ring { at, radius: GUIDE_PEN_RADIUS, width: GUIDE_POINT_WIDTH, color, halo: true });
             }
         }
-        Tool::Rect => {
+        Tool::Rect | Tool::Mask => {
             if let Some((a, b)) = pointer.new_rect {
                 let points = vec![a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y)];
                 g.push(Guide::Path { points, closed: true, width: GUIDE_OUTLINE, color, halo: true });
@@ -265,6 +293,38 @@ mod tests {
         st.project.projectors[0].blackout = false;
         st.guides = false;
         assert!(build(&st, &none).is_empty());
+    }
+
+    #[test]
+    fn masks_get_a_dashed_outline_and_the_mask_tool_shows_what_it_draws() {
+        let mut st = editor();
+        st.project.surface_mut(2).unwrap().role = lumencast_core::Role::Mask;
+        let g = build(&st, &Pointer::default());
+        let open: Vec<&Vec<Vec2>> = g[&1]
+            .guides
+            .iter()
+            .filter_map(|x| match x {
+                Guide::Path { points, closed: false, .. } => Some(points),
+                _ => None,
+            })
+            .collect();
+        assert!(open.len() > 8, "the mask's outline is dashed: {} dashes", open.len());
+        let mask = st.project.surface(2).unwrap().shape.points().to_vec();
+        let on_outline = |p: &Vec2| {
+            (0..mask.len()).any(|i| {
+                let (a, b) = (mask[i], mask[(i + 1) % mask.len()]);
+                let t = ((*p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+                (a + (b - a) * t - *p).length() < 1e-4
+            })
+        };
+        assert!(open.iter().all(|d| d.len() == 2 && d.iter().all(on_outline)), "dashes follow the mask's edges");
+        st.tool = Tool::Mask;
+        let rect = Pointer { new_rect: Some((Vec2::new(0.2, 0.2), Vec2::new(0.4, 0.5))), ..Pointer::default() };
+        let g = build(&st, &rect);
+        assert!(g[&1]
+            .guides
+            .iter()
+            .any(|x| matches!(x, Guide::Path { points, closed: true, .. } if points[2] == Vec2::new(0.4, 0.5))));
     }
 
     #[test]

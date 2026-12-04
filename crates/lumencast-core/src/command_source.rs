@@ -1,4 +1,5 @@
 //! Parsing helpers for the source and React commands (`source`, `react`, `react-camera`, ...).
+//! The scene commands are in `command_scene`.
 
 use crate::command::{strip_quotes, Command};
 use crate::error::CoreError;
@@ -32,7 +33,11 @@ pub(crate) fn parse_source(line: &str, words: &[&str], id: u32) -> Result<Comman
             SourceKind::Image { path }
         }
         Some("camera" | "webcam") => SourceKind::Camera { device: camera_name(rest_of_line(line, 3)), mirror: true },
-        _ => return Err(CoreError::Parse("expected pattern, image <file> or camera [name]".into())),
+        Some("scene") if words.len() <= 4 => SourceKind::scene(crate::command_scene::preset(words.get(3))?),
+        Some("scene") => {
+            return Err(CoreError::Parse(format!("set depth, punch and light with 'scene {id} depth 0.5'")))
+        }
+        _ => return Err(CoreError::Parse("expected pattern, image <file> or camera [name], or scene <scene>".into())),
     };
     Ok(Command::SetSource { id, kind })
 }
@@ -77,6 +82,10 @@ pub(crate) fn apply_source(cmd: &Command, s: &mut Surface, id: u32) -> Result<()
             s.source.kind = match (kind, &s.source.kind) {
                 (SourceKind::Camera { device, .. }, SourceKind::Camera { mirror, .. }) => {
                     SourceKind::Camera { device: device.clone(), mirror: *mirror }
+                }
+                // Another scene keeps the depth, punch and light already set.
+                (SourceKind::Scene { preset, .. }, SourceKind::Scene { depth, punch, light, .. }) => {
+                    SourceKind::Scene { preset: *preset, depth: *depth, punch: *punch, light: *light }
                 }
                 (kind, _) => kind.clone(),
             };

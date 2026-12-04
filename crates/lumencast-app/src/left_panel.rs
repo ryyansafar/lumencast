@@ -59,6 +59,7 @@ impl App {
                 }
             }
         });
+        crate::masks::tool_row(ui, &mut self.st, TOOL);
         ui.add_space(GAP_4);
         let drawing = self.canvas.is_drawing() || self.st.tool != Tool::Select;
         let surfaces = self.st.current().surfaces.clone();
@@ -129,10 +130,14 @@ impl App {
             TEXT_3,
         );
         let name_x = id_x + 28.0;
+        let painted =
+            crate::masks::row_icon(ui.painter(), Pos2::new(rect.right() - GAP_8 - 7.0, rect.center().y), s, TEXT_3);
         let source = match s.source.kind {
+            _ if painted => "   ",
             SourceKind::Pattern => icons::GRID,
             SourceKind::Image { .. } => icons::IMAGE,
             SourceKind::Camera { .. } => icons::CAMERA,
+            SourceKind::Scene { .. } => "",
         };
         let shape = if matches!(s.shape, Shape::Quad { .. }) { "" } else { icons::POLYGON };
         ui.painter().text(
@@ -214,6 +219,9 @@ impl App {
             self.reorder(id, false);
             ui.close();
         }
+        if crate::masks::role_button(ui, &mut self.st, id).is_some_and(|r| r.clicked()) {
+            ui.close();
+        }
         if ui.button(RichText::new("Delete").color(DANGER)).clicked() {
             self.delete_selected();
             ui.close();
@@ -259,6 +267,8 @@ pub fn duplicate(st: &mut EditorState) {
             s.source = src.source.clone();
             s.react = src.react.clone();
             s.opacity = src.opacity;
+            s.role = src.role;
+            s.world = src.world.clone();
         }
         st.selected = Some(id);
     }

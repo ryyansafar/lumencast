@@ -7,8 +7,9 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
+use crate::scene::{check_placement, QuickPlacement, DEPTH_RANGE, LIGHT_RANGE, PUNCH_RANGE};
 use crate::source::{resolve_media, store_media, SourceKind};
-use crate::surface::{check_range, Pattern, Shape, Source, Surface};
+use crate::surface::{check_range, Pattern, Role, Shape, Source, Surface};
 
 /// Bumped whenever the on-disk format changes incompatibly.
 pub const PROJECT_FORMAT: u32 = 2;
@@ -212,7 +213,8 @@ impl Project {
         let count = self.surface_count();
         let pattern = if count == 0 { Pattern::TestCard } else { Pattern::ALL[2 + count % (Pattern::ALL.len() - 2)] };
         let source = Source { pattern, ..Source::default() };
-        let surface = Surface { id, name, enabled: true, opacity: 1.0, shape, source, react: None };
+        let (role, world) = (Role::Content, QuickPlacement::default());
+        let surface = Surface { id, name, enabled: true, opacity: 1.0, shape, source, react: None, role, world };
         self.projector_mut(projector).expect("checked above").surfaces.push(surface);
         Ok(id)
     }
@@ -286,6 +288,16 @@ impl Project {
                     let check = |what: &str, v: f32| check_range(&format!("surface {} {what}", s.id), v, 0.0, 1.0);
                     check("sensitivity", r.sensitivity).and(check("rest level", r.rest)).map_err(CoreError::Invalid)?;
                 }
+                if let SourceKind::Scene { depth, punch, light, .. } = &s.source.kind {
+                    let check = |what: &str, v: f32, (lo, hi): (f32, f32)| {
+                        check_range(&format!("surface {} scene {what}", s.id), v, lo, hi)
+                    };
+                    check("depth", *depth, DEPTH_RANGE)
+                        .and(check("punch", *punch, PUNCH_RANGE))
+                        .and(check("light", *light, LIGHT_RANGE))
+                        .map_err(CoreError::Invalid)?;
+                }
+                check_placement(&format!("surface {}", s.id), &s.world).map_err(CoreError::Invalid)?;
             }
         }
         Ok(())
@@ -304,9 +316,11 @@ impl Project {
         out
     }
 
-    /// One warning per image file that cannot be found. `base` is the project file's folder.
+    /// One warning per image file that cannot be found (masks never show theirs). `base` is the
+    /// project file's folder.
     pub fn media_warnings(&self, base: Option<&Path>) -> Vec<String> {
         self.surfaces()
+            .filter(|s| !s.is_mask())
             .filter_map(|s| match &s.source.kind {
                 SourceKind::Image { path } if !resolve_media(base, path).is_file() => {
                     Some(format!("S{}: image '{path}' can't be found; the surface shows the test card", s.id))
@@ -384,8 +398,20 @@ impl Projector {
         self.width as f32 / self.height.max(1) as f32
     }
 
-    /// Topmost surface under `p` (later surfaces draw on top).
+    /// Topmost surface under `p`: masks draw over every content surface, and within each group
+    /// later surfaces draw on top.
     pub fn hit_test(&self, p: Vec2) -> Option<u32> {
-        self.surfaces.iter().rev().find(|s| s.shape.contains(p)).map(|s| s.id)
+        self.draw_order().rev().find(|s| s.shape.contains(p)).map(|s| s.id)
+    }
+
+    /// Topmost content surface (not a mask) under `p`.
+    pub fn hit_test_content(&self, p: Vec2) -> Option<u32> {
+        self.surfaces.iter().rev().find(|s| !s.is_mask() && s.shape.contains(p)).map(|s| s.id)
+    }
+
+    /// The surfaces in the order they are drawn: content in list order, then the masks.
+    pub fn draw_order(&self) -> impl DoubleEndedIterator<Item = &Surface> {
+        let content = self.surfaces.iter().filter(|s| !s.is_mask());
+        content.chain(self.surfaces.iter().filter(|s| s.is_mask()))
     }
 }

@@ -260,6 +260,7 @@ impl GuidePass {
                 format: COLOR_FORMAT,
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                 samples: 1,
+                constants: &[],
             },
         );
         Self { pipeline, layout, projectors: HashMap::new() }

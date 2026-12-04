@@ -47,7 +47,8 @@ pub fn target(st: &EditorState, raster: Option<Rect>, pointer: Option<Pos2>) -> 
     match (raster, pointer) {
         (Some(r), Some(p)) if r.contains(p) => {
             let n = Vec2::new((p.x - r.min.x) / r.width(), (p.y - r.min.y) / r.height());
-            st.current().hit_test(n).map_or(DropTarget::NewSurface, DropTarget::Surface)
+            // A mask never shows a picture, so drops go to the content under it.
+            st.current().hit_test_content(n).map_or(DropTarget::NewSurface, DropTarget::Surface)
         }
         _ => st.selected.map_or(DropTarget::NewSurface, DropTarget::Surface),
     }

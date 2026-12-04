@@ -5,9 +5,12 @@
 use lumencast_core::command::strip_quotes;
 use lumencast_core::command::MAX_POINTS;
 use lumencast_core::project::{MAX_OUTPUT_SIZE, MIN_OUTPUT_SIZE};
+use lumencast_core::scene::{
+    DEPTH_RANGE, DISTANCE_RANGE, HEIGHT_RANGE, LIGHT_RANGE, OFFSET_RANGE, PUNCH_RANGE, WALL_RANGE,
+};
 use lumencast_core::source::check_image_path;
 use lumencast_core::surface::{check_range, COORD_MAX, COORD_MIN, SCALE_MAX, SCALE_MIN, SPEED_MAX, SPEED_MIN};
-use lumencast_core::Pattern;
+use lumencast_core::{Pattern, ScenePreset};
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 
@@ -155,13 +158,16 @@ pub enum SourceChoice {
     Image,
     /// A live camera picture.
     Camera,
+    /// A trompe-l'oeil scene drawn for the viewer set with set_viewer; choose it with `preset`.
+    Scene,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct SetSource {
     /// Surface id.
     pub surface: u32,
-    /// "pattern", "image" (needs `path`) or "camera".
+    /// "pattern", "image" (needs `path`), "camera" or "scene" (`preset` chooses the scene; without
+    /// it the scene already shown keeps going and only depth, punch and light change).
     pub kind: SourceChoice,
     /// For "image": a PNG or JPEG file, absolute or relative to the project file's folder.
     #[serde(default)]
@@ -172,6 +178,40 @@ pub struct SetSource {
     /// For "camera": flip the picture left to right like a mirror (on for a new camera source).
     #[serde(default)]
     pub mirror: Option<bool>,
+    /// For "scene": "window" (a window into space), "tunnel" (a hole into a deep tunnel),
+    /// "cubes" (cubes floating in front of the wall), "room" (a grid room behind the wall) or
+    /// "bricks" (bricks breaking out of the wall).
+    #[serde(default)]
+    pub preset: Option<String>,
+    /// For "scene": 0..1, how deep (or how far out of the wall) the illusion goes.
+    #[serde(default)]
+    pub depth: Option<f32>,
+    /// For "scene": 0..1, extra brightness and contrast for cheap projectors.
+    #[serde(default)]
+    pub punch: Option<f32>,
+    /// For "scene": 0..360, the direction the light comes from in degrees (0 right, 90 above).
+    #[serde(default)]
+    pub light: Option<f32>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct SetViewer {
+    /// Surface id.
+    pub surface: u32,
+    /// Metres from the wall to the viewer's eyes, 0.3..30.
+    pub distance: f32,
+    /// Metres from the surface's bottom edge up to the eyes, -10..10 (about 1.3 for a surface
+    /// whose bottom edge is 30 cm above the floor).
+    pub height: f32,
+    /// Metres right of the surface's centre (negative: left), -30..30. Default 0.
+    #[serde(default)]
+    pub offset: Option<f32>,
+    /// The surface's real width in metres, 0.1..50 (give width and wall_height together).
+    #[serde(default)]
+    pub width: Option<f32>,
+    /// The surface's real height in metres, 0.1..50.
+    #[serde(default)]
+    pub wall_height: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
@@ -429,6 +469,10 @@ pub fn set_source(p: &SetSource) -> Result<String, String> {
     if p.kind != SourceChoice::Camera && (p.camera.is_some() || p.mirror.is_some()) {
         return Err("`camera` and `mirror` are only used with kind \"camera\"".into());
     }
+    let tuning = p.preset.is_some() || p.depth.is_some() || p.punch.is_some() || p.light.is_some();
+    if p.kind != SourceChoice::Scene && tuning {
+        return Err("`preset`, `depth`, `punch` and `light` are only used with kind \"scene\"".into());
+    }
     let mut lines = Vec::new();
     match p.kind {
         SourceChoice::Pattern => lines.push(format!("source {id} pattern")),
@@ -445,6 +489,46 @@ pub fn set_source(p: &SetSource) -> Result<String, String> {
                 lines.push(format!("mirror {id} {}", if on { "on" } else { "off" }));
             }
         }
+        SourceChoice::Scene => {
+            if !tuning {
+                return Err(format!("kind \"scene\" needs `preset`: {}", preset_list()));
+            }
+            if let Some(name) = &p.preset {
+                let preset = ScenePreset::parse(name)
+                    .ok_or_else(|| format!("unknown preset \"{name}\"; choose one of: {}", preset_list()))?;
+                lines.push(format!("source {id} scene {}", preset.key()));
+            }
+            for (what, value, (lo, hi)) in
+                [("depth", p.depth, DEPTH_RANGE), ("punch", p.punch, PUNCH_RANGE), ("light", p.light, LIGHT_RANGE)]
+            {
+                if let Some(v) = value {
+                    lines.push(format!("scene {id} {what} {}", check_range(what, v, lo, hi)?));
+                }
+            }
+        }
+    }
+    Ok(batch(lines))
+}
+
+fn preset_list() -> String {
+    ScenePreset::ALL.iter().map(|p| p.key()).collect::<Vec<_>>().join(", ")
+}
+
+/// Where the viewer stands (and optionally the surface's real size), for Scene sources.
+pub fn set_viewer(p: &SetViewer) -> Result<String, String> {
+    let id = p.surface;
+    let distance = check_range("distance", p.distance, DISTANCE_RANGE.0, DISTANCE_RANGE.1)?;
+    let height = check_range("height", p.height, HEIGHT_RANGE.0, HEIGHT_RANGE.1)?;
+    let offset = check_range("offset", p.offset.unwrap_or(0.0), OFFSET_RANGE.0, OFFSET_RANGE.1)?;
+    let mut lines = vec![format!("viewer {id} {distance} {height} {offset}")];
+    match (p.width, p.wall_height) {
+        (Some(w), Some(h)) => {
+            let w = check_range("width", w, WALL_RANGE.0, WALL_RANGE.1)?;
+            let h = check_range("wall_height", h, WALL_RANGE.0, WALL_RANGE.1)?;
+            lines.push(format!("size {id} {w} {h}"));
+        }
+        (None, None) => {}
+        _ => return Err("give `width` and `wall_height` together (the surface's real size in metres)".into()),
     }
     Ok(batch(lines))
 }
@@ -654,6 +738,10 @@ mod tests {
             path: path.map(str::to_string),
             camera: camera.map(str::to_string),
             mirror,
+            preset: None,
+            depth: None,
+            punch: None,
+            light: None,
         };
         let image = src(SourceChoice::Image, Some(" \"show media/poster.png\" "), None, None);
         assert_eq!(set_source(&image).unwrap(), format!("source {id} image show media/poster.png"));
@@ -682,6 +770,73 @@ mod tests {
         assert!(err(src(SourceChoice::Image, Some("a;b.png"), None, None)).contains("without ';'"));
         assert!(err(src(SourceChoice::Pattern, None, None, Some(true))).contains("only used with kind \"camera\""));
         assert!(err(src(SourceChoice::Camera, None, Some("cam\nera"), None)).contains("one line"));
+    }
+
+    #[test]
+    fn set_source_chooses_and_tunes_scenes() {
+        let mut p = Project::default();
+        let id = p.projectors[0].surfaces[0].id;
+        let scene = |preset: Option<&str>, depth, punch, light| SetSource {
+            surface: id,
+            kind: SourceChoice::Scene,
+            path: None,
+            camera: None,
+            mirror: None,
+            preset: preset.map(str::to_string),
+            depth,
+            punch,
+            light,
+        };
+        let line = set_source(&scene(Some("Hole"), Some(0.8), None, Some(270.0))).unwrap();
+        assert_eq!(line, format!("batch source {id} scene tunnel ; scene {id} depth 0.8 ; scene {id} light 270"));
+        applies(&line, &mut p);
+        let kind = p.surface(id).unwrap().source.kind.clone();
+        assert_eq!(
+            kind,
+            lumencast_core::SourceKind::Scene {
+                preset: ScenePreset::Tunnel,
+                depth: 0.8,
+                punch: lumencast_core::scene::DEFAULT_PUNCH,
+                light: 270.0
+            }
+        );
+        assert_eq!(set_source(&scene(None, None, Some(1.0), None)).unwrap(), format!("scene {id} punch 1"));
+        applies(&set_source(&scene(None, None, Some(1.0), None)).unwrap(), &mut p);
+        let err = |s: SetSource| set_source(&s).unwrap_err();
+        assert!(err(scene(None, None, None, None)).contains("needs `preset`: window, tunnel, cubes, room, bricks"));
+        assert!(err(scene(Some("volcano"), None, None, None)).contains("unknown preset \"volcano\""));
+        assert!(err(scene(Some("room"), Some(2.0), None, None)).contains("depth must be between 0 and 1"));
+        assert!(err(scene(Some("room"), None, None, Some(400.0))).contains("light must be between 0 and 360"));
+        let pattern = SetSource { kind: SourceChoice::Pattern, ..scene(Some("room"), None, None, None) };
+        assert!(err(pattern).contains("only used with kind \"scene\""));
+    }
+
+    #[test]
+    fn set_viewer_maps_to_viewer_and_size() {
+        let mut p = Project::default();
+        let id = p.projectors[0].surfaces[0].id;
+        let v = |distance, height, offset, width, wall_height| SetViewer {
+            surface: id,
+            distance,
+            height,
+            offset,
+            width,
+            wall_height,
+        };
+        let line = set_viewer(&v(5.0, 1.6, Some(-0.5), Some(3.0), Some(2.0))).unwrap();
+        assert_eq!(line, format!("batch viewer {id} 5 1.6 -0.5 ; size {id} 3 2"));
+        applies(&line, &mut p);
+        let s = p.surface(id).unwrap();
+        assert_eq!(s.world.viewer, lumencast_core::Viewer { distance: 5.0, height: 1.6, offset: -0.5 });
+        assert_eq!(s.world.size, Some([3.0, 2.0]));
+        assert_eq!(set_viewer(&v(4.0, 1.3, None, None, None)).unwrap(), format!("viewer {id} 4 1.3 0"));
+        assert!(set_viewer(&v(0.1, 1.3, None, None, None))
+            .unwrap_err()
+            .contains("distance must be between 0.3 and 30"));
+        assert!(set_viewer(&v(4.0, 11.0, None, None, None)).unwrap_err().contains("height must be between -10 and 10"));
+        assert!(set_viewer(&v(4.0, 1.0, Some(40.0), None, None)).unwrap_err().contains("offset"));
+        assert!(set_viewer(&v(4.0, 1.0, None, Some(3.0), None)).unwrap_err().contains("together"));
+        assert!(set_viewer(&v(4.0, 1.0, None, Some(3.0), Some(99.0))).unwrap_err().contains("wall_height"));
     }
 
     #[test]

@@ -75,10 +75,22 @@ speed <id> <value>           animation speed (0..10)
 corner <id> <0-3> <x> <y>    move one corner of a quad (0=TL 1=TR 2=BR 3=BL)
 point <id> <index> <x> <y>   move one point of any surface
 move <id> <dx> <dy>          move a whole surface
-source <id> pattern|image <file>|camera [name]   what a surface shows
+source <id> pattern|image <file>|camera [name]|scene <scene>   what a surface shows
+scene <id> depth|punch|light <value>             tune a trompe-l'oeil scene
+viewer <id> <distance> <height> [offset]         where the viewer's eyes are (metres)
+size <id> <width> <height>|auto                  the surface's real size (metres)
+role <id> mask|content                           a mask is pure black over everything
 react <id> off|on [brightness|speed|size]        movement seen by the camera drives it
 blackout on|off [projector]  black out every projector (or just one)
 ```
+
+**Trompe-l'oeil scenes** (`window`, `tunnel`, `cubes`, `room`, `bricks`) are drawn for one
+viewer: give the surface's real size and where that person stands, e.g.
+`exec show.ron "source 1 scene window" "size 1 3 1.7" "viewer 1 4 1.3"`. The illusion is exact
+from that spot and bends elsewhere; a lower `depth` holds up better for people off to the side.
+`punch` adds contrast for projectors whose black looks grey. **Masks** (`role 2 mask`) keep light
+off objects in front of the wall: they are drawn black over every other surface of their
+projector, whatever the list order. `size P1 1920 1080` still sets a projector's resolution.
 
 Image paths are relative to the project file's folder (or absolute); only PNG and JPEG files are
 accepted. `validate` and `exec` warn about image files that cannot be found, and
@@ -206,14 +218,28 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
   color2 <surface> <r> <g> <b> secondary colour, 0..1 each
   speed <surface> <0..10>      animation speed (0 = frozen, 1 = normal)
   scale <surface> <0.05..10>   pattern size (1 = normal)
-  source <surface> pattern|image <file>|camera [name]
+  source <surface> pattern|image <file>|camera [name]|scene <scene>
                                what a surface shows: its pattern, a PNG or JPEG file
-                               (relative to the project's folder) or a live camera
-                               (no name = the first camera found)
+                               (relative to the project's folder), a live camera
+                               (no name = the first camera found) or a trompe-l'oeil
+                               scene: window, tunnel, cubes, room or bricks
+  scene <surface> depth|punch|light <value>
+                               depth 0..1 (how deep the illusion goes), punch 0..1
+                               (extra contrast for cheap projectors), light 0..360
+                               (degrees the light comes from: 0 right, 90 above)
+  viewer <surface> <distance> <height> [offset]
+                               where the viewer's eyes are, in metres: distance from
+                               the wall (0.3..30), height above the surface's bottom
+                               edge (-10..10), right of its centre (-30..30, default 0)
+  size <surface> <width> <height>|auto
+                               the surface's real size in metres (0.1..50 each);
+                               auto = 3 m wide, as tall as its shape suggests
+  role <surface> mask|content  a mask is pure black over every surface of its
+                               projector (keeps light off objects in front)
   mirror <surface> on|off      flip a camera picture left to right
   react <surface> off|on [brightness|speed|size]
                                movement seen by the camera changes the brightness,
-                               pattern speed or pattern size (patterns and cameras)
+                               speed or size (scenes: punch, speed and depth too)
   sensitivity <surface> <0..1> how little movement gives the full effect
   rest <surface> <0..1>        the level when nothing moves (0 = dark/still, 1 = full)
   react-camera <surface> <name>|default

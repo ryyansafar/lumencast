@@ -1,11 +1,12 @@
 //! Renders every surface of a project into the projector output texture.
 //!
-//! Per surface: a pattern is drawn by the generator shader into a small content texture; an
-//! image or camera picture has its own texture (see [`crate::media`]), which the surface samples
-//! directly at full resolution and which is also copied into the content texture for the
-//! editor's preview. A missing picture shows a dim test card. The surface shader then warps the
-//! content onto the output with alpha blending. The surface pass uses 4x MSAA (resolved into the
-//! output) so slanted surface edges are smooth, not stair-stepped.
+//! Per surface: a pattern is drawn by the generator shader into a small content texture, and a
+//! trompe-l'œil scene by the scene pass ([`crate::trompe`]); an image or camera picture has its
+//! own texture (see [`crate::media`]), which the surface samples directly at full resolution and
+//! which is also copied into the content texture for the editor's preview. A missing picture
+//! shows a dim test card. The surface shader then warps the content onto the output with alpha
+//! blending. Masks come last, whatever the list order, as pure black. The surface pass uses 4x
+//! MSAA (resolved into the output) so slanted surface edges are smooth, not stair-stepped.
 
 use std::collections::HashMap;
 
@@ -16,6 +17,7 @@ use lumencast_core::{Pattern, Projector, ReactTarget, SourceKind, Surface};
 use crate::geometry::{output_to_content, triangulate};
 use crate::gpu::{self, DepthMode, PipelineDesc, RenderTarget, COLOR_FORMAT};
 use crate::media::{ImageStatus, LiveInputs, Media};
+use crate::trompe::{SceneLook, ScenePass, SceneUniform};
 
 pub const CONTENT_SIZE: [u32; 2] = [1024, 576];
 /// Samples per pixel for the surface pass when the GPU supports it.
@@ -72,8 +74,11 @@ struct SurfaceGpu {
     media_bind: Option<(u64, wgpu::BindGroup)>,
     vertices: wgpu::Buffer,
     vertex_count: u32,
-    /// Pattern clock: advances by the (React-adjusted) speed every second, so speed changes are
-    /// smooth instead of jumping, and equals `time * speed` while the speed stays the same.
+    scene_uniform: wgpu::Buffer,
+    scene_bind: wgpu::BindGroup,
+    /// Pattern and scene clock: advances by the (React-adjusted) speed every second, so speed
+    /// changes are smooth instead of jumping, and equals `time * speed` while the speed stays
+    /// the same.
     phase: f64,
     last_time: Option<f32>,
 }
@@ -81,6 +86,7 @@ struct SurfaceGpu {
 pub struct Compositor {
     gen_pipeline: wgpu::RenderPipeline,
     gen_layout: wgpu::BindGroupLayout,
+    scene_pass: ScenePass,
     surf_pipeline: wgpu::RenderPipeline,
     surf_layout: wgpu::BindGroupLayout,
     media_pipeline: wgpu::RenderPipeline,
@@ -114,6 +120,7 @@ fn fullscreen_pipeline(
             format: COLOR_FORMAT,
             blend: None,
             samples: 1,
+            constants: &[],
         },
     )
 }
@@ -153,11 +160,13 @@ impl Compositor {
                 format: COLOR_FORMAT,
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                 samples,
+                constants: &[],
             },
         );
         Self {
             gen_pipeline,
             gen_layout,
+            scene_pass: ScenePass::new(device),
             surf_pipeline,
             surf_layout,
             media_pipeline,
@@ -187,6 +196,7 @@ impl Compositor {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let (scene_uniform, scene_bind) = self.scene_pass.uniforms(device);
         SurfaceGpu {
             content,
             gen_uniform,
@@ -198,6 +208,8 @@ impl Compositor {
             media_bind: None,
             vertices,
             vertex_count: 0,
+            scene_uniform,
+            scene_bind,
             phase: 0.0,
             last_time: None,
         }
@@ -235,10 +247,11 @@ impl Compositor {
         output: &RenderTarget,
         info: &FrameInfo,
     ) {
+        // Content in list order, then the masks (pure black, so their opacity does not count).
         let visible: Vec<&Surface> = if projector.blackout {
             Vec::new()
         } else {
-            projector.surfaces.iter().filter(|s| s.enabled && s.opacity > 0.0).collect()
+            projector.draw_order().filter(|s| s.enabled && (s.is_mask() || s.opacity > 0.0)).collect()
         };
 
         for s in &visible {
@@ -246,8 +259,13 @@ impl Compositor {
                 let gpu = self.make_surface_gpu(device);
                 self.surfaces.insert(s.id, gpu);
             }
+            if s.is_mask() {
+                let g = self.surfaces.get_mut(&s.id).expect("inserted above");
+                write_surface(queue, g, s, 0.0, false);
+                continue;
+            }
             let picture = match &s.source.kind {
-                SourceKind::Pattern => None,
+                SourceKind::Pattern | SourceKind::Scene { .. } => None,
                 SourceKind::Image { path } => self.media.image(device, queue, path).map(|t| (t.id, t.view.clone())),
                 SourceKind::Camera { .. } => info.live.frames.get(&s.id).map(|f| {
                     let t = self.media.camera(device, queue, f);
@@ -287,11 +305,18 @@ impl Compositor {
                         g.surf_bind = gpu::bind_group(device, &self.surf_layout, &g.surf_uniform, source);
                         g.bound = None;
                     }
-                    write_generator(queue, g, s, &looks, info);
-                    let mut pass = gpu::begin_pass(enc, &g.content.view, None, Some(wgpu::Color::BLACK));
-                    pass.set_pipeline(&self.gen_pipeline);
-                    pass.set_bind_group(0, &g.gen_bind, &[]);
-                    pass.draw(0..3, 0..1);
+                    if let Some(scene) = looks.scene {
+                        let time = advance(g, info.time, looks.speed);
+                        let u = SceneUniform::new(s, projector.aspect(), scene, time, info.frame, CONTENT_SIZE);
+                        queue.write_buffer(&g.scene_uniform, 0, bytemuck::bytes_of(&u));
+                        self.scene_pass.draw(enc, &g.content.view, &g.scene_bind, scene.preset);
+                    } else {
+                        write_generator(queue, g, s, &looks, info);
+                        let mut pass = gpu::begin_pass(enc, &g.content.view, None, Some(wgpu::Color::BLACK));
+                        pass.set_pipeline(&self.gen_pipeline);
+                        pass.set_bind_group(0, &g.gen_bind, &[]);
+                        pass.draw(0..3, 0..1);
+                    }
                 }
             }
             write_surface(queue, g, s, looks.brightness, mirror);
@@ -319,24 +344,32 @@ impl Compositor {
 }
 
 /// A surface's look after React to movement: brightness for every source, speed and size for
-/// patterns. Each runs from `rest` x its value (nothing moves) to the value itself.
+/// patterns and scenes (a scene's size is its depth; its punch follows the brightness). Each
+/// runs from `rest` x its value (nothing moves) to the value itself.
 struct Looks {
     brightness: f32,
     speed: f32,
     scale: f32,
+    scene: Option<SceneLook>,
 }
 
 impl Looks {
     fn of(s: &Surface, live: &LiveInputs) -> Self {
         let src = &s.source;
-        let mut looks = Looks { brightness: 1.0, speed: src.speed, scale: src.scale };
+        let mut looks = Looks { brightness: 1.0, speed: src.speed, scale: src.scale, scene: SceneLook::of(src) };
         if let Some(react) = s.active_react() {
             let level = react.level(live.movement.get(&s.id).copied().unwrap_or(0.0));
-            let pattern = src.kind == SourceKind::Pattern;
-            match react.target {
-                ReactTarget::Brightness => looks.brightness = level,
-                ReactTarget::Speed if pattern => looks.speed *= level,
-                ReactTarget::Size if pattern => looks.scale = (looks.scale * level).max(SCALE_MIN),
+            let animated = src.kind.animated();
+            match (react.target, looks.scene.as_mut()) {
+                (ReactTarget::Brightness, scene) => {
+                    looks.brightness = level;
+                    if let Some(scene) = scene {
+                        scene.punch *= level;
+                    }
+                }
+                (ReactTarget::Speed, _) if animated => looks.speed *= level,
+                (ReactTarget::Size, Some(scene)) => scene.depth *= level,
+                (ReactTarget::Size, None) if animated => looks.scale = (looks.scale * level).max(SCALE_MIN),
                 _ => {}
             }
         }
@@ -344,19 +377,25 @@ impl Looks {
     }
 }
 
-fn write_generator(queue: &wgpu::Queue, g: &mut SurfaceGpu, s: &Surface, looks: &Looks, info: &FrameInfo) {
+/// Advances a surface's pattern or scene clock to `time` at `speed` and returns it.
+fn advance(g: &mut SurfaceGpu, time: f32, speed: f32) -> f32 {
     let dt = match g.last_time {
-        Some(prev) => (info.time - prev).max(0.0),
-        None => info.time.max(0.0),
+        Some(prev) => (time - prev).max(0.0),
+        None => time.max(0.0),
     };
-    g.last_time = Some(info.time);
-    g.phase += f64::from(dt) * f64::from(looks.speed);
+    g.last_time = Some(time);
+    g.phase += f64::from(dt) * f64::from(speed);
+    g.phase as f32
+}
+
+fn write_generator(queue: &wgpu::Queue, g: &mut SurfaceGpu, s: &Surface, looks: &Looks, info: &FrameInfo) {
+    let time = advance(g, info.time, looks.speed);
     let src = &s.source;
     // An image or camera surface without a picture shows a dim test card.
     let placeholder = src.kind != SourceKind::Pattern;
     let pattern = if placeholder { Pattern::TestCard } else { src.pattern };
     let gen = GenUniform {
-        time: g.phase as f32,
+        time,
         frame: info.frame,
         resolution: [CONTENT_SIZE[0] as f32, CONTENT_SIZE[1] as f32],
         color_a: [src.color_a[0], src.color_a[1], src.color_a[2], 1.0],
@@ -372,7 +411,9 @@ fn write_generator(queue: &wgpu::Queue, g: &mut SurfaceGpu, s: &Surface, looks: 
 fn write_surface(queue: &wgpu::Queue, g: &mut SurfaceGpu, s: &Surface, brightness: f32, mirror: bool) {
     // A degenerate shape gets a zero matrix, which the shader discards entirely.
     let inv_h = output_to_content(&s.shape).map_or([[0.0; 4]; 4], |h| h.to_gpu());
-    let params = [s.opacity.clamp(0.0, 1.0), brightness.clamp(0.0, 1.0), f32::from(u8::from(mirror)), 0.0];
+    // A mask is opaque black: its content times a brightness of 0.
+    let (opacity, brightness) = if s.is_mask() { (1.0, 0.0) } else { (s.opacity, brightness) };
+    let params = [opacity.clamp(0.0, 1.0), brightness.clamp(0.0, 1.0), f32::from(u8::from(mirror)), 0.0];
     queue.write_buffer(&g.surf_uniform, 0, bytemuck::bytes_of(&SurfaceUniform { inv_h, params }));
 
     let mut tris = triangulate(s.shape.points());

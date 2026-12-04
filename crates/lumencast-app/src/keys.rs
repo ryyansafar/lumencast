@@ -47,7 +47,7 @@ impl App {
             let cmd = i.modifiers.command;
             let plain = i.modifiers.is_none();
             let view = [Key::Num1, Key::Num2, Key::Num3].iter().position(|key| plain && i.key_pressed(*key));
-            let tool = [(Key::V, Tool::Select), (Key::R, Tool::Rect), (Key::P, Tool::Pen)]
+            let tool = [(Key::V, Tool::Select), (Key::R, Tool::Rect), (Key::P, Tool::Pen), (Key::M, Tool::Mask)]
                 .iter()
                 .find(|(key, _)| plain && i.key_pressed(*key))
                 .map(|(_, t)| *t);

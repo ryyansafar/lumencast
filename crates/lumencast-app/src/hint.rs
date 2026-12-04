@@ -46,10 +46,11 @@ pub fn hint(i: &HintInput) -> (&'static str, Tone) {
     }
     let text = match i.tool {
         Tool::Rect => "Drag from one corner of your object to the opposite corner.",
-        Tool::Pen if i.pen_points == 0 => "Click to place the first point.",
-        Tool::Pen => {
+        Tool::Pen | Tool::Mask if i.pen_points > 0 => {
             "Keep clicking · click the first point or press Enter to finish · Backspace removes a point · Esc cancels"
         }
+        Tool::Mask => "Mask: drag a rectangle over an object in front of the wall, or click round it point by point.",
+        Tool::Pen => "Click to place the first point.",
         Tool::Select if !i.has_surfaces => "No surfaces yet. Press Rectangle and drag around your wall or object.",
         Tool::Select if !i.selected => "Click a surface to select it.",
         Tool::Select => "Drag a coloured corner to fit · drag inside to move · Tab picks a point · arrows nudge",

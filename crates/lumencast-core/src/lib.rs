@@ -4,11 +4,13 @@
 //! share it.
 
 pub mod command;
+mod command_scene;
 mod command_source;
 pub mod error;
 pub mod homography;
 pub mod project;
 pub mod sample;
+pub mod scene;
 pub mod source;
 pub mod surface;
 
@@ -16,10 +18,13 @@ pub use command::Command;
 pub use error::CoreError;
 pub use homography::Homography;
 pub use project::{OutputTarget, Placement, Project, Projector, RoomConfig};
+pub use scene::{QuickPlacement, SceneParam, ScenePreset, Viewer};
 pub use source::{React, ReactTarget, Source, SourceKind};
-pub use surface::{clamp_point, Pattern, Shape, Surface};
+pub use surface::{clamp_point, Pattern, Role, Shape, Surface};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_scene;
 #[cfg(test)]
 mod tests_sources;

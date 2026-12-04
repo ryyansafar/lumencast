@@ -51,6 +51,7 @@ cargo test --workspace
 - `lumencast-core`: the project file format (`project.rs`, `surface.rs`) and the command language (`command.rs`). If you change the file format, bump `PROJECT_FORMAT`.
 - `lumencast-render`: wgpu passes. Every view reads the per-projector output textures produced by `Engine`. `media.rs` loads image files and takes camera frames from the host (`Engine::live`); the renderer never talks to a camera itself. `guides.rs` draws the projector guides the host hands over as plain data (`Engine::guides`) on top of the output; `Engine::clean_output` is the same frame without them. Nothing but the editor sets guides, so `lumencast-cli render`, the player and offline snapshots never show them.
 - `lumencast-camera`: webcam capture (nokhwa: AVFoundation, Media Foundation, V4L2) on background threads, keeping only the newest frame, plus the movement meter used by React to movement. No GPU or UI code.
+- `lumencast-video`: video file playback (macOS: AVFoundation, hardware decoding; other platforms build a stub that reports "unsupported"). `VideoPlayer` decodes on its own thread and `latest_frame()` hands over the frame due on its playback clock (loop, once, ping-pong, 0.1 to 4x), the same RGBA layout as camera frames; `frame_at` decodes one exact frame for offline renders. Bundled looping sample clips live in `crates/lumencast-video/assets/videos/`. No GPU or UI code; see `crates/lumencast-video/README.md`.
 - `lumencast-app`: egui editor, laid out as in `design/DESIGN_SPEC.md` §4.
   - `app.rs` holds the app state, the window regions and the frame loop; `main.rs` only starts it.
   - `theme.rs` has every colour, size and radius token and the egui style; `widgets.rs` the small shared widgets. Do not use colour literals elsewhere. Fonts (Space Grotesk, JetBrains Mono, a Phosphor icon subset) and their licences are in `assets/` (see `assets/README-fonts.txt`).
@@ -114,6 +115,12 @@ Agents and the console: `select 1 2 3`, `select all|none|invert` (editor only, n
 - Never open a camera before access was granted: the OS prompt must come from a click in the editor (or before the player opens its windows), never over a fullscreen projector output.
 - "Allow camera" never fails silently: the Look section shows "Asking macOS…" while waiting, and if macOS says no without a prompt or does not answer within 5 s it explains what to do and offers "Open system settings". Details go to the log (`RUST_LOG=info`). Camera errors are shown as they are; "No camera found" only means no camera is connected.
 - Linux builds need clang and the kernel headers (`libclang-dev`, `linux-libc-dev`): nokhwa's V4L2 bindings are generated with bindgen.
+
+### Video
+
+- `cargo test -p lumencast-video` runs the scheduling tests everywhere and the real decoding tests (`tests/playback.rs`) on macOS; they write their small fixture clips to `target/tmp`.
+- The sample clips are generated, never downloaded: `cargo run --release -p lumencast-video --example make_samples`. Keep each under 3 MB.
+- `cargo run --release -p lumencast-video --example bench_video` measures how many 1080p30 streams the machine sustains.
 
 ## Licences
 

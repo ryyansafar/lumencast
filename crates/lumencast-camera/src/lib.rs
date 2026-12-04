@@ -4,12 +4,16 @@
 //! the renderer never waits for it; it reconnects by itself when the device comes back and holds
 //! the last picture meanwhile. [`CameraHub`] runs the cameras a project needs. [`motion`] turns
 //! consecutive pictures into a 0..1 movement level. Capture uses `nokhwa` (AVFoundation on macOS,
-//! Media Foundation on Windows, V4L2 on Linux). No GPU or UI code here.
+//! Media Foundation on Windows, V4L2 on Linux). Network cameras (MJPEG over HTTP from an
+//! ESP32-CAM or a phone app, or a still-picture address) work the same way: pass an
+//! `http://` address instead of a camera name, or a [`CameraSpec`]. No GPU or UI code here.
 
 mod capture;
 mod convert;
 mod hub;
+mod mjpeg;
 pub mod motion;
+mod network;
 mod permission;
 
 use std::sync::Arc;
@@ -17,6 +21,7 @@ use std::time::{Duration, Instant};
 
 pub use capture::{choose_format, pick_device, Camera, RETRY, WANTED};
 pub use hub::{describe, CameraHub};
+pub use network::{is_url, CameraSpec, NetOptions};
 pub use permission::{open_privacy_settings, permission, request_permission, Permission};
 
 /// What a camera is doing, for the editor and health checks.
@@ -49,7 +54,9 @@ pub struct Frame {
     pub counter: u64,
     /// When the picture was handed over by the capture thread.
     pub timestamp: Instant,
-    /// How long before `timestamp` the sensor captured it, when the backend reports that.
+    /// How long before `timestamp` the sensor captured it, when the backend reports that. For a
+    /// network camera: how long before `timestamp` the picture started arriving (network
+    /// transfer of the rest of it plus decoding; the camera's own delay is unknown).
     pub capture_age: Option<Duration>,
 }
 

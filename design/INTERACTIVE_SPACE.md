@@ -82,7 +82,7 @@ Devices show up in an Inputs panel with a live status (Live / Silent / Error) an
 | Effect | What it does |
 |---|---|
 | Head-coupled Scene | The trompe-l'œil viewer follows the primary viewer's head, falling back to the sweet spot when nobody is tracked. |
-| Silhouette | The tracker's soft mask as a texture, in colour or glow, with optional trails that decay over N seconds. |
+| Silhouette | A soft person mask as a texture (`lumencast-seg`: per-pixel body, hair and hands from Robust Video Matting; the blob tracker's mask as the fallback), in colour or glow, with optional trails that decay over N seconds, and a motion field for flow speed and waves. |
 | Footsteps | Prints drawn at each person's feet, oriented by walking direction, fading over time, on floor surfaces. |
 | Drawable wall | A hand within 10 cm of the wall paints strokes in the surface's colours. Strokes fade or persist, and clear with a key. |
 | Follow spot | A soft light under or around each person. |

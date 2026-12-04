@@ -88,6 +88,7 @@ See [crates/lumencast-cli/README.md](crates/lumencast-cli/README.md) for the ful
 | `lumencast-sensors` | The sensor bus: people, poses, touches and values from ESP32s, phones and tools (MediaPipe, TouchDesigner) over UDP, WebSocket and OSC, merged into one list of people in room metres. Protocol: [crates/lumencast-sensors/PROTOCOL.md](crates/lumencast-sensors/PROTOCOL.md). |
 | `firmware/` | ESP32 firmware (PlatformIO): LD2450 radar, ESP32-CAM camera, distance/button/touch node. See [firmware/README.md](firmware/README.md). |
 | `lumencast-pose` | Multi-person body keypoints from camera pictures (RTMO / MoveNet via ONNX Runtime, CoreML on macOS), with stable ids per camera. Models are downloaded by `scripts/fetch-models.sh`. See [crates/lumencast-pose/README.md](crates/lumencast-pose/README.md). |
+| `lumencast-seg` | Per-pixel person masks (body, hair, hands) from camera pictures for silhouette effects: Robust Video Matting by default, MediaPipe Selfie Segmentation as the fast CPU option, via ONNX Runtime (CoreML on macOS), with temporal smoothing, cleanup, guided upsampling, mirroring and a motion field. Models are downloaded by `scripts/fetch-models.sh seg`. See [crates/lumencast-seg/README.md](crates/lumencast-seg/README.md). |
 
 ## Roadmap
 

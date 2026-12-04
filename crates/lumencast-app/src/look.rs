@@ -8,6 +8,7 @@
 //! explains it and offers Make content.
 
 use eframe::egui::{self, RichText, Vec2};
+use lumencast_core::surface::{SCALE_MAX, SCALE_MIN, SPEED_MAX, SPEED_MIN};
 use lumencast_core::{Pattern, Role, ScenePreset, Shape, Source, SourceKind, Surface};
 
 use crate::hint::point_name;
@@ -21,8 +22,8 @@ const PREVIEW: Vec2 = Vec2::new(280.0, 158.0);
 
 fn uses_colours(p: Pattern) -> usize {
     match p {
-        Pattern::TestCard | Pattern::Grid => 0,
-        Pattern::Solid => 1,
+        Pattern::TestCard => 0,
+        Pattern::Solid | Pattern::Grid => 1,
         _ => 2,
     }
 }
@@ -236,8 +237,8 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, preview: Option<egui::Textu
     widgets::slider_row(ui, "Brightness", egui::Slider::new(&mut s.opacity, 0.0..=1.0));
     let animated = !matches!(s.source.pattern, Pattern::TestCard | Pattern::Solid);
     if s.source.kind == SourceKind::Pattern && !picking_image && animated {
-        widgets::slider_row(ui, "Speed", egui::Slider::new(&mut s.source.speed, 0.0..=5.0));
-        widgets::slider_row(ui, "Size", egui::Slider::new(&mut s.source.scale, 0.2..=4.0));
+        widgets::command_slider_row(ui, "Speed", &mut s.source.speed, 0.0..=5.0, SPEED_MIN..=SPEED_MAX);
+        widgets::command_slider_row(ui, "Size", &mut s.source.scale, 0.2..=4.0, SCALE_MIN..=SCALE_MAX);
     }
     if !picking_image && !matches!(s.source.kind, SourceKind::Image { .. }) {
         source_ui::react_controls(ui, &mut s, env, st.advanced);
@@ -300,4 +301,18 @@ fn points_table(ui: &mut egui::Ui, s: &mut lumencast_core::Surface, w: u32, h: u
             ui.end_row();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swatch_counts_match_the_patterns_shaders() {
+        assert_eq!(uses_colours(Pattern::TestCard), 0);
+        assert_eq!(uses_colours(Pattern::Solid), 1);
+        assert_eq!(uses_colours(Pattern::Grid), 1, "outline grid uses colour A");
+        assert_eq!(uses_colours(Pattern::Rings), 2);
+        assert_eq!(uses_colours(Pattern::Pulse), 2);
+    }
 }

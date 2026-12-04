@@ -36,7 +36,7 @@ The projector window should go truly full screen on the projector, with no menu 
 ## Output on the wrong screen
 
 - Open the projector's chip, and under **Send to** choose the right display (they are listed by name and size, for example `EPSON PJ — 1920×1080`).
-- If the projector picture covers your only screen, press **Esc** on it. The projector goes back to **Preview window (this screen)**. (Esc does nothing while the show is locked: hold **Hold to unlock** first.)
+- If the projector picture covers your only screen, press **Esc** once to leave full screen for this session, then **F** to go back or a second **Esc** within 2 seconds to switch the projector to **Preview window (this screen)**. (Esc does nothing while the show is locked: hold **Hold to unlock** first.)
 - If your displays are mirrored, Lumencast cannot use the projector separately. Set the projector to **Extended**: macOS System Settings, Displays, **Use as: Extended display**; Windows Win+P, Extend; Linux Join displays.
 - The editor window always opens on your main display.
 

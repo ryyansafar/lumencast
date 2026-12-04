@@ -233,7 +233,11 @@ impl App {
                 })
                 .response
                 .on_disabled_hover_text(LOCKED_REASON);
-                if ui.button("Settings…").clicked() {
+                if ui
+                    .add_enabled(!locked, egui::Button::new("Settings…"))
+                    .on_disabled_hover_text(LOCKED_REASON)
+                    .clicked()
+                {
                     self.ui.settings_open = true;
                     ui.close();
                 }

@@ -159,9 +159,14 @@ fn plasma(uv: vec2<f32>, t: f32, s: f32) -> vec3<f32> {
 fn rings(uv: vec2<f32>, t: f32, s: f32) -> vec3<f32> {
     let aspect = u.resolution.x / max(u.resolution.y, 1.0);
     let d = length((uv - 0.5) * vec2<f32>(aspect, 1.0));
-    let r = fract(d * 6.0 * s - t * 0.5);
+    let at = d * 6.0 * s - t * 0.5;
+    let r = fract(at);
     let line = smoothstep(0.0, 0.08, r) * (1.0 - smoothstep(0.12, 0.2, r));
-    return mix(u.color_b.rgb * 0.0, u.color_a.rgb, line);
+    var ring = u.color_a.rgb;
+    if i32(floor(at)) % 2 != 0 {
+        ring = u.color_b.rgb;
+    }
+    return ring * line;
 }
 
 fn stripes(uv: vec2<f32>, t: f32, s: f32) -> vec3<f32> {
@@ -170,11 +175,12 @@ fn stripes(uv: vec2<f32>, t: f32, s: f32) -> vec3<f32> {
     return mix(u.color_a.rgb, u.color_b.rgb, on);
 }
 
-fn pulse(uv: vec2<f32>, t: f32) -> vec3<f32> {
+fn pulse(uv: vec2<f32>, t: f32, s: f32) -> vec3<f32> {
     let k = pow(0.5 + 0.5 * sin(t * 2.0), 3.0);
     let edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-    let glow = smoothstep(0.0, 0.25, edge);
-    return u.color_a.rgb * k * (0.4 + 0.6 * glow);
+    let radius = clamp(0.12 * s, 0.03, 0.5);
+    let glow = smoothstep(0.0, radius, edge);
+    return mix(u.color_b.rgb, u.color_a.rgb, k) * (0.25 + 0.75 * glow);
 }
 
 fn outline_grid(uv: vec2<f32>, t: f32, s: f32) -> vec3<f32> {
@@ -200,7 +206,7 @@ fn generate(in: VOut, t: f32, s: f32) -> vec3<f32> {
         case 2u: { return plasma(in.uv, t, s); }
         case 3u: { return rings(in.uv, t, s); }
         case 4u: { return stripes(in.uv, t, s); }
-        case 5u: { return pulse(in.uv, t); }
+        case 5u: { return pulse(in.uv, t, s); }
         default: { return outline_grid(in.uv, t, s); }
     }
 }

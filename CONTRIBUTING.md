@@ -50,7 +50,9 @@ cargo test --workspace
 
 - `lumencast-core`: the project file format (`project.rs`, `surface.rs`) and the command language (`command.rs`). If you change the file format, bump `PROJECT_FORMAT`.
 - `lumencast-render`: wgpu passes. Every view reads the per-projector output textures produced by `Engine`. `media.rs` loads image files and takes camera frames from the host (`Engine::live`); the renderer never talks to a camera itself. `guides.rs` draws the projector guides the host hands over as plain data (`Engine::guides`) on top of the output; `Engine::clean_output` is the same frame without them. Nothing but the editor sets guides, so `lumencast-cli render`, the player and offline snapshots never show them.
-- `lumencast-camera`: webcam capture (nokhwa: AVFoundation, Media Foundation, V4L2) on background threads, keeping only the newest frame, plus the movement meter used by React to movement. No GPU or UI code.
+- `lumencast-camera`: webcam capture (nokhwa: AVFoundation, Media Foundation, V4L2) on background threads, keeping only the newest frame, plus the movement meter used by React to movement. `network.rs` and `mjpeg.rs` add network cameras: a camera name starting with `http://` is an MJPEG stream or still-picture address (ESP32-CAM, phone apps), with the same `Camera` API and statuses. No GPU or UI code.
+- `lumencast-sensors`: the sensor bus. JSON lines on UDP 9100, a WebSocket on 9101 and OSC on UDP 9000 feed a device registry (Live / Silent / Error, mounts) that the host reads with `SensorBus::snapshot()` each frame; `PeopleMerger` merges people from every source in room metres. The wire format is `crates/lumencast-sensors/PROTOCOL.md`: change it there first, and keep it backwards compatible.
+- `firmware/`: PlatformIO projects for the ESP32 sensors (LD2450 radar, ESP32-CAM, generic sensor node) sharing `firmware/lib/Lumencast`. See `firmware/README.md`.
 - `lumencast-app`: egui editor, laid out as in `design/DESIGN_SPEC.md` §4.
   - `app.rs` holds the app state, the window regions and the frame loop; `main.rs` only starts it.
   - `theme.rs` has every colour, size and radius token and the egui style; `widgets.rs` the small shared widgets. Do not use colour literals elsewhere. Fonts (Space Grotesk, JetBrains Mono, a Phosphor icon subset) and their licences are in `assets/` (see `assets/README-fonts.txt`).
@@ -73,6 +75,13 @@ cargo test --workspace
 - Never open a camera before access was granted: the OS prompt must come from a click in the editor (or before the player opens its windows), never over a fullscreen projector output.
 - "Allow camera" never fails silently: the Look section shows "Asking macOS…" while waiting, and if macOS says no without a prompt or does not answer within 5 s it explains what to do and offers "Open system settings". Details go to the log (`RUST_LOG=info`). Camera errors are shown as they are; "No camera found" only means no camera is connected.
 - Linux builds need clang and the kernel headers (`libclang-dev`, `linux-libc-dev`): nokhwa's V4L2 bindings are generated with bindgen.
+- Network cameras are tested against a small MJPEG server in `crates/lumencast-camera/tests/network_camera.rs`, which also prints the measured delay and frame rate (`-- --nocapture`).
+
+### Sensors
+
+- No hardware needed: `cargo run -p lumencast-sensors --example simulate` sends fake radar people, poses, distances and touches to 127.0.0.1:9100, and `--example listen` prints what the bus receives (also handy with real ESP32s).
+- Bus tests use ephemeral ports on 127.0.0.1 (`BusConfig::local_ephemeral()`); never bind the default ports in tests.
+- Firmware: `pio run` in each `firmware/*` project. The LD2450 parser and the JSON writer have host tests (`firmware/README.md`).
 
 ## Licences
 

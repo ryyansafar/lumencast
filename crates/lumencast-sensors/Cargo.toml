@@ -1,0 +1,18 @@
+[package]
+name = "lumencast-sensors"
+description = "Sensor bus for lumencast: people, pose, touch and values from ESP32s, phones and other tools, merged in room metres"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+glam.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json = "1"
+# OSC 1.0 decoding (MIT OR Apache-2.0).
+rosc = "0.11.4"
+# WebSocket server for browsers and phones (MIT OR Apache-2.0). Plain ws:// only, no TLS.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

@@ -1,0 +1,66 @@
+# lumencast AI providers
+#
+# Each [[provider]] block is one account or local server. API keys are NOT
+# stored here: paste them in the app (they go to the OS keychain, service
+# "lumencast", account = id) or set <ID>_API_KEY in the environment, e.g.
+# OPENAI_API_KEY, OPENROUTER_API_KEY. Ids may use a-z, 0-9, '-' and '_'
+# ('-' becomes '_' in the env var name).
+#
+# kind: openai_compatible | anthropic | gemini | ollama | fal | comfyui
+# base_url is optional; each kind has a sensible default.
+# Model names below are examples - use any model your account offers.
+# Delete the blocks you do not need.
+
+# OpenAI (also works for Groq, Together, Mistral, DeepSeek, xAI, vLLM,
+# llama.cpp... just change id and base_url).
+[[provider]]
+id = "openai"
+kind = "openai_compatible"
+display_name = "OpenAI"
+base_url = "https://api.openai.com/v1"
+models = { chat = "gpt-4.1-mini", image = "gpt-image-1" }
+
+# Anthropic, native Messages API.
+[[provider]]
+id = "anthropic"
+kind = "anthropic"
+display_name = "Anthropic"
+models = { chat = "claude-sonnet-4-5" }
+
+# Google Gemini (generateContent REST API).
+[[provider]]
+id = "gemini"
+kind = "gemini"
+display_name = "Google Gemini"
+models = { chat = "gemini-2.5-flash" }
+
+# OpenRouter: one key, hundreds of models.
+[[provider]]
+id = "openrouter"
+kind = "openai_compatible"
+display_name = "OpenRouter"
+base_url = "https://openrouter.ai/api/v1"
+models = { chat = "anthropic/claude-sonnet-4.5" }
+
+# Ollama on this machine (no key needed). Run `ollama pull <model>` first.
+[[provider]]
+id = "ollama"
+kind = "ollama"
+display_name = "Ollama (local)"
+base_url = "http://localhost:11434/v1"
+models = { chat = "qwen2.5-coder:7b" }
+
+# LM Studio local server (Developer tab -> Start server). No key needed.
+[[provider]]
+id = "lmstudio"
+kind = "openai_compatible"
+display_name = "LM Studio (local)"
+base_url = "http://localhost:1234/v1"
+models = { chat = "local-model" }
+
+# fal.ai queue API for image generation.
+[[provider]]
+id = "fal"
+kind = "fal"
+display_name = "fal.ai"
+models = { image = "fal-ai/flux/schnell" }

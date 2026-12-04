@@ -1,0 +1,391 @@
+//! The project file: one or more projectors, each with its own output and surfaces, plus the
+//! 3D practice room they sit in.
+
+use std::path::Path;
+
+use glam::Vec2;
+use serde::{Deserialize, Serialize};
+
+use crate::error::CoreError;
+use crate::source::{resolve_media, store_media, SourceKind};
+use crate::surface::{check_range, Pattern, Shape, Source, Surface};
+
+/// Bumped whenever the on-disk format changes incompatibly.
+pub const PROJECT_FORMAT: u32 = 2;
+pub const MIN_OUTPUT_SIZE: u32 = 64;
+pub const MAX_OUTPUT_SIZE: u32 = 8192;
+pub const MAX_PROJECTORS: usize = 16;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub format: u32,
+    pub name: String,
+    pub projectors: Vec<Projector>,
+    #[serde(default)]
+    pub room: RoomConfig,
+    /// Next projector id (P1, P2, ...). Projectors and surfaces are numbered separately. Older
+    /// files without these fields get them from the ids already in use when they are loaded.
+    #[serde(default)]
+    pub next_projector_id: u32,
+    /// Next surface id (S1, S2, ...).
+    #[serde(default)]
+    pub next_surface_id: u32,
+}
+
+/// Where a projector's image goes. A display that is not connected falls back to a window.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OutputTarget {
+    /// A window on this computer that shows exactly what the projector would show.
+    #[default]
+    Virtual,
+    /// A borderless window covering the named display (the real projector).
+    Display { name: String },
+    /// No window: only shown in the 3D practice room.
+    RoomOnly,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Projector {
+    pub id: u32,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub target: OutputTarget,
+    /// Runtime state only: never written to or read from project files, so a show always
+    /// starts lit and a saved blackout can never surprise anyone.
+    #[serde(skip)]
+    pub blackout: bool,
+    pub surfaces: Vec<Surface>,
+    #[serde(default)]
+    pub placement: Placement,
+}
+
+/// Where the projector stands in the 3D practice room and what lens it has.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Placement {
+    pub position: [f32; 3],
+    pub yaw_deg: f32,
+    pub pitch_deg: f32,
+    /// Throw distance divided by image width (from the projector's spec sheet).
+    pub throw_ratio: f32,
+    /// Vertical lens shift in image heights (0 = centred, 0.5 = bottom edge on the lens axis).
+    pub lens_shift_v: f32,
+    pub brightness: f32,
+}
+
+impl Default for Placement {
+    fn default() -> Self {
+        Self {
+            position: [0.0, 1.4, 2.6],
+            yaw_deg: 0.0,
+            pitch_deg: -6.0,
+            throw_ratio: 1.2,
+            lens_shift_v: 0.0,
+            brightness: 1.6,
+        }
+    }
+}
+
+/// The 3D practice room.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RoomConfig {
+    pub ambient: f32,
+    #[serde(default)]
+    pub model_path: Option<String>,
+}
+
+impl Default for RoomConfig {
+    fn default() -> Self {
+        Self { ambient: 0.08, model_path: None }
+    }
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        let mut p = Self {
+            format: PROJECT_FORMAT,
+            name: "Untitled".into(),
+            projectors: Vec::new(),
+            room: RoomConfig::default(),
+            next_projector_id: 1,
+            next_surface_id: 1,
+        };
+        let pid = p.add_projector();
+        p.add_quad(pid, "", Shape::default_quad_corners()).expect("projector exists");
+        p
+    }
+}
+
+impl Project {
+    /// Raises the id counters above every id in use (older files have no counters at all).
+    fn fix_counters(&mut self) {
+        let max_projector = self.projectors.iter().map(|p| p.id).max().unwrap_or(0);
+        let max_surface = self.surfaces().map(|s| s.id).max().unwrap_or(0);
+        self.next_projector_id = self.next_projector_id.max(max_projector + 1);
+        self.next_surface_id = self.next_surface_id.max(max_surface + 1);
+    }
+
+    fn take_projector_id(&mut self) -> u32 {
+        self.fix_counters();
+        self.next_projector_id += 1;
+        self.next_projector_id - 1
+    }
+
+    fn take_surface_id(&mut self) -> u32 {
+        self.fix_counters();
+        self.next_surface_id += 1;
+        self.next_surface_id - 1
+    }
+
+    /// Copies the runtime blackout state of projectors that exist in `other` (matched by id), so
+    /// undo, redo and reloading a file never switch a blacked-out projector back on.
+    pub fn keep_blackout_from(&mut self, other: &Project) {
+        for p in &mut self.projectors {
+            p.blackout = other.projector(p.id).is_some_and(|o| o.blackout);
+        }
+    }
+
+    /// One warning per projector whose target display is not in `connected` (the names from
+    /// the host's display list). The core never looks at the OS itself.
+    pub fn display_warnings(&self, connected: &[String]) -> Vec<String> {
+        self.projectors.iter().filter_map(|p| p.display_warning(connected)).collect()
+    }
+
+    /// Adds a projector. New projectors are placed side by side so their beams don't overlap.
+    pub fn add_projector(&mut self) -> u32 {
+        let id = self.take_projector_id();
+        let n = self.projectors.len();
+        let mut placement = Placement::default();
+        placement.position[0] = n as f32 * 2.2 - (n.min(1) as f32) * 1.1;
+        self.projectors.push(Projector {
+            id,
+            name: format!("Projector {}", n + 1),
+            width: 1920,
+            height: 1080,
+            target: OutputTarget::Virtual,
+            blackout: false,
+            surfaces: Vec::new(),
+            placement,
+        });
+        id
+    }
+
+    pub fn remove_projector(&mut self, id: u32) -> Result<(), CoreError> {
+        if self.projectors.len() <= 1 {
+            return Err(CoreError::Invalid("a project needs at least one projector".into()));
+        }
+        let before = self.projectors.len();
+        self.projectors.retain(|p| p.id != id);
+        if before == self.projectors.len() {
+            return Err(CoreError::NoProjector(id));
+        }
+        Ok(())
+    }
+
+    pub fn projector(&self, id: u32) -> Option<&Projector> {
+        self.projectors.iter().find(|p| p.id == id)
+    }
+
+    pub fn projector_mut(&mut self, id: u32) -> Option<&mut Projector> {
+        self.projectors.iter_mut().find(|p| p.id == id)
+    }
+
+    pub fn add_quad(&mut self, projector: u32, name: &str, corners: [Vec2; 4]) -> Result<u32, CoreError> {
+        self.add_surface(projector, name, Shape::Quad { corners })
+    }
+
+    pub fn add_polygon(&mut self, projector: u32, name: &str, points: Vec<Vec2>) -> Result<u32, CoreError> {
+        if points.len() < 3 {
+            return Err(CoreError::Invalid("a drawn shape needs at least 3 points".into()));
+        }
+        self.add_surface(projector, name, Shape::Polygon { points })
+    }
+
+    /// Adds a surface; an empty `name` becomes "Surface <id>".
+    fn add_surface(&mut self, projector: u32, name: &str, shape: Shape) -> Result<u32, CoreError> {
+        if self.projector(projector).is_none() {
+            return Err(CoreError::NoProjector(projector));
+        }
+        let id = self.take_surface_id();
+        let name = if name.trim().is_empty() { format!("Surface {id}") } else { name.to_string() };
+        let count = self.surface_count();
+        let pattern = if count == 0 { Pattern::TestCard } else { Pattern::ALL[2 + count % (Pattern::ALL.len() - 2)] };
+        let source = Source { pattern, ..Source::default() };
+        let surface = Surface { id, name, enabled: true, opacity: 1.0, shape, source, react: None };
+        self.projector_mut(projector).expect("checked above").surfaces.push(surface);
+        Ok(id)
+    }
+
+    pub fn surface_count(&self) -> usize {
+        self.projectors.iter().map(|p| p.surfaces.len()).sum()
+    }
+
+    pub fn surfaces(&self) -> impl Iterator<Item = &Surface> {
+        self.projectors.iter().flat_map(|p| p.surfaces.iter())
+    }
+
+    pub fn surface(&self, id: u32) -> Option<&Surface> {
+        self.surfaces().find(|s| s.id == id)
+    }
+
+    pub fn surface_mut(&mut self, id: u32) -> Option<&mut Surface> {
+        self.projectors.iter_mut().flat_map(|p| p.surfaces.iter_mut()).find(|s| s.id == id)
+    }
+
+    /// The projector a surface belongs to.
+    pub fn owner_of(&self, surface: u32) -> Option<u32> {
+        self.projectors.iter().find(|p| p.surfaces.iter().any(|s| s.id == surface)).map(|p| p.id)
+    }
+
+    pub fn remove_surface(&mut self, id: u32) -> bool {
+        self.projectors.iter_mut().any(|p| {
+            let before = p.surfaces.len();
+            p.surfaces.retain(|s| s.id != id);
+            before != p.surfaces.len()
+        })
+    }
+
+    pub fn validate(&self) -> Result<(), CoreError> {
+        if self.format != PROJECT_FORMAT {
+            return Err(CoreError::Invalid(format!(
+                "project format {} is not supported (expected {PROJECT_FORMAT})",
+                self.format
+            )));
+        }
+        if self.projectors.is_empty() || self.projectors.len() > MAX_PROJECTORS {
+            return Err(CoreError::Invalid(format!("a project needs 1 to {MAX_PROJECTORS} projectors")));
+        }
+        let size_ok = |v: u32| (MIN_OUTPUT_SIZE..=MAX_OUTPUT_SIZE).contains(&v);
+        for p in &self.projectors {
+            if !size_ok(p.width) || !size_ok(p.height) {
+                return Err(CoreError::Invalid(format!(
+                    "{}: output size {}x{} must be between {MIN_OUTPUT_SIZE} and {MAX_OUTPUT_SIZE}",
+                    p.name, p.width, p.height
+                )));
+            }
+            if p.placement.throw_ratio <= 0.0 || !p.placement.throw_ratio.is_finite() {
+                return Err(CoreError::Invalid(format!(
+                    "{}: throw ratio must be greater than 0, got {}",
+                    p.name, p.placement.throw_ratio
+                )));
+            }
+            for s in &p.surfaces {
+                if !s.shape.is_valid() {
+                    return Err(CoreError::Invalid(format!("surface {} has an invalid shape", s.id)));
+                }
+                if !(0.0..=1.0).contains(&s.opacity) {
+                    return Err(CoreError::Invalid(format!("surface {} opacity must be 0..1", s.id)));
+                }
+                if let SourceKind::Image { path } = &s.source.kind {
+                    if path.trim().is_empty() {
+                        return Err(CoreError::Invalid(format!("surface {} has an empty image path", s.id)));
+                    }
+                }
+                if let Some(r) = &s.react {
+                    let check = |what: &str, v: f32| check_range(&format!("surface {} {what}", s.id), v, 0.0, 1.0);
+                    check("sensitivity", r.sensitivity).and(check("rest level", r.rest)).map_err(CoreError::Invalid)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Every camera a surface needs (the one it shows or the one driving React), without
+    /// duplicates. `None` is "the first camera found".
+    pub fn cameras_in_use(&self) -> Vec<Option<String>> {
+        let mut out: Vec<Option<String>> = Vec::new();
+        for cam in self.surfaces().filter_map(Surface::camera) {
+            let cam = cam.map(str::to_string);
+            if !out.contains(&cam) {
+                out.push(cam);
+            }
+        }
+        out
+    }
+
+    /// One warning per image file that cannot be found. `base` is the project file's folder.
+    pub fn media_warnings(&self, base: Option<&Path>) -> Vec<String> {
+        self.surfaces()
+            .filter_map(|s| match &s.source.kind {
+                SourceKind::Image { path } if !resolve_media(base, path).is_file() => {
+                    Some(format!("S{}: image '{path}' can't be found; the surface shows the test card", s.id))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Re-expresses image paths for a project that moves from folder `from` to `to` (Save as…),
+    /// so relative paths keep pointing at the same files.
+    pub fn rebase_media(&mut self, from: Option<&Path>, to: &Path) {
+        for p in &mut self.projectors {
+            for s in &mut p.surfaces {
+                if let SourceKind::Image { path } = &mut s.source.kind {
+                    let file = resolve_media(from, path);
+                    let file = if file.is_relative() {
+                        std::env::current_dir().map(|d| d.join(&file)).unwrap_or(file)
+                    } else {
+                        file
+                    };
+                    *path = store_media(Some(to), &file);
+                }
+            }
+        }
+    }
+
+    pub fn to_ron(&self) -> Result<String, CoreError> {
+        let cfg = ron::ser::PrettyConfig::new().depth_limit(7);
+        ron::ser::to_string_pretty(self, cfg).map_err(|e| CoreError::Format(e.to_string()))
+    }
+
+    pub fn from_ron(text: &str) -> Result<Self, CoreError> {
+        let mut p: Project = ron::from_str(text).map_err(|e| CoreError::Format(e.to_string()))?;
+        p.validate()?;
+        p.fix_counters();
+        Ok(p)
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), CoreError> {
+        self.validate()?;
+        let text = self.to_ron()?;
+        // Write to a temp file first so a crash never leaves a half-written project.
+        let tmp = path.with_extension("ron.tmp");
+        let io = |e: std::io::Error| CoreError::Io(path.display().to_string(), e.to_string());
+        std::fs::write(&tmp, text).map_err(io)?;
+        std::fs::rename(&tmp, path).map_err(io)
+    }
+
+    pub fn load(path: &Path) -> Result<Self, CoreError> {
+        let text =
+            std::fs::read_to_string(path).map_err(|e| CoreError::Io(path.display().to_string(), e.to_string()))?;
+        Self::from_ron(&text)
+    }
+}
+
+impl Projector {
+    /// Short label used in replies and the editor, e.g. `P2 'Projector 2'`.
+    pub fn label(&self) -> String {
+        format!("P{} '{}'", self.id, self.name)
+    }
+
+    /// The warning for a display target that is not connected right now, if any.
+    pub fn display_warning(&self, connected: &[String]) -> Option<String> {
+        match &self.target {
+            OutputTarget::Display { name } if !connected.iter().any(|c| c == name) => Some(format!(
+                "display '{name}' is not connected right now; P{} will show in a virtual window until it is plugged in",
+                self.id
+            )),
+            _ => None,
+        }
+    }
+
+    pub fn aspect(&self) -> f32 {
+        self.width as f32 / self.height.max(1) as f32
+    }
+
+    /// Topmost surface under `p` (later surfaces draw on top).
+    pub fn hit_test(&self, p: Vec2) -> Option<u32> {
+        self.surfaces.iter().rev().find(|s| s.shape.contains(p)).map(|s| s.id)
+    }
+}

@@ -1,0 +1,28 @@
+[package]
+name = "lumencast-ai"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Bring-your-own AI provider layer for the lumencast projection mapping app"
+
+[dependencies]
+async-trait = "0.1.92"
+base64 = "0.22.1"
+dirs = "7.0.0"
+futures = "0.3.31"
+keyring = "4.2.0"
+naga = { version = "=30.0.2", features = ["glsl-in", "wgsl-in", "wgsl-out"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "stream", "rustls-tls-native-roots", "http2"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.151"
+thiserror = "2.0.18"
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "time", "fs", "io-util"] }
+toml = "1.1.8"
+tracing = "0.1.44"
+
+[dev-dependencies]
+tempfile = "3"
+wgpu = "=30.0.2"
+wiremock = "0.6.5"

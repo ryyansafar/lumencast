@@ -1,0 +1,383 @@
+//! Renders every surface of a project into the projector output texture.
+//!
+//! Per surface: a pattern is drawn by the generator shader into a small content texture; an
+//! image or camera picture has its own texture (see [`crate::media`]), which the surface samples
+//! directly at full resolution and which is also copied into the content texture for the
+//! editor's preview. A missing picture shows a dim test card. The surface shader then warps the
+//! content onto the output with alpha blending. The surface pass uses 4x MSAA (resolved into the
+//! output) so slanted surface edges are smooth, not stair-stepped.
+
+use std::collections::HashMap;
+
+use bytemuck::{Pod, Zeroable};
+use lumencast_core::surface::SCALE_MIN;
+use lumencast_core::{Pattern, Projector, ReactTarget, SourceKind, Surface};
+
+use crate::geometry::{output_to_content, triangulate};
+use crate::gpu::{self, DepthMode, PipelineDesc, RenderTarget, COLOR_FORMAT};
+use crate::media::{ImageStatus, LiveInputs, Media};
+
+pub const CONTENT_SIZE: [u32; 2] = [1024, 576];
+/// Samples per pixel for the surface pass when the GPU supports it.
+pub const MSAA_SAMPLES: u32 = 4;
+const MAX_VERTS: usize = 3 * 256;
+/// Brightness of the test card a surface shows while its image or camera picture is missing.
+pub const PLACEHOLDER_GAIN: f32 = 0.35;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct GenUniform {
+    time: f32,
+    frame: u32,
+    resolution: [f32; 2],
+    color_a: [f32; 4],
+    color_b: [f32; 4],
+    mode: u32,
+    speed: f32,
+    scale: f32,
+    gain: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct SurfaceUniform {
+    inv_h: [[f32; 4]; 4],
+    params: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct MediaUniform {
+    params: [f32; 4],
+}
+
+/// Values that change every frame.
+pub struct FrameInfo<'a> {
+    pub time: f32,
+    pub frame: u32,
+    pub live: &'a LiveInputs,
+}
+
+/// GPU resources owned by one surface; created on first use, dropped when the surface goes.
+struct SurfaceGpu {
+    content: RenderTarget,
+    gen_uniform: wgpu::Buffer,
+    gen_bind: wgpu::BindGroup,
+    surf_uniform: wgpu::Buffer,
+    surf_bind: wgpu::BindGroup,
+    /// What `surf_bind` samples: `None` = the content texture, `Some(id)` = media texture `id`.
+    bound: Option<u64>,
+    media_uniform: wgpu::Buffer,
+    /// Copies media texture `.0` into the content texture (the preview).
+    media_bind: Option<(u64, wgpu::BindGroup)>,
+    vertices: wgpu::Buffer,
+    vertex_count: u32,
+    /// Pattern clock: advances by the (React-adjusted) speed every second, so speed changes are
+    /// smooth instead of jumping, and equals `time * speed` while the speed stays the same.
+    phase: f64,
+    last_time: Option<f32>,
+}
+
+pub struct Compositor {
+    gen_pipeline: wgpu::RenderPipeline,
+    gen_layout: wgpu::BindGroupLayout,
+    surf_pipeline: wgpu::RenderPipeline,
+    surf_layout: wgpu::BindGroupLayout,
+    media_pipeline: wgpu::RenderPipeline,
+    media_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    surfaces: HashMap<u32, SurfaceGpu>,
+    /// MSAA sample count of the surface pass: [`MSAA_SAMPLES`], or 1 without support.
+    samples: u32,
+    /// Per projector: the multisampled texture the surface pass draws into, and its size.
+    msaa: HashMap<u32, ([u32; 2], wgpu::TextureView)>,
+    /// Image files and camera pictures in use.
+    pub media: Media,
+}
+
+fn fullscreen_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    module: &wgpu::ShaderModule,
+    layout: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
+    gpu::pipeline(
+        device,
+        PipelineDesc {
+            label,
+            module,
+            entries: ["vs_main", "fs_main"],
+            layout,
+            buffers: &[],
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            depth: DepthMode::None,
+            format: COLOR_FORMAT,
+            blend: None,
+            samples: 1,
+        },
+    )
+}
+
+impl Compositor {
+    pub fn new(device: &wgpu::Device) -> Self {
+        let gen_module = device.create_shader_module(wgpu::include_wgsl!("shaders/generators.wgsl"));
+        let gen_layout = gpu::bind_layout(device, false);
+        let gen_pipeline = fullscreen_pipeline(device, "generators", &gen_module, &gen_layout);
+        let media_module = device.create_shader_module(wgpu::include_wgsl!("shaders/media.wgsl"));
+        let media_layout = gpu::bind_layout(device, true);
+        let media_pipeline = fullscreen_pipeline(device, "media preview", &media_module, &media_layout);
+        let msaa_ok =
+            COLOR_FORMAT.guaranteed_format_features(device.features()).flags.sample_count_supported(MSAA_SAMPLES);
+        let samples = if msaa_ok { MSAA_SAMPLES } else { 1 };
+        let surf_module = device.create_shader_module(wgpu::include_wgsl!("shaders/surface.wgsl"));
+        let surf_layout = gpu::bind_layout(device, true);
+        let vertex_layout = wgpu::VertexBufferLayout {
+            array_stride: 8,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x2,
+                offset: 0,
+                shader_location: 0,
+            }],
+        };
+        let surf_pipeline = gpu::pipeline(
+            device,
+            PipelineDesc {
+                label: "surfaces",
+                module: &surf_module,
+                entries: ["vs_main", "fs_main"],
+                layout: &surf_layout,
+                buffers: &[Some(vertex_layout)],
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                depth: DepthMode::None,
+                format: COLOR_FORMAT,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                samples,
+            },
+        );
+        Self {
+            gen_pipeline,
+            gen_layout,
+            surf_pipeline,
+            surf_layout,
+            media_pipeline,
+            media_layout,
+            sampler: gpu::linear_sampler(device),
+            surfaces: HashMap::new(),
+            samples,
+            msaa: HashMap::new(),
+            media: Media::default(),
+        }
+    }
+
+    /// MSAA samples per pixel used for surface edges (1 when the GPU has no support).
+    pub fn samples(&self) -> u32 {
+        self.samples
+    }
+
+    fn make_surface_gpu(&self, device: &wgpu::Device) -> SurfaceGpu {
+        let content = RenderTarget::new(device, CONTENT_SIZE, false);
+        let gen_uniform = gpu::uniform_buffer::<GenUniform>(device);
+        let gen_bind = gpu::bind_group(device, &self.gen_layout, &gen_uniform, None);
+        let surf_uniform = gpu::uniform_buffer::<SurfaceUniform>(device);
+        let surf_bind = gpu::bind_group(device, &self.surf_layout, &surf_uniform, Some((&content.view, &self.sampler)));
+        let vertices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("surface vertices"),
+            size: (MAX_VERTS * 8) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        SurfaceGpu {
+            content,
+            gen_uniform,
+            gen_bind,
+            surf_uniform,
+            surf_bind,
+            bound: None,
+            media_uniform: gpu::uniform_buffer::<MediaUniform>(device),
+            media_bind: None,
+            vertices,
+            vertex_count: 0,
+            phase: 0.0,
+            last_time: None,
+        }
+    }
+
+    /// Content texture of a surface (for previews), if it has been rendered at least once. For
+    /// image and camera surfaces it holds a copy of the picture.
+    pub fn content_view(&self, id: u32) -> Option<&wgpu::TextureView> {
+        self.surfaces.get(&id).map(|s| &s.content.view)
+    }
+
+    /// How an image file is doing (`None` before a surface first showed it).
+    pub fn image_status(&self, path: &str) -> Option<ImageStatus> {
+        self.media.image_status(path)
+    }
+
+    /// Drops GPU resources of surfaces that no longer exist.
+    pub fn retain(&mut self, alive: impl Fn(u32) -> bool) {
+        self.surfaces.retain(|id, _| alive(*id));
+    }
+
+    /// Drops the multisampled textures of projectors that no longer exist.
+    pub fn retain_projectors(&mut self, alive: impl Fn(u32) -> bool) {
+        self.msaa.retain(|id, _| alive(*id));
+    }
+
+    /// Renders one projector's surfaces into its output texture.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        projector: &Projector,
+        output: &RenderTarget,
+        info: &FrameInfo,
+    ) {
+        let visible: Vec<&Surface> = if projector.blackout {
+            Vec::new()
+        } else {
+            projector.surfaces.iter().filter(|s| s.enabled && s.opacity > 0.0).collect()
+        };
+
+        for s in &visible {
+            if !self.surfaces.contains_key(&s.id) {
+                let gpu = self.make_surface_gpu(device);
+                self.surfaces.insert(s.id, gpu);
+            }
+            let picture = match &s.source.kind {
+                SourceKind::Pattern => None,
+                SourceKind::Image { path } => self.media.image(device, queue, path).map(|t| (t.id, t.view.clone())),
+                SourceKind::Camera { .. } => info.live.frames.get(&s.id).map(|f| {
+                    let t = self.media.camera(device, queue, f);
+                    (t.id, t.view.clone())
+                }),
+            };
+            // While a new image loads, keep showing whatever picture the surface had.
+            let keep = picture.is_none()
+                && matches!(&s.source.kind, SourceKind::Image { path } if self.media.is_loading(path));
+            let g = self.surfaces.get_mut(&s.id).expect("inserted above");
+            let looks = Looks::of(s, info.live);
+            let mirror = picture.is_some() && matches!(s.source.kind, SourceKind::Camera { mirror: true, .. });
+            match &picture {
+                Some((id, view)) => {
+                    if g.bound != Some(*id) {
+                        let source = Some((view, &self.sampler));
+                        g.surf_bind = gpu::bind_group(device, &self.surf_layout, &g.surf_uniform, source);
+                        g.bound = Some(*id);
+                    }
+                    if g.media_bind.as_ref().map(|b| b.0) != Some(*id) {
+                        let source = Some((view, &self.sampler));
+                        g.media_bind =
+                            Some((*id, gpu::bind_group(device, &self.media_layout, &g.media_uniform, source)));
+                    }
+                    let params = [f32::from(u8::from(mirror)), 0.0, 0.0, 0.0];
+                    queue.write_buffer(&g.media_uniform, 0, bytemuck::bytes_of(&MediaUniform { params }));
+                    let bind = &g.media_bind.as_ref().expect("set above").1;
+                    let mut pass = gpu::begin_pass(enc, &g.content.view, None, Some(wgpu::Color::BLACK));
+                    pass.set_pipeline(&self.media_pipeline);
+                    pass.set_bind_group(0, bind, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+                None if keep && g.bound.is_some() => {}
+                None => {
+                    if g.bound.is_some() {
+                        let source = Some((&g.content.view, &self.sampler));
+                        g.surf_bind = gpu::bind_group(device, &self.surf_layout, &g.surf_uniform, source);
+                        g.bound = None;
+                    }
+                    write_generator(queue, g, s, &looks, info);
+                    let mut pass = gpu::begin_pass(enc, &g.content.view, None, Some(wgpu::Color::BLACK));
+                    pass.set_pipeline(&self.gen_pipeline);
+                    pass.set_bind_group(0, &g.gen_bind, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+            }
+            write_surface(queue, g, s, looks.brightness, mirror);
+        }
+
+        if self.samples > 1 && self.msaa.get(&projector.id).is_none_or(|(size, _)| *size != output.size) {
+            let view = gpu::msaa_view(device, output.size, self.samples);
+            self.msaa.insert(projector.id, (output.size, view));
+        }
+        let mut pass = match self.msaa.get(&projector.id).filter(|_| self.samples > 1) {
+            Some((_, msaa)) => gpu::begin_resolve_pass(enc, msaa, &output.view, wgpu::Color::BLACK),
+            None => gpu::begin_pass(enc, &output.view, None, Some(wgpu::Color::BLACK)),
+        };
+        pass.set_pipeline(&self.surf_pipeline);
+        for s in &visible {
+            let g = &self.surfaces[&s.id];
+            if g.vertex_count == 0 {
+                continue;
+            }
+            pass.set_bind_group(0, &g.surf_bind, &[]);
+            pass.set_vertex_buffer(0, g.vertices.slice(..));
+            pass.draw(0..g.vertex_count, 0..1);
+        }
+    }
+}
+
+/// A surface's look after React to movement: brightness for every source, speed and size for
+/// patterns. Each runs from `rest` x its value (nothing moves) to the value itself.
+struct Looks {
+    brightness: f32,
+    speed: f32,
+    scale: f32,
+}
+
+impl Looks {
+    fn of(s: &Surface, live: &LiveInputs) -> Self {
+        let src = &s.source;
+        let mut looks = Looks { brightness: 1.0, speed: src.speed, scale: src.scale };
+        if let Some(react) = s.active_react() {
+            let level = react.level(live.movement.get(&s.id).copied().unwrap_or(0.0));
+            let pattern = src.kind == SourceKind::Pattern;
+            match react.target {
+                ReactTarget::Brightness => looks.brightness = level,
+                ReactTarget::Speed if pattern => looks.speed *= level,
+                ReactTarget::Size if pattern => looks.scale = (looks.scale * level).max(SCALE_MIN),
+                _ => {}
+            }
+        }
+        looks
+    }
+}
+
+fn write_generator(queue: &wgpu::Queue, g: &mut SurfaceGpu, s: &Surface, looks: &Looks, info: &FrameInfo) {
+    let dt = match g.last_time {
+        Some(prev) => (info.time - prev).max(0.0),
+        None => info.time.max(0.0),
+    };
+    g.last_time = Some(info.time);
+    g.phase += f64::from(dt) * f64::from(looks.speed);
+    let src = &s.source;
+    // An image or camera surface without a picture shows a dim test card.
+    let placeholder = src.kind != SourceKind::Pattern;
+    let pattern = if placeholder { Pattern::TestCard } else { src.pattern };
+    let gen = GenUniform {
+        time: g.phase as f32,
+        frame: info.frame,
+        resolution: [CONTENT_SIZE[0] as f32, CONTENT_SIZE[1] as f32],
+        color_a: [src.color_a[0], src.color_a[1], src.color_a[2], 1.0],
+        color_b: [src.color_b[0], src.color_b[1], src.color_b[2], 1.0],
+        mode: pattern.shader_index(),
+        speed: 1.0,
+        scale: looks.scale,
+        gain: if placeholder { PLACEHOLDER_GAIN } else { 1.0 },
+    };
+    queue.write_buffer(&g.gen_uniform, 0, bytemuck::bytes_of(&gen));
+}
+
+fn write_surface(queue: &wgpu::Queue, g: &mut SurfaceGpu, s: &Surface, brightness: f32, mirror: bool) {
+    // A degenerate shape gets a zero matrix, which the shader discards entirely.
+    let inv_h = output_to_content(&s.shape).map_or([[0.0; 4]; 4], |h| h.to_gpu());
+    let params = [s.opacity.clamp(0.0, 1.0), brightness.clamp(0.0, 1.0), f32::from(u8::from(mirror)), 0.0];
+    queue.write_buffer(&g.surf_uniform, 0, bytemuck::bytes_of(&SurfaceUniform { inv_h, params }));
+
+    let mut tris = triangulate(s.shape.points());
+    tris.truncate(MAX_VERTS - MAX_VERTS % 3);
+    let flat: Vec<[f32; 2]> = tris.iter().map(|p| p.to_array()).collect();
+    queue.write_buffer(&g.vertices, 0, bytemuck::cast_slice(&flat));
+    g.vertex_count = flat.len() as u32;
+}

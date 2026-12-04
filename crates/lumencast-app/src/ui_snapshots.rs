@@ -1,0 +1,239 @@
+//! Headless screenshots of the editor UI for design review.
+//!
+//! Run with: `LUMENCAST_UI_SNAPSHOTS=1 cargo test -p lumencast-app ui_snapshots -- --nocapture`
+//! Writes PNGs to `design/screenshots/`. Without the env var the test returns immediately,
+//! so normal `cargo test` stays fast and works on CI without a GPU.
+
+use std::path::PathBuf;
+
+use eframe::egui;
+use egui_kittest::Harness;
+use glam::Vec2;
+use lumencast_core::{sample, OutputTarget};
+
+use crate::app::App;
+use crate::state::{Tool, View};
+use crate::ui_harness::*;
+
+fn enabled() -> bool {
+    std::env::var("LUMENCAST_UI_SNAPSHOTS").as_deref() == Ok("1")
+}
+
+fn out_dir() -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../design/screenshots");
+    std::fs::create_dir_all(&dir).expect("could not create design/screenshots");
+    dir
+}
+
+/// A 1280x720 test poster (colour bands and a white frame) in a temp folder.
+fn poster() -> PathBuf {
+    let path = std::env::temp_dir().join(format!("lumencast-snapshot-poster-{}.png", std::process::id()));
+    let img = image::RgbaImage::from_fn(1280, 720, |x, y| {
+        let edge = x < 24 || y < 24 || x >= 1256 || y >= 696;
+        let band = [[255, 94, 58], [255, 204, 0], [52, 199, 89], [10, 132, 255], [175, 82, 222]][(x / 256) as usize];
+        if edge {
+            image::Rgba([255, 255, 255, 255])
+        } else {
+            image::Rgba([band[0], band[1], band[2], 255])
+        }
+    });
+    img.save(&path).expect("write the test poster");
+    path
+}
+
+fn save(h: &mut Harness<'static, App>, name: &str) {
+    let img = h.render().unwrap_or_else(|e| panic!("rendering {name} failed: {e}"));
+    let path = out_dir().join(name);
+    img.save(&path).unwrap_or_else(|e| panic!("saving {} failed: {e}", path.display()));
+    println!("wrote {} ({}x{})", path.display(), img.width(), img.height());
+}
+
+/// The editor with the "Boxes and wall" sample open, its wall selected.
+fn sample_harness(advanced: bool) -> Harness<'static, App> {
+    let mut h = harness(advanced, false);
+    h.state_mut().open_sample(sample::boxes_and_wall(), None, false);
+    close_output_windows(&mut h);
+    h
+}
+
+/// Adds a second projector, selects it and draws a pentagon-shaped surface on it.
+fn add_second_projector_with_polygon(h: &mut Harness<'static, App>) {
+    let app = h.state_mut();
+    app.st.checkpoint();
+    let id = app.st.project.add_projector();
+    app.st.select_projector(id);
+    let points = vec![
+        Vec2::new(0.30, 0.30),
+        Vec2::new(0.62, 0.22),
+        Vec2::new(0.74, 0.52),
+        Vec2::new(0.55, 0.78),
+        Vec2::new(0.28, 0.66),
+    ];
+    let surface = app.st.project.add_polygon(id, "Backdrop arch", points).expect("add_polygon failed");
+    app.st.selected = Some(surface);
+}
+
+#[test]
+fn ui_snapshots() {
+    if !enabled() {
+        println!("LUMENCAST_UI_SNAPSHOTS is not set — skipping (this test needs a GPU)");
+        return;
+    }
+
+    // 1 and 2. Map view, Simple and Advanced. The stability rule: every control of the Simple
+    //    screenshot is at the same place in the Advanced one, and the stage did not move.
+    let simple = {
+        let mut h = sample_harness(false);
+        h.run_steps(5);
+        save(&mut h, "01_default.png");
+        (widget_rects(&h), h.state().raster)
+    };
+    {
+        let mut h = sample_harness(true);
+        h.run_steps(5);
+        save(&mut h, "02_advanced.png");
+        let advanced = widget_rects(&h);
+        assert_eq!(simple.1, h.state().raster, "the stage moved when Advanced was turned on");
+        for (label, rect) in &simple.0 {
+            assert!(
+                advanced.iter().any(|(l, r)| l == label && (r.min - rect.min).length() < 0.5),
+                "'{label}' at {rect:?} moved when Advanced was turned on"
+            );
+        }
+    }
+
+    // 3. Two projectors, the second one selected with a polygon surface.
+    {
+        let mut h = sample_harness(false);
+        add_second_projector_with_polygon(&mut h);
+        close_output_windows(&mut h);
+        h.run_steps(6);
+        save(&mut h, "03_two_projectors.png");
+    }
+
+    // 4. The 3D room with two projectors, nothing selected: the projector's placement.
+    {
+        let mut h = sample_harness(false);
+        add_second_projector_with_polygon(&mut h);
+        h.state_mut().st.view = View::Room;
+        h.state_mut().st.selected = None;
+        close_output_windows(&mut h);
+        h.run_steps(6);
+        save(&mut h, "04_room.png");
+    }
+
+    // 5. Pen tool with three points placed on the canvas.
+    {
+        let mut h = sample_harness(false);
+        h.run_steps(2);
+        h.state_mut().st.tool = Tool::Pen;
+        for pos in [egui::pos2(650.0, 400.0), egui::pos2(880.0, 380.0), egui::pos2(760.0, 560.0)] {
+            click(&h, pos);
+            h.run_steps(3);
+        }
+        h.run_steps(2);
+        save(&mut h, "05_pen_tool.png");
+    }
+
+    // 6. A new project: one projector, no surfaces — the empty raster.
+    {
+        let mut h = harness(false, false);
+        h.state_mut().new_project();
+        close_output_windows(&mut h);
+        h.run_steps(6);
+        save(&mut h, "06_empty_projector.png");
+    }
+
+    // 7. A projector sent to a display that is not connected: Missing chip and the bar.
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().st.project.projectors[0].target = OutputTarget::Display { name: "Panasonic PT-RZ".into() };
+        h.run_steps(5);
+        save(&mut h, "07_missing_display.png");
+    }
+
+    // 8. Look section with Source = Camera and React to movement on, before camera access was
+    //    asked for (the surface shows the dim test card until the camera runs).
+    {
+        let mut h = sample_harness(true);
+        command(&mut h, "source 1 camera");
+        command(&mut h, "react 1 on brightness");
+        h.run_steps(5);
+        save(&mut h, "08_look_camera.png");
+    }
+
+    // 9. Look section with Source = Image: the picture is warped onto the surface.
+    {
+        let mut h = sample_harness(false);
+        let file = poster();
+        command(&mut h, &format!("source 1 image {}", file.display()));
+        h.run_steps(5);
+        save(&mut h, "09_look_image.png");
+        std::fs::remove_file(file).ok();
+    }
+
+    // 10. Show (locked), one projector live on the EPSON and one in a preview window.
+    {
+        let mut h = sample_harness(false);
+        add_second_projector_with_polygon(&mut h);
+        h.state_mut().st.project.projectors[0].target = OutputTarget::Display { name: "EPSON PJ".into() };
+        close_output_windows(&mut h);
+        h.state_mut().enter_show(0.0);
+        h.run_steps(6);
+        save(&mut h, "10_show_locked.png");
+    }
+
+    // 11. Blackout on, in Map view.
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().toggle_blackout();
+        h.run_steps(5);
+        save(&mut h, "11_blackout.png");
+    }
+
+    // 12. First run: where should the light go?
+    {
+        let mut h = harness(false, true);
+        h.run_steps(4);
+        save(&mut h, "12_first_run.png");
+    }
+
+    // 14. What the projector shows while a corner is edited: the guides over the content (the
+    //     mouse on the bottom-right handle), as a PNG of the projector output itself.
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().st.select_surface(Some(1));
+        h.run_steps(2);
+        let corner = h.state().st.project.surface(1).unwrap().shape.points()[2];
+        let raster = h.state().raster.expect("the map shows the raster");
+        h.event(egui::Event::PointerMoved(raster.min + egui::vec2(corner.x, corner.y) * raster.size()));
+        h.run_steps(3);
+        save(&mut h, "14_map_guides_editor.png");
+        let app = h.state();
+        let out = app.engine.output(app.st.projector).expect("rendered");
+        let path = out_dir().join("14_projector_guides.png");
+        lumencast_render::snapshot::save_png(&app.rs.device, &app.rs.queue, out, &path).unwrap();
+        println!("wrote {} ({}x{})", path.display(), out.size[0], out.size[1]);
+    }
+
+    // 15. "Allow camera" was pressed but macOS showed no prompt: the Look section says what to do.
+    {
+        let mut h = sample_harness(true);
+        command(&mut h, "source 1 camera");
+        let cameras = crate::cameras::Cameras::offline(lumencast_camera::Permission::NotAsked).with_failed_request();
+        h.state_mut().cameras = cameras;
+        h.run_steps(5);
+        save(&mut h, "15_camera_no_prompt.png");
+    }
+
+    // 13. The output popover of a projector on a display that is not connected.
+    {
+        let mut h = sample_harness(false);
+        h.state_mut().st.project.projectors[0].target = OutputTarget::Display { name: "EPSON PJ".into() };
+        h.state_mut().out.displays.truncate(1);
+        h.run_steps(3);
+        h.state_mut().ui.chip_popover = Some(1);
+        h.run_steps(4);
+        save(&mut h, "13_output_popover.png");
+    }
+}

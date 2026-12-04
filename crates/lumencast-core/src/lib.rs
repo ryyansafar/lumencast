@@ -1,0 +1,25 @@
+//! lumencast core: the project model, geometry maths and the text command language.
+//!
+//! This crate has no GPU or UI dependencies, so the editor, the CLI player and tests can all
+//! share it.
+
+pub mod command;
+mod command_source;
+pub mod error;
+pub mod homography;
+pub mod project;
+pub mod sample;
+pub mod source;
+pub mod surface;
+
+pub use command::Command;
+pub use error::CoreError;
+pub use homography::Homography;
+pub use project::{OutputTarget, Placement, Project, Projector, RoomConfig};
+pub use source::{React, ReactTarget, Source, SourceKind};
+pub use surface::{clamp_point, Pattern, Shape, Surface};
+
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_sources;

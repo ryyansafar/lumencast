@@ -1,0 +1,31 @@
+[package]
+name = "lumencast-camera"
+description = "Webcam capture and movement detection for lumencast"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+default = ["native"]
+# The capture backends: AVFoundation (macOS), Media Foundation (Windows), V4L2 (Linux; its
+# bindings are generated with bindgen, so building for Linux needs clang and the kernel headers).
+native = ["nokhwa/input-native"]
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+log.workspace = true
+nokhwa = { version = "0.10.11", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nokhwa-bindings-macos = "0.2.4"
+# Autorelease pools around each capture call (the capture threads have none of their own).
+objc2 = "0.6"
+# The permission request itself (nokhwa 0.10's request never reaches the system on current macOS).
+block2 = "0.6"
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat", "block2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }

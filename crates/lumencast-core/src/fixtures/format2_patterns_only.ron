@@ -1,0 +1,78 @@
+(
+    format: 2,
+    name: "lumencast-old-format",
+    projectors: [
+        (
+            id: 1,
+            name: "Projector 1",
+            width: 1920,
+            height: 1080,
+            target: Virtual,
+            surfaces: [
+                (
+                    id: 1,
+                    name: "Surface 1",
+                    enabled: true,
+                    opacity: 0.75,
+                    shape: Quad(
+                        corners: ((0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9)),
+                    ),
+                    source: (
+                        pattern: TestCard,
+                        color_a: (0.1, 0.8, 1.0),
+                        color_b: (1.0, 0.2, 0.6),
+                        speed: 1.0,
+                        scale: 1.0,
+                    ),
+                ),
+            ],
+            placement: (
+                position: (0.0, 1.4, 2.6),
+                yaw_deg: 0.0,
+                pitch_deg: -6.0,
+                throw_ratio: 1.2,
+                lens_shift_v: 0.0,
+                brightness: 1.6,
+            ),
+        ),
+        (
+            id: 2,
+            name: "Projector 2",
+            width: 1920,
+            height: 1080,
+            target: Virtual,
+            surfaces: [
+                (
+                    id: 2,
+                    name: "Surface 2",
+                    enabled: true,
+                    opacity: 1.0,
+                    shape: Quad(
+                        corners: ((0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9)),
+                    ),
+                    source: (
+                        pattern: Plasma,
+                        color_a: (1.0, 0.5, 0.0),
+                        color_b: (1.0, 0.2, 0.6),
+                        speed: 2.0,
+                        scale: 1.0,
+                    ),
+                ),
+            ],
+            placement: (
+                position: (1.1, 1.4, 2.6),
+                yaw_deg: 0.0,
+                pitch_deg: -6.0,
+                throw_ratio: 1.2,
+                lens_shift_v: 0.0,
+                brightness: 1.6,
+            ),
+        ),
+    ],
+    room: (
+        ambient: 0.08,
+        model_path: None,
+    ),
+    next_projector_id: 3,
+    next_surface_id: 3,
+)

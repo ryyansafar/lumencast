@@ -1,0 +1,13 @@
+[package]
+name = "lumencast-core"
+description = "Project model, geometry and command language for lumencast"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+glam.workspace = true
+serde.workspace = true
+ron.workspace = true

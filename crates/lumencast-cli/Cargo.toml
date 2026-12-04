@@ -1,0 +1,30 @@
+[package]
+name = "lumencast-cli"
+description = "lumencast lite: play and control projection mapping projects from the command line"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "lumencast-cli"
+path = "src/main.rs"
+
+[dependencies]
+lumencast-core = { path = "../lumencast-core" }
+lumencast-render = { path = "../lumencast-render" }
+lumencast-control = { path = "../lumencast-control" }
+lumencast-mcp = { path = "../lumencast-mcp" }
+lumencast-camera = { path = "../lumencast-camera" }
+log.workspace = true
+env_logger.workspace = true
+pollster.workspace = true
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+notify = "8"
+serde_json = "1"
+winit = "0.30"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }

@@ -1,0 +1,348 @@
+//! The editor app: its state, the window layout (design spec §4.1) and the per-frame loop.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use eframe::{egui, egui_wgpu};
+use lumencast_core::Project;
+use lumencast_render::Engine;
+
+use crate::autosave;
+use crate::cameras::Cameras;
+use crate::control::Control;
+use crate::first_run::FirstRun;
+use crate::hint::FirstLight;
+use crate::prefs::Prefs;
+use crate::project_io::Files;
+use crate::show_view::ShowState;
+use crate::state::{EditorState, View};
+use crate::theme::*;
+use crate::toasts::{Toast, Toasts};
+use crate::{canvas, console, guides, output, room, textures};
+
+/// How the editor starts.
+pub struct Launch {
+    pub path: Option<PathBuf>,
+    pub room: bool,
+    /// `--advanced` on the command line; otherwise the machine's remembered choice.
+    pub advanced: Option<bool>,
+    pub data_dir: PathBuf,
+    pub first_run: bool,
+}
+
+/// Popovers, bars and other short-lived UI state.
+#[derive(Default)]
+pub struct UiState {
+    pub chip_popover: Option<u32>,
+    pub chip_rects: HashMap<u32, egui::Rect>,
+    pub health_open: bool,
+    pub health_rect: Option<egui::Rect>,
+    pub popover_opened_at: f64,
+    pub resolution_open: bool,
+    pub revert_open: bool,
+    pub how_to_fix: bool,
+    pub backups_open: bool,
+    pub settings_open: bool,
+    pub missing_dismissed: HashSet<String>,
+    pub toasts: Toasts,
+    pub renaming: Option<(u32, String)>,
+    /// Identify: until when each projector shows its test card.
+    pub identify: HashMap<u32, f64>,
+}
+
+impl UiState {
+    pub fn close_popovers(&mut self) {
+        self.chip_popover = None;
+        self.health_open = false;
+        self.resolution_open = false;
+        self.revert_open = false;
+        self.renaming = None;
+    }
+}
+
+/// Output frame rate (the outputs are drawn in the editor's loop) and slow detection: below
+/// 90 % of 60 fps for 2 s.
+#[derive(Default)]
+pub struct FrameStats {
+    /// Tests keep the rate fixed at 60 fps (headless frames are not real time).
+    pub frozen: bool,
+    pub fps: f32,
+    pub render_ms: f32,
+    below_since: Option<f64>,
+    slow: bool,
+}
+
+impl FrameStats {
+    pub fn update(&mut self, dt: f32, now: f64) {
+        if self.frozen {
+            self.fps = 60.0;
+            return;
+        }
+        self.fps = 1.0 / dt.max(1e-4);
+        if self.fps < 54.0 {
+            let since = *self.below_since.get_or_insert(now);
+            self.slow = now - since >= 2.0;
+        } else {
+            self.below_since = None;
+            self.slow = false;
+        }
+    }
+
+    pub fn slow_fps(&self) -> Option<u32> {
+        self.slow.then_some(self.fps.round() as u32)
+    }
+}
+
+/// Window regions at the current size (§4.1). The left panel scrolls; nothing else resizes.
+pub struct Regions {
+    pub top: egui::Rect,
+    pub strip: egui::Rect,
+    pub left: egui::Rect,
+    pub hint: egui::Rect,
+    pub stage: egui::Rect,
+    pub bottom: egui::Rect,
+    pub show: egui::Rect,
+    pub bar: egui::Rect,
+}
+
+impl Regions {
+    pub fn new(screen: egui::Rect) -> Self {
+        use egui::{pos2, Rect};
+        let (x0, y0, x1, y1) = (screen.left(), screen.top(), screen.right(), screen.bottom());
+        let strip_top = y0 + TOP_BAR_H;
+        let body_top = strip_top + STRIP_H;
+        let bottom_top = y1 - BOTTOM_H;
+        let left_right = x0 + LEFT_PANEL_W;
+        Self {
+            top: Rect::from_min_max(pos2(x0, y0), pos2(x1, strip_top)),
+            strip: Rect::from_min_max(pos2(x0, strip_top), pos2(x1, body_top)),
+            left: Rect::from_min_max(pos2(x0, body_top), pos2(left_right, bottom_top)),
+            hint: Rect::from_min_max(pos2(left_right, body_top), pos2(x1, body_top + HINT_H)),
+            stage: Rect::from_min_max(pos2(left_right, body_top + HINT_H), pos2(x1, bottom_top)),
+            bottom: Rect::from_min_max(pos2(x0, bottom_top), pos2(x1, y1)),
+            show: Rect::from_min_max(pos2(x0, strip_top), pos2(x1, bottom_top)),
+            bar: Rect::from_min_max(pos2(left_right, body_top), pos2(x1, body_top + BAR_H)),
+        }
+    }
+}
+
+pub struct App {
+    pub(crate) rs: egui_wgpu::RenderState,
+    pub(crate) engine: Engine,
+    pub(crate) st: EditorState,
+    pub(crate) canvas: canvas::Canvas,
+    pub(crate) out: output::Outputs,
+    pub(crate) room: room::RoomEditor,
+    pub(crate) console: console::Console,
+    pub(crate) tex: textures::TextureCache,
+    pub(crate) room_status: String,
+    title: String,
+    start: Instant,
+    pub(crate) control: Option<Control>,
+    /// Cameras for camera surfaces and React to movement.
+    pub(crate) cameras: Cameras,
+    /// The projector image on screen this frame (Map view), for dropping files on surfaces.
+    pub(crate) raster: Option<egui::Rect>,
+    pub(crate) prefs: Prefs,
+    pub(crate) data_dir: PathBuf,
+    pub(crate) files: Files,
+    pub(crate) ui: UiState,
+    pub(crate) show: ShowState,
+    pub(crate) first_run: Option<FirstRun>,
+    pub(crate) first_light: FirstLight,
+    pub(crate) stats: FrameStats,
+    /// `ctx.input().time` this frame.
+    pub(crate) now: f64,
+    /// Off in headless tests, where output windows would be embedded in the editor.
+    pub(crate) output_windows: bool,
+}
+
+impl App {
+    pub fn new(ctx: &egui::Context, rs: egui_wgpu::RenderState, launch: Launch) -> Self {
+        install_theme(ctx);
+        let prefs = Prefs::load(&launch.data_dir);
+        let mut failed = None;
+        let (project, path) = match launch.path {
+            Some(p) => match Project::load(&p) {
+                Ok(project) => (project, Some(p)),
+                Err(e) => {
+                    failed = Some(format!("Could not open {}: {e}", crate::project_io::file_name(&p)));
+                    (Project::default(), None)
+                }
+            },
+            None => (Project::default(), None),
+        };
+        let engine = Engine::new(&rs.device);
+        let mut st = EditorState::new(project, path);
+        st.advanced = launch.advanced.unwrap_or(prefs.advanced);
+        if launch.room {
+            st.view = View::Room;
+        }
+        let mut app = Self {
+            rs,
+            engine,
+            st,
+            canvas: canvas::Canvas::default(),
+            out: output::Outputs::default(),
+            room: room::RoomEditor::default(),
+            console: console::Console::default(),
+            tex: textures::TextureCache::default(),
+            room_status: String::new(),
+            title: String::new(),
+            start: Instant::now(),
+            control: None,
+            cameras: Cameras::default(),
+            raster: None,
+            prefs,
+            data_dir: launch.data_dir,
+            files: Files::default(),
+            ui: UiState::default(),
+            show: ShowState::default(),
+            first_run: launch.first_run.then(FirstRun::default),
+            first_light: FirstLight::default(),
+            stats: FrameStats::default(),
+            now: 0.0,
+            output_windows: true,
+        };
+        app.note_file();
+        app.files.recovery = autosave::find_recovery(app.st.path.as_deref(), &app.data_dir);
+        if let Some(text) = failed {
+            app.ui.toasts.push(Toast::error(&text));
+            app.st.status = text;
+        }
+        app
+    }
+
+    /// Hands camera pictures and movement to the renderer and points relative image paths at
+    /// the project's folder. Call once per frame before rendering.
+    fn feed_engine(&mut self, now: f64) {
+        self.engine.live = self.cameras.update(&self.st.project, now);
+        let root = self.st.path.as_deref().and_then(Path::parent);
+        if self.engine.compositor.media.root.as_deref() != root {
+            self.engine.set_media_root(root.map(Path::to_path_buf));
+        }
+    }
+
+    /// Hands this frame's projector guides to the renderer (none in Show, Blackout or when off).
+    pub(crate) fn update_guides(&mut self) {
+        let pointer = match self.st.view {
+            View::Map => self.canvas.pointer(),
+            View::Room => self.room.pointer(),
+            View::Show => guides::Pointer::default(),
+        };
+        self.engine.guides = guides::build(&self.st, &pointer);
+    }
+
+    /// Renders every projector output (with the global blackout applied).
+    pub(crate) fn render_outputs(&mut self, with_room: bool) {
+        let time = self.start.elapsed().as_secs_f32();
+        let began = Instant::now();
+        let project = self.st.output_project();
+        if let Some(status) = self.engine.render(&self.rs.device, &self.rs.queue, &project, time, with_room) {
+            self.room_status = status.unwrap_or_else(|e| format!("Model error: {e}"));
+        }
+        self.stats.render_ms = began.elapsed().as_secs_f32() * 1000.0;
+    }
+
+    /// Window close: during the show, ask first (§4.11); otherwise keep unsaved work in the
+    /// autosave, or drop a stale autosave when everything is saved.
+    fn on_close_request(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        if self.st.locked() && !self.show.allow_close {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.show.quit_confirm = true;
+            return;
+        }
+        if self.st.dirty {
+            self.autosave_now();
+        } else {
+            autosave::remove_autosave(self.st.path.as_deref(), &self.data_dir);
+        }
+    }
+}
+
+/// Fonts and style (A6), plus the theme for every viewport.
+fn install_theme(ctx: &egui::Context) {
+    crate::theme::install(ctx);
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        ctx.request_repaint();
+        let (now, dt) = ctx.input(|i| (i.time, i.stable_dt));
+        self.now = now;
+        self.stats.update(dt, now);
+        self.out.refresh(now);
+        if self.first_run.is_some() {
+            self.feed_engine(now);
+            self.first_run_screen(ui);
+            self.engine.guides.clear();
+            self.render_outputs(false);
+            return;
+        }
+        // While locked, nothing in this frame may change the project (blackout aside): any
+        // change found at the end of the frame is put back.
+        let guard = self.st.locked().then(|| self.st.project.clone());
+        self.keys(&ctx, now);
+        self.feed_engine(now);
+
+        let r = Regions::new(ui.max_rect());
+        self.top_bar(ui, r.top, now);
+        if self.st.view == View::Show {
+            self.show_view(ui, r.show, now);
+        } else {
+            self.outputs_strip(ui, r.strip);
+            self.left_panel(ui, r.left);
+            self.hint_row(ui, r.hint);
+            self.stage(ui, r.stage);
+            self.bar_under_strip(ui, r.bar);
+        }
+        self.bottom_bar(ui, r.bottom, now);
+        if self.st.blackout {
+            let line = egui::Rect::from_min_size(r.top.min, egui::vec2(r.top.width(), STROKE_HANDLE));
+            ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("blackout-line")))
+                .rect_filled(line, 0, DANGER);
+        }
+        self.popovers(&ctx);
+        self.windows(&ctx);
+        self.ui.toasts.show(&ctx, &mut self.st, PANEL_PADDING, r.bottom.top(), now);
+        self.quit_dialog(&ctx);
+        self.handle_dropped_files(&ctx);
+
+        self.update_guides();
+        self.render_outputs(self.st.view == View::Room);
+        self.drain_control();
+        self.show_outputs(&ctx);
+        if let Some(mut locked) = guard {
+            locked.keep_blackout_from(&self.st.project);
+            if locked != self.st.project {
+                log::error!("a change reached the project while the show was locked; it was put back");
+                self.st.project = locked;
+            }
+        }
+
+        self.first_light.observe(&self.st.project, self.st.view == View::Show);
+        if self.first_light.tick(now) {
+            self.prefs.first_light_done = true;
+            self.prefs.save(&self.data_dir);
+        }
+        self.file_tick(now);
+        self.on_close_request(&ctx);
+        let alive: Vec<u32> = self.st.project.surfaces().map(|s| s.id).collect();
+        self.tex.retain_previews(&self.rs, |id| alive.contains(&id));
+        let projectors: Vec<u32> = self.st.project.projectors.iter().map(|p| p.id).collect();
+        self.tex.retain_targets(&self.rs, |id| projectors.contains(&id));
+        self.ui.identify.retain(|_, until| *until > now);
+        self.st.end_frame(ctx.input(|i| i.pointer.any_down()));
+
+        let title = self.st.title();
+        if title != self.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+}

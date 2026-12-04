@@ -1,0 +1,332 @@
+//! The local control server agents and scripts use (`lumencast-cli send`, `lumencast-cli mcp`).
+//! Connection threads only queue command lines; the UI thread applies them each frame, so a
+//! human edit is never lost to a stale client.
+//!
+//! While the show is locked every client is read-only: reads, snapshots and blackout still
+//! work, anything else is refused with [`LOCKED_REPLY`].
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+use eframe::egui;
+use lumencast_control::host::{self, HostCommand, SnapshotTarget, EDITOR_HELP, HOST_HELP};
+use lumencast_control::{ControlServer, Request};
+use lumencast_core::{Command, CoreError};
+
+use crate::app::App;
+use crate::state::{EditorState, View};
+
+/// Agents and scripts connect here (the first free port from 7878 to 7889, localhost only).
+pub const CONTROL_PORTS: std::ops::RangeInclusive<u16> = 7878..=7889;
+/// How long a control client waits for the UI thread to answer.
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(10);
+/// Size of 3D room snapshots taken while the room view is not open.
+const ROOM_SNAPSHOT_SIZE: [u32; 2] = [1280, 720];
+/// The reply to any change asked for while the show is locked.
+pub const LOCKED_REPLY: &str = "refused: show is locked; unlock in the editor";
+
+pub enum Control {
+    Running { addr: SocketAddr, rx: Receiver<Request>, _server: ControlServer },
+    Failed(String),
+}
+
+impl Control {
+    pub fn start(ctx: egui::Context) -> Self {
+        Self::start_on(ctx, CONTROL_PORTS)
+    }
+
+    /// Listens on the first free port of `ports`, on 127.0.0.1 only.
+    pub fn start_on(ctx: egui::Context, ports: impl IntoIterator<Item = u16>) -> Self {
+        let (handler, rx) = lumencast_control::channel_handler(move || ctx.request_repaint(), CONTROL_TIMEOUT);
+        let mut last_err = String::new();
+        let mut tried = Vec::new();
+        for port in ports {
+            tried.push(port.to_string());
+            match ControlServer::spawn(&format!("127.0.0.1:{port}"), handler.clone()) {
+                Ok(server) => return Control::Running { addr: server.addr, rx, _server: server },
+                Err(e) => last_err = e.to_string(),
+            }
+        }
+        Control::Failed(format!("Agent control is off: ports {} are busy ({last_err})", tried.join(", ")))
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            Control::Running { addr, .. } => format!("Control {addr}"),
+            Control::Failed(msg) => msg.clone(),
+        }
+    }
+}
+
+/// What to do with a command line while the show is locked or not.
+#[derive(Debug, PartialEq)]
+pub enum Gate {
+    /// Answer it normally.
+    Allow,
+    /// Only blackout commands: always allowed, they set the editor's live blackout.
+    Blackout(Vec<Command>),
+    /// Refuse with this reply.
+    Refuse(String),
+}
+
+/// Decides how to treat `line`. Blackout is always allowed; while `locked`, anything else that
+/// would change the project or the file is refused.
+pub fn gate(line: &str, locked: bool) -> Gate {
+    let verb = line.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+    if matches!(verb.as_str(), "reload" | "quit" | "exit") {
+        return Gate::Refuse(format!("error: '{verb}' only works in the CLI player (lumencast-cli run)"));
+    }
+    let parsed = HostCommand::parse(line);
+    if let Ok(HostCommand::Core(cmds)) = &parsed {
+        if cmds.iter().all(|c| matches!(c, Command::Blackout { .. })) {
+            return Gate::Blackout(cmds.clone());
+        }
+    }
+    let writes = verb == "save" || parsed.as_ref().is_ok_and(HostCommand::mutates);
+    if locked && writes {
+        return Gate::Refuse(LOCKED_REPLY.into());
+    }
+    Gate::Allow
+}
+
+/// Applies blackout commands to the editor: without a projector id they switch the global
+/// blackout, with one that projector's own blackout. Never an undo step, never saved.
+pub fn apply_blackout(st: &mut EditorState, cmds: &[Command]) -> Result<String, CoreError> {
+    for c in cmds {
+        if let Command::Blackout { projector: Some(id), .. } = c {
+            st.project.projector(*id).ok_or(CoreError::NoProjector(*id))?;
+        }
+    }
+    let mut replies = Vec::new();
+    for c in cmds {
+        let Command::Blackout { on, projector } = c else { continue };
+        let state = if *on { "on" } else { "off" };
+        match projector {
+            None => {
+                st.blackout = *on;
+                if !*on {
+                    st.project.projectors.iter_mut().for_each(|p| p.blackout = false);
+                }
+                replies.push(format!("blackout {state}: all projectors"));
+            }
+            Some(id) => {
+                let p = st.project.projector_mut(*id).ok_or(CoreError::NoProjector(*id))?;
+                p.blackout = *on;
+                replies.push(format!("blackout {state}: {}", p.label()));
+            }
+        }
+    }
+    Ok(replies.join("\n"))
+}
+
+/// `guides on|off` (or just `guides`): switches the projector guides, or reports them. Editor
+/// state only: allowed while the show is locked, where guides are never shown anyway.
+pub fn apply_guides(st: &mut EditorState, on: Option<bool>) -> String {
+    if let Some(on) = on {
+        st.guides = on;
+        st.status = crate::keys::guides_status(on).into();
+    }
+    let state = if st.guides { "on" } else { "off" };
+    let note = if st.guides && !crate::guides::shown(st) { " (hidden now: Show or Blackout)" } else { "" };
+    format!("guides {state}{note}")
+}
+
+impl App {
+    /// Answers every queued control command. Runs on the UI thread after the frame was
+    /// rendered, so snapshots see the current state.
+    pub fn drain_control(&mut self) {
+        let mut pending = Vec::new();
+        if let Some(Control::Running { rx, .. }) = &self.control {
+            pending.extend(rx.try_iter());
+        }
+        for req in pending {
+            self.handle_control(req);
+        }
+    }
+
+    pub fn handle_control(&mut self, req: Request) {
+        let line = req.line.trim().to_string();
+        let verb = line.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+        if self.prefs.agents_off {
+            return req.reply("error: agent access is turned off in Lumencast's Settings");
+        }
+        match gate(&line, self.st.locked()) {
+            Gate::Refuse(reply) => return req.reply(reply),
+            Gate::Blackout(cmds) => {
+                return req.reply(apply_blackout(&mut self.st, &cmds).unwrap_or_else(|e| format!("error: {e}")))
+            }
+            Gate::Allow => {}
+        }
+        if verb == "save" {
+            return match self.st.path.clone() {
+                Some(path) => match self.save_to(path) {
+                    Ok(()) => req.reply(self.st.status.clone()),
+                    Err(e) => req.reply(format!("error: could not save: {e}")),
+                },
+                None => req.reply("error: this project has no file yet; save it once in the editor (Save as…)"),
+            };
+        }
+        match HostCommand::parse(&line) {
+            Err(e) => req.reply(e),
+            Ok(HostCommand::GetProject) => req.reply(host::project_json(&self.st.output_project())),
+            Ok(HostCommand::Displays { json }) => req.reply(host::displays_reply(json)),
+            Ok(HostCommand::Snapshot { target, path, guides }) => self.control_snapshot(target, path, guides, req),
+            Ok(HostCommand::Guides { on }) => req.reply(apply_guides(&mut self.st, on)),
+            Ok(HostCommand::Core(cmds)) => {
+                let mut next = self.st.project.clone();
+                match host::apply(&mut next, &cmds) {
+                    Ok(reply) => {
+                        if next != self.st.project {
+                            // One undo step per agent command (a whole batch included).
+                            self.st.checkpoint();
+                            self.st.project = next;
+                            self.fix_selection();
+                            let short: String = line.chars().take(80).collect();
+                            self.st.status = format!("Agent: {short}");
+                        }
+                        let help = verb == "help" || verb == "?";
+                        req.reply(if help { format!("{reply}\n{HOST_HELP}\n{EDITOR_HELP}") } else { reply })
+                    }
+                    Err(e) => req.reply(format!("error: {e}")),
+                }
+            }
+        }
+    }
+
+    /// Keeps the canvas pointing at things that still exist after an agent edit.
+    fn fix_selection(&mut self) {
+        if self.st.project.projector(self.st.projector).is_none() {
+            let first = self.st.project.projectors[0].id;
+            self.st.select_projector(first);
+        }
+        if self.st.selected.is_some_and(|id| self.st.project.surface(id).is_none()) {
+            self.st.selected = None;
+        }
+    }
+
+    /// Re-renders the outputs (so even a projector added a moment ago has an image), reads the
+    /// requested one back and writes the PNG off the UI thread. The projector guides are left
+    /// out unless `guides` asks for them.
+    fn control_snapshot(&mut self, target: SnapshotTarget, path: PathBuf, guides: bool, req: Request) {
+        let room = target == SnapshotTarget::Room;
+        if room && self.st.view != View::Room {
+            let rt = &mut self.engine.playground.target;
+            if rt.size[0] < ROOM_SNAPSHOT_SIZE[0] {
+                rt.resize(&self.rs.device, ROOM_SNAPSHOT_SIZE);
+            }
+        }
+        if let SnapshotTarget::Projector(id) = target {
+            if self.st.project.projector(id).is_none() {
+                return req.reply(format!("error: there is no projector {id}"));
+            }
+        }
+        let with_room = room || self.st.view == View::Room;
+        let kept = (!guides).then(|| std::mem::take(&mut self.engine.guides));
+        self.render_outputs(with_room);
+        let rt = match target {
+            SnapshotTarget::Room => Some(&self.engine.playground.target),
+            SnapshotTarget::Projector(id) => self.engine.output(id),
+        };
+        match rt {
+            Some(rt) => {
+                let (_, reply) = req.into_parts();
+                host::snapshot(&self.rs.device, &self.rs.queue, rt, path, move |text| {
+                    let _ = reply.send(text);
+                });
+            }
+            None => req.reply("error: the renderer produced no image"),
+        }
+        // Put the guides straight back, so the projectors never show a frame without them.
+        if let Some(kept) = kept.filter(|g| !g.is_empty()) {
+            self.engine.guides = kept;
+            self.render_outputs(with_room);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+
+    use lumencast_core::Project;
+
+    use super::*;
+
+    #[test]
+    fn control_server_skips_busy_ports_and_queues_commands_for_the_ui_thread() {
+        let busy = TcpListener::bind("127.0.0.1:0").unwrap();
+        let free = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (busy_port, free_port) = (busy.local_addr().unwrap().port(), free.local_addr().unwrap().port());
+        drop(free);
+        let control = Control::start_on(egui::Context::default(), [busy_port, free_port]);
+        let Control::Running { addr, rx, .. } = &control else { panic!("{}", control.label()) };
+        assert_eq!(addr.port(), free_port);
+        assert!(addr.ip().is_loopback());
+        assert!(control.label().contains(&free_port.to_string()));
+
+        let addr = addr.to_string();
+        let client =
+            std::thread::spawn(move || lumencast_control::request(&addr, "status", Duration::from_secs(5)).unwrap());
+        let req = rx.recv_timeout(Duration::from_secs(5)).expect("command reaches the UI thread");
+        assert_eq!(req.line, "status");
+        req.reply("1 projector(s)");
+        assert_eq!(client.join().unwrap(), vec!["1 projector(s)"]);
+
+        let all_busy = Control::start_on(egui::Context::default(), [busy_port]);
+        assert!(matches!(all_busy, Control::Failed(_)) && all_busy.label().contains("busy"));
+    }
+
+    #[test]
+    fn a_locked_show_refuses_every_change_but_blackout() {
+        for line in [
+            "opacity 1 0.5",
+            "pattern S1 plasma",
+            "add-projector",
+            "remove 1",
+            "corner 1 0 0.1 0.1",
+            "output 1 room",
+            "source 1 camera",
+            "batch opacity 1 0.2 ; blackout on",
+            "save",
+        ] {
+            assert_eq!(gate(line, true), Gate::Refuse(LOCKED_REPLY.into()), "{line}");
+            assert!(!matches!(gate(line, false), Gate::Refuse(_)), "{line} is fine when unlocked");
+        }
+        for line in ["list", "status", "help", "get-project", "displays json", "batch list ; status"] {
+            assert_eq!(gate(line, true), Gate::Allow, "{line} only reads");
+        }
+        let shot = std::env::temp_dir().join("shot.png");
+        assert_eq!(gate(&format!("snapshot 1 {}", shot.display()), true), Gate::Allow);
+        for line in ["blackout on", "blackout off 1", "batch blackout on ; blackout off 1"] {
+            assert!(matches!(gate(line, true), Gate::Blackout(_)), "{line}");
+            assert!(matches!(gate(line, false), Gate::Blackout(_)), "{line}");
+        }
+        assert!(matches!(gate("quit", false), Gate::Refuse(r) if r.contains("CLI player")));
+    }
+
+    #[test]
+    fn blackout_commands_switch_live_state_only() {
+        let mut project = Project::default();
+        let p2 = project.add_projector();
+        let mut st = EditorState::new(project, None);
+        st.view = View::Show;
+        let before = st.project.clone();
+        let Gate::Blackout(on) = gate("blackout on", true) else { panic!() };
+        assert_eq!(apply_blackout(&mut st, &on).unwrap(), "blackout on: all projectors");
+        assert!(st.blackout && st.output_project().projectors.iter().all(|p| p.blackout));
+        assert_eq!(st.project, before, "the project itself is untouched");
+        assert!(!st.can_undo() && !st.dirty, "blackout is not an edit");
+
+        let Gate::Blackout(one) = gate(&format!("blackout on {p2}"), true) else { panic!() };
+        apply_blackout(&mut st, &one).unwrap();
+        assert!(st.project.projector(p2).unwrap().blackout);
+        let Gate::Blackout(off) = gate("blackout off", true) else { panic!() };
+        apply_blackout(&mut st, &off).unwrap();
+        assert!(!st.blackout && st.project.projectors.iter().all(|p| !p.blackout), "off means all lit");
+        let Gate::Blackout(bad) = gate("blackout on 99", true) else { panic!() };
+        assert!(apply_blackout(&mut st, &bad).is_err());
+        assert!(!st.blackout);
+    }
+}

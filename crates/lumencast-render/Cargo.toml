@@ -1,0 +1,23 @@
+[package]
+name = "lumencast-render"
+description = "wgpu renderer shared by the lumencast editor and CLI player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+lumencast-core = { path = "../lumencast-core" }
+wgpu.workspace = true
+glam.workspace = true
+bytemuck.workspace = true
+gltf.workspace = true
+serde.workspace = true
+log.workspace = true
+display-info.workspace = true
+pollster.workspace = true
+png = "0.18"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[dev-dependencies]

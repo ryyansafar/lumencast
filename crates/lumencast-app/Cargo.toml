@@ -1,0 +1,38 @@
+[package]
+name = "lumencast-app"
+description = "lumencast editor: draw, map and preview projection surfaces"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "lumencast"
+path = "src/main.rs"
+
+[dependencies]
+lumencast-core = { path = "../lumencast-core" }
+lumencast-render = { path = "../lumencast-render" }
+lumencast-control = { path = "../lumencast-control" }
+lumencast-camera = { path = "../lumencast-camera" }
+# egui, egui-wgpu and wgpu come through eframe's re-exports so they never drift apart.
+eframe.workspace = true
+glam.workspace = true
+env_logger.workspace = true
+rfd.workspace = true
+log.workspace = true
+serde.workspace = true
+ron.workspace = true
+# Local time for backup names and "Saved 21:04" (already in the tree through env_logger).
+jiff = "1.1"
+# The per-machine data folder for autosaves of untitled projects and preferences.
+dirs = "7"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Reads the cursor while files are dragged in from another app (winit reports no position then).
+core-graphics = "0.23"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["wgpu", "snapshot", "eframe"] }
+image = { version = "0.25", default-features = false, features = ["png"] }

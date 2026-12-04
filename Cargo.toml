@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/lumencast-core", "crates/lumencast-render", "crates/lumencast-ai", "crates/lumencast-app", "crates/lumencast-cli", "crates/lumencast-control", "crates/lumencast-mcp", "crates/lumencast-camera"]
+members = ["crates/lumencast-core", "crates/lumencast-render", "crates/lumencast-ai", "crates/lumencast-app", "crates/lumencast-cli", "crates/lumencast-control", "crates/lumencast-mcp", "crates/lumencast-camera", "crates/lumencast-track"]
 
 [workspace.package]
 version = "0.1.0"

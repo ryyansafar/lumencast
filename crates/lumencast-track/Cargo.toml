@@ -1,0 +1,18 @@
+[package]
+name = "lumencast-track"
+description = "People tracking from camera frames for interactive projection (light that follows people)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+lumencast-core = { path = "../lumencast-core" }
+glam.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+ron.workspace = true
+# Only for the ignored real-camera test; the library itself never opens a camera.
+lumencast-camera = { path = "../lumencast-camera" }

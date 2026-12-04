@@ -1,12 +1,15 @@
 //! lumencast editor: draw surfaces on the projector image, choose what each one shows, and send
 //! the result to a real projector, a preview window, or a 3D practice room.
 
+mod actions;
+mod actions_run;
 mod app;
 mod autosave;
 mod bars;
 mod bottombar;
 mod cameras;
 mod canvas;
+mod canvas_handles;
 mod canvas_paint;
 mod canvas_tools;
 mod console;
@@ -15,8 +18,10 @@ mod dropfiles;
 mod edit;
 mod edit_shape;
 mod first_run;
+mod guide_fx;
 mod guides;
 mod health;
+mod help;
 mod hint;
 mod icons;
 mod keys;
@@ -24,7 +29,10 @@ mod left_panel;
 mod look;
 mod masks;
 mod menu_items;
+mod menubar;
 mod menus;
+#[cfg(target_os = "macos")]
+mod native_menu;
 mod output;
 mod output_popover;
 mod outputs_strip;
@@ -35,6 +43,7 @@ mod room_panel;
 mod room_viewer;
 mod scene_ui;
 mod selection;
+mod shortcuts;
 mod show_view;
 mod source_ui;
 mod stage;
@@ -44,6 +53,7 @@ mod textures;
 mod theme;
 mod toasts;
 mod topbar;
+mod transform;
 mod widgets;
 mod windows;
 
@@ -60,6 +70,8 @@ mod ui_harness;
 #[cfg(test)]
 mod ui_masks;
 #[cfg(test)]
+mod ui_menus;
+#[cfg(test)]
 mod ui_selection;
 #[cfg(test)]
 mod ui_snapshots;
@@ -73,10 +85,10 @@ use control::Control;
 use prefs::Prefs;
 
 fn main() -> eframe::Result {
-    env_logger::init();
+    let data_dir = prefs::data_dir();
+    help::start_logging(&data_dir);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg_path = args.iter().find(|a| !a.starts_with("--")).map(PathBuf::from);
-    let data_dir = prefs::data_dir();
     let prefs = Prefs::load(&data_dir);
     // No file argument: open the last project; with no last project either, ask the first-run
     // question (unless an untitled project is waiting to be recovered).
@@ -101,6 +113,8 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             let rs = cc.wgpu_render_state.clone().ok_or("this computer's graphics driver does not support wgpu")?;
             let mut app = App::new(&cc.egui_ctx, rs, launch);
+            #[cfg(target_os = "macos")]
+            app.install_native_menu();
             if with_control {
                 app.control = Some(Control::start(cc.egui_ctx.clone()));
             }

@@ -5,21 +5,25 @@
 //! for a marquee (it picks surfaces whose outline it touches, Alt: only those fully inside,
 //! Shift: adds to the selection). Dragging a selected surface moves every selected surface.
 //! With one surface selected its handles show: click a handle to pick that point, Shift-click
-//! for several, drag to move all picked points. Locked surfaces let clicks, drags and the
-//! marquee through. Right-click opens the menu for what is under the mouse (`menus.rs`).
+//! for several, drag to move all picked points; each edge has a handle at its middle and the
+//! selection a transform box (`canvas_handles.rs`). Locked surfaces let clicks, drags and the
+//! marquee through. Right-click opens the menu for what is under the mouse (`menus.rs`). The
+//! arrow keys, Tab and the pen's keys come through the action registry (`actions.rs`).
 
 use eframe::egui::{self, CursorIcon, Pos2, Rect, Sense};
 use glam::Vec2;
 use lumencast_core::clamp_point;
 
+use crate::guide_fx::Effects;
 use crate::guides::Pointer;
 use crate::menus::MenuTarget;
 use crate::selection::{hit_unlocked, marquee};
 use crate::state::{EditorState, Tool};
 use crate::textures::fit_rect;
 use crate::theme::*;
+use crate::transform::BoxHandle;
 
-mod mask;
+pub(crate) mod mask;
 
 /// Handle ring radius (22 px diameter), on hover 26 px.
 pub(crate) const HANDLE_RADIUS: f32 = 11.0;
@@ -42,6 +46,22 @@ pub(crate) enum Drag {
         id: u32,
         last: Vec2,
     },
+    /// Both ends of an edge of the edit surface, from where they were (`start`) when the mouse
+    /// went down at `grab`.
+    Edge {
+        id: u32,
+        edge: usize,
+        grab: Vec2,
+        start: (Vec2, Vec2),
+    },
+    /// A transform box handle; the box was `lo..hi` and the shapes `start` when it was grabbed.
+    Transform {
+        handle: BoxHandle,
+        grab: Vec2,
+        lo: Vec2,
+        hi: Vec2,
+        start: Vec<(u32, lumencast_core::Shape)>,
+    },
     NewRect {
         start: Vec2,
     },
@@ -61,8 +81,16 @@ pub struct Canvas {
     corner: usize,
     /// The edit surface's point under the mouse this frame (the same hit test that grabs it).
     pub(crate) hover_handle: Option<(u32, usize)>,
+    /// The edit surface's edge handle under the mouse this frame.
+    pub(crate) hover_edge: Option<(u32, usize)>,
+    /// The surface under the mouse this frame.
+    pub(crate) hover_surface: Option<u32>,
     /// The mouse over the stage this frame, in 0..1 output coordinates.
     cursor: Option<Vec2>,
+    /// The mouse is on the pen's first point (a click closes the shape).
+    close_ready: bool,
+    /// The canvas had the mouse or the keyboard focus last frame (the arrows nudge then).
+    pub(crate) hot: bool,
     /// What the open right-click menu is about.
     menu: Option<MenuTarget>,
 }
@@ -75,6 +103,9 @@ pub struct Look<'a> {
     /// A test card over the raster, its brightness and whether it carries its labels
     /// (Identify, or an empty projector).
     pub card: Option<(&'a crate::testcard::Card, f32, bool)>,
+    /// Flashes to mirror on the canvas, and the time.
+    pub fx: &'a Effects,
+    pub now: f64,
 }
 
 pub(crate) struct Frame {
@@ -123,16 +154,30 @@ impl Canvas {
     pub fn forget_pointer(&mut self) {
         self.drag = None;
         self.hover_handle = None;
+        self.hover_edge = None;
+        self.hover_surface = None;
         self.cursor = None;
+        self.close_ready = false;
+        self.hot = false;
     }
 
     /// What the mouse is doing on the canvas this frame, for the projector guides. The marquee
     /// is never shown on the projectors.
     pub fn pointer(&self) -> Pointer<'_> {
-        let mut p = Pointer { hover: self.hover_handle, cursor: self.cursor, pen: &self.pen, ..Pointer::default() };
+        let mut p = Pointer {
+            hover: self.hover_handle,
+            hover_edge: self.hover_edge,
+            hover_surface: self.hover_surface,
+            cursor: self.cursor,
+            pen: &self.pen,
+            close_ready: self.close_ready,
+            ..Pointer::default()
+        };
         match &self.drag {
             Some(Drag::Points { id, index, .. }) => p.dragging = Some((*id, *index)),
+            Some(Drag::Edge { id, edge, .. }) => p.dragging_edge = Some((*id, *edge)),
             Some(Drag::Move { id, .. }) => p.moving = Some(*id),
+            Some(Drag::Transform { .. }) => p.transforming = true,
             Some(Drag::NewRect { start }) => p.new_rect = self.cursor.map(|c| (*start, clamp_point(c))),
             Some(Drag::Marquee { .. }) | None => {}
         }
@@ -154,9 +199,14 @@ impl Canvas {
         let frame = Frame { rect: raster_rect(avail, aspect) };
         let hover = resp.hover_pos();
         self.cursor = hover.map(|p| frame.to_norm(p));
-        self.hover_handle = hover
-            .filter(|_| st.tool == Tool::Select && self.drag.is_none())
-            .and_then(|p| Self::handle_at(&frame, st, p));
+        let selecting = hover.filter(|_| st.tool == Tool::Select && self.drag.is_none());
+        self.hover_handle = selecting.and_then(|p| Self::handle_at(&frame, st, p));
+        self.hover_edge = selecting.filter(|_| self.hover_handle.is_none()).and_then(|p| Self::edge_at(&frame, st, p));
+        self.hover_surface = selecting.and_then(|p| st.current().hit_test(frame.to_norm(p)));
+        self.close_ready = matches!(st.tool, Tool::Pen | Tool::Mask)
+            && self.pen.len() >= 3
+            && hover.is_some_and(|h| frame.to_screen(self.pen[0]).distance(h) < CLOSE_RADIUS);
+        self.hot = resp.hovered() || resp.has_focus();
         let painter = ui.painter_at(avail);
         self.paint_raster(&painter, &frame, output, look);
 
@@ -172,7 +222,14 @@ impl Canvas {
         if resp.secondary_clicked() {
             self.menu = resp.interact_pointer_pos().map(|pos| Self::right_click(&frame, st, pos));
         }
-        self.paint_surfaces(&painter, &frame, st, resp.hover_pos());
+        // The transform box goes under the surfaces, so their point rings and labels stay on top.
+        if st.tool == Tool::Select {
+            self.paint_transform_box(&painter, &frame, st, resp.hover_pos());
+        }
+        self.paint_surfaces(&painter, &frame, st, resp.hover_pos(), look);
+        if st.tool == Tool::Select {
+            self.paint_edge_handles(&painter, &frame, st);
+        }
         self.paint_previews(&painter, &frame, &resp);
         resp
     }
@@ -218,12 +275,20 @@ impl Canvas {
         let mods = ui.input(|i| i.modifiers);
         let toggle = mods.shift || mods.command;
         if let Some(pos) = resp.hover_pos() {
+            let point = Self::handle_at(frame, st, pos).is_some();
             let icon = match &self.drag {
                 Some(Drag::Marquee { .. }) => CursorIcon::Crosshair,
+                Some(Drag::Edge { .. } | Drag::Transform { .. }) => {
+                    self.handle_cursor(frame, st, pos).unwrap_or(CursorIcon::Grabbing)
+                }
+                Some(Drag::Move { .. }) => CursorIcon::Move,
                 Some(_) => CursorIcon::Grabbing,
-                None if Self::handle_at(frame, st, pos).is_some() => CursorIcon::Grab,
-                None if hit_unlocked(st.current(), frame.to_norm(pos)).is_some() => CursorIcon::Move,
-                None => CursorIcon::Default,
+                None if point => CursorIcon::Grab,
+                None => match self.handle_cursor(frame, st, pos) {
+                    Some(icon) => icon,
+                    None if hit_unlocked(st.current(), frame.to_norm(pos)).is_some() => CursorIcon::Move,
+                    None => CursorIcon::Default,
+                },
             };
             ui.ctx().set_cursor_icon(icon);
         }
@@ -237,7 +302,10 @@ impl Canvas {
         }
         if resp.dragged_by(egui::PointerButton::Primary) {
             if let Some(pos) = resp.interact_pointer_pos() {
-                self.drag_to(st, frame.to_norm(pos), mods.alt);
+                let n = frame.to_norm(pos);
+                if !self.drag_handles(st, n, mods.shift, mods.alt) {
+                    self.drag_to(st, n, mods.alt);
+                }
             }
         }
         if resp.drag_stopped() {
@@ -261,13 +329,6 @@ impl Canvas {
                 }
             }
         }
-        let menu_open = egui::Popup::is_any_open(ui.ctx());
-        let nothing_focused = ui.ctx().memory(|m| m.focused().is_none());
-        if !menu_open && (resp.hovered() || resp.has_focus() || nothing_focused) {
-            if let Some(index) = nudge(ui, st) {
-                self.corner = index;
-            }
-        }
     }
 
     fn start_drag(&mut self, frame: &Frame, st: &mut EditorState, pos: Pos2, toggle: bool, inside: bool) {
@@ -284,6 +345,10 @@ impl Canvas {
             let at = st.project.surface(id).map_or(n, |s| s.shape.points()[index]);
             self.drag = Some(Drag::Points { id, index, offset: at - n });
             self.corner = index;
+        } else if let Some((id, edge)) = Self::edge_at(frame, st, pos) {
+            self.start_edge_drag(st, id, edge, n);
+        } else if let Some(handle) = Self::box_handle_at(frame, st, pos) {
+            self.start_transform(st, handle, n);
         } else if let Some(id) = hit_unlocked(st.current(), n) {
             st.checkpoint();
             if !st.selection.contains(id) {
@@ -331,6 +396,11 @@ impl Canvas {
                 st.selection.select_point(index);
             }
             self.corner = index;
+        } else if let Some((id, edge)) = Self::edge_at(frame, st, pos) {
+            let n = st.project.surface(id).map_or(0, |s| s.shape.points().len());
+            st.selection.select_edge(edge, n);
+        } else if Self::box_handle_at(frame, st, pos).is_some() {
+            // A click on the transform box keeps the selection.
         } else if let Some(id) = hit_unlocked(st.current(), frame.to_norm(pos)) {
             if toggle {
                 st.selection.toggle(id);
@@ -341,32 +411,4 @@ impl Canvas {
             st.selection.clear();
         }
     }
-}
-
-/// Arrow keys move the picked points (or else every selected surface) by exactly one projector
-/// pixel (Shift: ten). Returns the index of the active point if points moved.
-fn nudge(ui: &egui::Ui, st: &mut EditorState) -> Option<usize> {
-    if ui.ctx().egui_wants_keyboard_input() {
-        return None;
-    }
-    // Each press counts with its own Shift state (and key repeats count too).
-    let (dx, dy) = ui.input(|i| {
-        i.events.iter().fold((0.0, 0.0), |(x, y), e| match e {
-            egui::Event::Key { key, pressed: true, modifiers, .. } => {
-                let px = if modifiers.shift { 10.0 } else { 1.0 };
-                match key {
-                    egui::Key::ArrowRight => (x + px, y),
-                    egui::Key::ArrowLeft => (x - px, y),
-                    egui::Key::ArrowDown => (x, y + px),
-                    egui::Key::ArrowUp => (x, y - px),
-                    _ => (x, y),
-                }
-            }
-            _ => (x, y),
-        })
-    });
-    if dx == 0.0 && dy == 0.0 {
-        return None;
-    }
-    st.nudge(dx, dy)
 }

@@ -23,7 +23,7 @@ On the projector itself, turn **keystone** off and use its **native resolution**
 
 ## 2. Start an empty project and send it to the projector
 
-1. Open Lumencast. If this is the first run, choose your projector's card and press **Start**; you get a sample with three surfaces. For this tutorial it is cleaner to begin empty, so open the project menu (the file name at the top left, "Untitled") and choose **New**.
+1. Open Lumencast. If this is the first run, choose your projector's card and press **Start**; you get a sample with three surfaces. For this tutorial it is cleaner to begin empty, so choose **File ▸ New** (⌘N; on macOS the File menu is in the menu bar at the top of the screen, on Windows and Linux at the top left of the window). On macOS the project menu (the file name at the top left, "Untitled") has **New** too.
 2. Look at the **outputs strip** under the top bar. It shows one chip, for example `P1 Projector 1 · This screen · 1920×1080 · Preview`.
 3. Click the chip to open the **output popover**. (With several projectors, the first click only selects a chip; click the selected chip, or its small arrow, to open the popover.)
 4. Under **Send to**, choose your projector. It is listed by its name and size, for example `EPSON PJ — 1920×1080`.
@@ -53,17 +53,22 @@ The new surface appears in the surfaces list (named "Surface 1"), is selected, a
 Look at the wall, not the screen, for this step.
 
 1. Make sure **Guides on projector** (top bar) is on. It is on by default. With guides on, the projector draws on the wall the outline of the surface you are editing, a ring on each of its corners labelled TL, TR, BR and BL, and a **crosshair**: a thin horizontal and vertical line across the whole picture, through the corner you are working on. Use the crosshair to line a corner up with a real edge or mark. Whenever your mouse is over the canvas and no corner is being worked on, the crosshair follows the mouse, so you can point at a spot on the canvas and see exactly where it lands on the wall.
-2. Drag the **red** handle (top-left) on the canvas. As you drag, the wall shows the crosshair following it. Stop when the crosshair crosses the top-left corner of the wall area.
+2. Move the mouse over the **red** handle (top-left) on the canvas: on the wall, that corner's ring grows and gets a short cross, so you know which one you are about to move. Drag it. While you drag, the wall shows the full crosshair on it, the two edges that meet there get thicker, and a small dark label beside it reads the corner's position in projector pixels (`X 112  Y 74`). Stop when the crosshair crosses the top-left corner of the wall area.
 3. Do the same with the green (top-right), blue (bottom-right) and yellow (bottom-left) handles.
-4. Fine-tune with the keyboard. Click a handle or press **Tab** to pick a corner (Tab goes to the next corner, Shift+Tab to the previous). Then use the **arrow keys**:
+4. If a whole side needs to move out to the wall's edge, drag the **dot in the middle of that edge** instead: both of its corners follow (hold **Shift** to move it straight out).
+5. Fine-tune with the keyboard. Click a handle or press **Tab** to pick a corner (Tab goes to the next corner, Shift+Tab to the previous; after the four corners Tab picks the edges). Then use the **arrow keys**:
    - an arrow moves the corner by exactly **1 projector pixel**,
    - **Shift + arrow** moves it by **10 pixels**.
-5. With no corner picked, the arrow keys move the whole surface by the same steps. Press **Esc** to let go of the picked corner.
-6. Press **G** (or use the **Guides on projector** switch) to hide the guides and see how the picture looks without them. Press G again to bring them back.
+   What moved flashes briefly on the wall.
+6. With no corner picked, the arrow keys move the whole surface by the same steps. Press **Esc** to let go of the picked corner.
+7. Press **G** (or use the **Guides on projector** switch) to hide the guides and see how the picture looks without them. Press G again to bring them back.
 
 Tips:
 
-- Drag inside the shape to move the whole surface.
+- Drag inside the shape to move the whole surface: it is tinted on the wall while it moves, with a crosshair at its centre.
+- The dashed box around the selected surface scales it (drag a corner square; Shift keeps the proportions, Alt scales from the centre) and turns it (drag the round handle above it; Shift turns in 15° steps). See [Surfaces](04-surfaces.md#the-transform-box-scale-and-rotate).
+- Guides hard to see from where you stand? Open **Settings** and set **Guide size** to **Large** (also in **View ▸ Guide Size**). The lines and labels have a dark edge, so they show on any picture.
+- Press **?** to see every shortcut.
 - Turn **Advanced** on (top bar) to see the numbers: the line above the canvas shows the corner you moved, for example `S1 · TL   x 112   y 74 px      ←→ 1 px · Shift 10 px`.
 - Made a mess? **⌘Z** undoes. Every drag, nudge and slider move can be undone.
 - Corners can go a little past the edge of the picture, so a surface can bleed off it.

@@ -54,10 +54,11 @@ impl App {
         widgets::overline(ui, "Surfaces").on_hover_text(LIST_TIP);
         ui.horizontal(|ui| {
             for (tool, icon, label, tip) in [
-                (Tool::Select, icons::ADJUST, "Adjust", "Select and move surfaces (V)"),
-                (Tool::Rect, icons::RECTANGLE, "Rectangle", "Drag out a four-corner surface (R)"),
-                (Tool::Pen, icons::DRAW, "Draw shape", "Click points to draw any outline (P)"),
+                (Tool::Select, icons::ADJUST, "Adjust", "Select and move surfaces"),
+                (Tool::Rect, icons::RECTANGLE, "Rectangle", "Drag out a four-corner surface"),
+                (Tool::Pen, icons::DRAW, "Draw shape", "Click points to draw any outline"),
             ] {
+                let tip = crate::menus::tip(tip, crate::actions::Action::Tool(tool));
                 if widgets::tool_button(ui, TOOL, icon, label, self.st.tool == tool).on_hover_text(tip).clicked() {
                     self.st.tool = tool;
                 }
@@ -223,6 +224,9 @@ impl App {
             }
         } else {
             self.st.select_surface(Some(id));
+            // Find it on the wall: an identify-style pulse on the projector.
+            let now = ui.input(|i| i.time);
+            self.fx.start(crate::guide_fx::Target::Surface(id), crate::guide_fx::Kind::Identify, now);
         }
     }
 

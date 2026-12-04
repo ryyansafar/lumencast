@@ -108,7 +108,10 @@ pub fn tool_row(ui: &mut Ui, st: &mut EditorState, size: Vec2) {
         let left = rect.center().x - (label.size().x + 20.0) / 2.0;
         mask_icon(ui.painter(), Pos2::new(left + 6.0, rect.center().y), text);
         ui.painter().galley(Pos2::new(left + 20.0, rect.center().y - label.size().y / 2.0), label, text);
-        let tip = "Drag a rectangle or click points round an object in front of the wall: it gets no light (M)";
+        let tip = crate::menus::tip(
+            "Drag a rectangle or click points round an object in front of the wall: it gets no light",
+            crate::actions::Action::Tool(Tool::Mask),
+        );
         if resp.on_hover_text(tip).clicked() {
             st.tool = Tool::Mask;
         }

@@ -23,6 +23,13 @@ pub struct OrbitCamera {
     pub dist: f32,
 }
 
+impl Default for OrbitCamera {
+    /// The whole room in view (View > Zoom to Fit goes back to it).
+    fn default() -> Self {
+        Self { target: Vec3::new(0.0, 1.0, -1.0), yaw: 0.7, pitch: 0.35, dist: 8.5 }
+    }
+}
+
 impl OrbitCamera {
     pub fn view_proj(&self, aspect: f32) -> Mat4 {
         let dir = Vec3::new(self.pitch.cos() * self.yaw.sin(), self.pitch.sin(), self.pitch.cos() * self.yaw.cos());
@@ -116,7 +123,7 @@ impl Playground {
         );
         let cpu_mesh = MeshData::room();
         Self {
-            camera: OrbitCamera { target: Vec3::new(0.0, 1.0, -1.0), yaw: 0.7, pitch: 0.35, dist: 8.5 },
+            camera: OrbitCamera::default(),
             frustum_len: 5.0,
             target: RenderTarget::new(device, [640, 360], true),
             selected_projector: None,

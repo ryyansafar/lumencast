@@ -29,6 +29,13 @@ pub enum Tool {
     Mask,
 }
 
+/// A handle of the surface being edited: a point, or an edge (from point `i` to the next).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handle {
+    Point(usize),
+    Edge(usize),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
     /// Flat view of the projector image, where surfaces are drawn and adjusted.
@@ -125,22 +132,37 @@ impl EditorState {
         self.selected_points().last().copied()
     }
 
-    /// Tab / Shift+Tab: picks the next (or previous) point of the selected surface. Returns the
-    /// new index.
-    pub fn cycle_point(&mut self, forward: bool) -> Option<usize> {
+    /// The picked edge of the edit surface (from point `i` to the next one), if any.
+    pub fn picked_edge(&self) -> Option<usize> {
+        let n = self.edit_surface().and_then(|id| self.project.surface(id)).map(|s| s.shape.points().len())?;
+        self.selection.edge().filter(|e| *e < n)
+    }
+
+    /// Tab / Shift+Tab: picks the next (or previous) handle of the selected surface: its corners,
+    /// then its edges. Returns the handle picked.
+    pub fn cycle_handle(&mut self, forward: bool) -> Option<Handle> {
         let id = self.edit_surface()?;
         let n = self.project.surface(id)?.shape.points().len();
         if n == 0 {
             return None;
         }
-        let next = match (self.selected_point(), forward) {
-            (Some(i), true) => (i + 1) % n,
-            (Some(i), false) => (i + n - 1) % n,
-            (None, true) => 0,
-            (None, false) => n - 1,
+        let current = match (self.picked_edge(), self.selected_point()) {
+            (Some(e), _) => Some(n + e),
+            (None, p) => p,
         };
-        self.selection.select_point(next);
-        Some(next)
+        let next = match (current, forward) {
+            (Some(i), true) => (i + 1) % (2 * n),
+            (Some(i), false) => (i + 2 * n - 1) % (2 * n),
+            (None, true) => 0,
+            (None, false) => 2 * n - 1,
+        };
+        Some(if next < n {
+            self.selection.select_point(next);
+            Handle::Point(next)
+        } else {
+            self.selection.select_edge(next - n, n);
+            Handle::Edge(next - n)
+        })
     }
 
     /// The project as the outputs should show it: with the global blackout applied.

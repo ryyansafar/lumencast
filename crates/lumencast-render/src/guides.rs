@@ -1,49 +1,80 @@
-//! Editing guides drawn over a projector's output (outlines, point rings, labels and a
-//! full-raster crosshair), so a shape can be lined up with the real wall while looking at it.
+//! Editing guides drawn over a projector's output (outlines, point rings, labels, fills and
+//! crosshairs), so a shape can be lined up with the real wall while looking at it.
 //!
 //! The host describes the guides as plain data ([`GuideSet`], one per projector) in the same
 //! 0..1 output coordinates as surface points; the renderer knows nothing about the editor.
 //! [`to_pixels`] is the one mapping from those coordinates to output pixels, the same linear
 //! map the editor's canvas uses to place its handles on screen.
+//!
+//! Legible on any background: every line, ring and crosshair is a bright core inside a dark
+//! halo, so the core always has a dark edge next to it (on white the halo stands out, on black
+//! the core does, and on busy content the halo separates the two). Labels sit on a solid dark
+//! pill. Widths, radii and text are given in *reference pixels* (a 1080-line raster at the
+//! Medium guide size) and scaled by [`unit`]: the raster height / 1080 times
+//! [`GuideSet::scale`], so guides look the same on every projector and can be made bigger for
+//! far walls.
 
 use std::collections::HashMap;
 
 use bytemuck::{Pod, Zeroable};
 use glam::Vec2;
 
-use crate::gpu::{self, DepthMode, PipelineDesc, RenderTarget, COLOR_FORMAT};
+pub use crate::guide_pass::GuidePass;
+pub use crate::guide_shapes::triangulate;
+use crate::guide_shapes::{text_cells, text_runs};
 
 /// sRGB colour with straight alpha, e.g. `[255, 255, 255, 255]` for opaque white.
 pub type Rgba = [u8; 4];
 
-/// White crosshair lines and their dark halo.
+/// Crosshair core and its dark halo.
 pub const CROSSHAIR: Rgba = [255, 255, 255, 255];
-pub const HALO: Rgba = [0, 0, 0, 200];
-/// Label glyph cell size in output pixels (glyphs are 3 x 5 cells).
-pub const LABEL_CELL: f32 = 2.0;
+pub const HALO: Rgba = [0, 0, 0, 255];
+/// The solid backing of labels.
+pub const PILL: Rgba = [14, 15, 18, 255];
+/// Halo width on each side of a core, in reference pixels.
+pub const HALO_PX: f32 = 1.0;
+/// Label glyph cell in reference pixels: glyphs are 5 x 7 cells, so 21 px tall at Medium on a
+/// 1080-line raster (readable from about 5 m).
+pub const LABEL_CELL: f32 = 3.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Guide {
     /// Straight lines through `points`; `closed` also joins the last point to the first.
-    /// `width` is in output pixels; `halo` puts a 1 px dark edge on both sides.
+    /// `width` is the core in reference pixels; `halo` puts a dark edge on both sides.
     Path { points: Vec<Vec2>, closed: bool, width: f32, color: Rgba, halo: bool },
-    /// A ring around `at`; `radius` and `width` in output pixels.
+    /// A ring around `at`; `radius` and `width` in reference pixels.
     Ring { at: Vec2, radius: f32, width: f32, color: Rgba, halo: bool },
-    /// One full-width and one full-height 1 px white line through the output pixel that
-    /// contains `at`, over a 1 px dark halo.
+    /// A full-width and a full-height white line centred on the output pixel that contains
+    /// `at` (an odd number of pixels wide, so that pixel is exactly in the middle), with a halo.
     Crosshair { at: Vec2 },
-    /// Short text (digits and the letters B, L, R, T) on a dark backing; its top-left corner is
-    /// `offset` output pixels from `at`, kept inside the output.
+    /// A short crosshair: arms `arm` reference pixels long from `at`, with a halo.
+    Cross { at: Vec2, arm: f32, color: Rgba },
+    /// Short text on a solid dark pill; the pill's top-left corner is `offset` reference pixels
+    /// from `at`, kept inside the output.
     Label { at: Vec2, offset: Vec2, text: String, color: Rgba },
+    /// A translucent fill of the closed outline `points` (its outline carries the contrast).
+    Fill { points: Vec<Vec2>, color: Rgba },
 }
 
-/// Everything drawn over one projector's output.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// Everything drawn over one projector's output, in order (labels always last, on top).
+#[derive(Clone, Debug, PartialEq)]
 pub struct GuideSet {
     pub guides: Vec<Guide>,
+    /// The guide size: 1 is Medium; reference pixels are multiplied by it.
+    pub scale: f32,
+}
+
+impl Default for GuideSet {
+    fn default() -> Self {
+        Self { guides: Vec::new(), scale: 1.0 }
+    }
 }
 
 impl GuideSet {
+    pub fn new(guides: Vec<Guide>) -> Self {
+        Self { guides, ..Self::default() }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.guides.is_empty()
     }
@@ -51,6 +82,11 @@ impl GuideSet {
 
 /// Guides per projector id.
 pub type Guides = HashMap<u32, GuideSet>;
+
+/// Output pixels per reference pixel on a raster of `size` at guide size `scale`.
+pub fn unit(size: [u32; 2], scale: f32) -> f32 {
+    (size[1] as f32 / 1080.0 * scale).max(0.25)
+}
 
 /// Output pixel position of a 0..1 output point (y down), as a continuous coordinate.
 pub fn to_pixels(p: Vec2, size: [u32; 2]) -> Vec2 {
@@ -70,19 +106,49 @@ pub fn pixels_to_norm(dx: f32, dy: f32, size: [u32; 2]) -> Vec2 {
     Vec2::new(dx / size[0].max(1) as f32, dy / size[1].max(1) as f32)
 }
 
+/// Pixels of the crosshair core on each side of its centre pixel, and of the halo beyond it.
+pub fn crosshair_widths(u: f32) -> (u32, u32) {
+    (u.floor().max(0.0) as u32, (HALO_PX * u).round().max(1.0) as u32)
+}
+
+/// The crosshair core is a ruler: white with a short black tick every `period` pixels, so it
+/// never looks like a white line of the content (the test card's grid). Ticks start half a
+/// period from the centre pixel, which stays white. Returns (period, tick) in output pixels.
+pub fn crosshair_ticks(u: f32) -> (f32, f32) {
+    ((16.0 * u).round().max(8.0), (4.0 * u).round().max(2.0))
+}
+
+/// True if the core pixel `offset` pixels along the line from the centre pixel is a black tick.
+pub fn is_tick(offset: i64, u: f32) -> bool {
+    let (period, tick) = crosshair_ticks(u);
+    let (period, tick) = (period as i64, tick as i64);
+    (offset - period / 2).rem_euclid(period) < tick
+}
+
+/// Size in output pixels of a label's pill (text plus padding) at `u` output px per reference px.
+pub fn label_size(text: &str, u: f32) -> Vec2 {
+    let cell = (LABEL_CELL * u).round().max(1.0);
+    text_cells(text) * cell + label_pad(cell) * 2.0
+}
+
+fn label_pad(cell: f32) -> Vec2 {
+    Vec2::new(cell * 2.5, cell * 1.5).round()
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable, PartialEq)]
-struct Prim {
-    a: [f32; 2],
-    b: [f32; 2],
-    size: [f32; 2],
-    kind: [f32; 2],
-    color: [f32; 4],
+pub(crate) struct Prim {
+    pub a: [f32; 2],
+    pub b: [f32; 2],
+    pub size: [f32; 2],
+    pub kind: [f32; 2],
+    pub color: [f32; 4],
 }
 
 const SEGMENT: f32 = 0.0;
 const RING: f32 = 1.0;
 const BOX: f32 = 2.0;
+const TRIANGLE: f32 = 3.0;
 
 fn linear(c: Rgba) -> [f32; 4] {
     let ch = |v: u8| {
@@ -104,223 +170,93 @@ fn ring(at: Vec2, radius: f32, width: f32, color: Rgba) -> Prim {
     Prim { a: at.into(), b: at.into(), size: [width * 0.5, radius], kind: [RING, 0.0], color: linear(color) }
 }
 
-fn rect(lo: Vec2, hi: Vec2, color: Rgba) -> Prim {
-    Prim { a: lo.into(), b: hi.into(), size: [0.0, 0.0], kind: [BOX, 0.0], color: linear(color) }
+/// A box with exact pixel coverage, or rounded with `radius` > 0.
+fn rect(lo: Vec2, hi: Vec2, radius: f32, color: Rgba) -> Prim {
+    Prim { a: lo.into(), b: hi.into(), size: [radius, 0.0], kind: [BOX, 0.0], color: linear(color) }
 }
 
-/// 3 x 5 glyphs, one row per byte, bit 2 = left cell.
-fn glyph(c: char) -> Option<[u8; 5]> {
-    Some(match c {
-        '0' => [7, 5, 5, 5, 7],
-        '1' => [2, 6, 2, 2, 7],
-        '2' => [7, 1, 7, 4, 7],
-        '3' => [7, 1, 7, 1, 7],
-        '4' => [5, 5, 7, 1, 1],
-        '5' => [7, 4, 7, 1, 7],
-        '6' => [7, 4, 7, 5, 7],
-        '7' => [7, 1, 1, 1, 1],
-        '8' => [7, 5, 7, 5, 7],
-        '9' => [7, 5, 7, 1, 7],
-        'B' => [6, 5, 6, 5, 6],
-        'L' => [4, 4, 4, 4, 7],
-        'R' => [6, 5, 6, 5, 5],
-        'T' => [7, 2, 2, 2, 2],
-        _ => return None,
-    })
+fn triangle(t: [Vec2; 3], color: Rgba) -> Prim {
+    Prim { a: t[0].into(), b: t[1].into(), size: t[2].into(), kind: [TRIANGLE, 0.0], color: linear(color) }
 }
 
-/// Size in output pixels of a label's text (without the backing).
-pub fn label_size(text: &str) -> Vec2 {
-    let n = text.chars().count() as f32;
-    Vec2::new((n * 4.0 - 1.0).max(0.0) * LABEL_CELL, 5.0 * LABEL_CELL)
-}
-
-fn label(out: &mut Vec<Prim>, origin: Vec2, text: &str, color: Rgba, size: [u32; 2]) {
-    let pad = LABEL_CELL;
-    let text_size = label_size(text);
-    let max = Vec2::new(size[0] as f32, size[1] as f32) - text_size - Vec2::splat(pad);
-    let origin = origin.clamp(Vec2::splat(pad), max.max(Vec2::splat(pad))).round();
-    out.push(rect(origin - Vec2::splat(pad), origin + text_size + Vec2::splat(pad), HALO));
-    for (i, c) in text.chars().enumerate() {
-        let Some(rows) = glyph(c) else { continue };
-        let x0 = origin.x + i as f32 * 4.0 * LABEL_CELL;
-        for (row, bits) in rows.iter().enumerate() {
-            for col in 0..3 {
-                if bits & (4 >> col) != 0 {
-                    let lo = Vec2::new(x0 + col as f32 * LABEL_CELL, origin.y + row as f32 * LABEL_CELL);
-                    out.push(rect(lo, lo + Vec2::splat(LABEL_CELL), color));
-                }
-            }
-        }
+fn label(out: &mut Vec<Prim>, origin: Vec2, text: &str, color: Rgba, size: [u32; 2], u: f32) {
+    let cell = (LABEL_CELL * u).round().max(1.0);
+    let pill = label_size(text, u);
+    let max = (Vec2::new(size[0] as f32, size[1] as f32) - pill).max(Vec2::ZERO);
+    let origin = origin.clamp(Vec2::ZERO, max).round();
+    out.push(rect(origin, origin + pill, pill.y * 0.5, PILL));
+    let text_origin = origin + label_pad(cell);
+    for (x, y, len) in text_runs(text) {
+        let lo = text_origin + Vec2::new(x, y) * cell;
+        out.push(rect(lo, lo + Vec2::new(len, 1.0) * cell, 0.0, color));
     }
 }
 
 /// The primitives for one projector, in drawing order.
-fn primitives(set: &GuideSet, size: [u32; 2]) -> Vec<Prim> {
+pub(crate) fn primitives(set: &GuideSet, size: [u32; 2]) -> Vec<Prim> {
     let mut out = Vec::new();
     let (w, h) = (size[0] as f32, size[1] as f32);
-    for g in &set.guides {
+    let u = unit(size, set.scale);
+    let core = |width: f32| (width * u).max(1.0);
+    let (k, hp) = crosshair_widths(u);
+    let (k, hp) = (k as f32, hp as f32);
+    // Labels last, so no line or crosshair ever runs across their text.
+    let is_label = |g: &&Guide| matches!(g, Guide::Label { .. });
+    for g in set.guides.iter().filter(|g| !is_label(g)).chain(set.guides.iter().filter(is_label)) {
         match g {
             Guide::Path { points, closed, width, color, halo } => {
                 let px: Vec<Vec2> = points.iter().map(|p| to_pixels(*p, size)).collect();
                 let edges = if *closed { px.len() } else { px.len().saturating_sub(1) };
                 let pairs = (0..edges).map(|i| (px[i], px[(i + 1) % px.len()]));
                 if *halo {
-                    out.extend(pairs.clone().map(|(a, b)| segment(a, b, width + 2.0, HALO)));
+                    out.extend(pairs.clone().map(|(a, b)| segment(a, b, core(*width) + 2.0 * hp, HALO)));
                 }
-                out.extend(pairs.map(|(a, b)| segment(a, b, *width, *color)));
+                out.extend(pairs.map(|(a, b)| segment(a, b, core(*width), *color)));
             }
             Guide::Ring { at, radius, width, color, halo } => {
                 let c = to_pixels(*at, size);
                 if *halo {
-                    out.push(ring(c, *radius, width + 2.0, HALO));
+                    out.push(ring(c, radius * u, core(*width) + 2.0 * hp, HALO));
                 }
-                out.push(ring(c, *radius, *width, *color));
+                out.push(ring(c, radius * u, core(*width), *color));
             }
             Guide::Crosshair { at } => {
                 let [x, y] = pixel_of(*at, size).map(|v| v as f32);
-                out.push(rect(Vec2::new(0.0, y - 1.0), Vec2::new(w, y + 2.0), HALO));
-                out.push(rect(Vec2::new(x - 1.0, 0.0), Vec2::new(x + 2.0, h), HALO));
-                out.push(rect(Vec2::new(0.0, y), Vec2::new(w, y + 1.0), CROSSHAIR));
-                out.push(rect(Vec2::new(x, 0.0), Vec2::new(x + 1.0, h), CROSSHAIR));
+                let (lo, hi) = (-k, k + 1.0);
+                out.push(rect(Vec2::new(0.0, y + lo - hp), Vec2::new(w, y + hi + hp), 0.0, HALO));
+                out.push(rect(Vec2::new(x + lo - hp, 0.0), Vec2::new(x + hi + hp, h), 0.0, HALO));
+                out.push(rect(Vec2::new(0.0, y + lo), Vec2::new(w, y + hi), 0.0, CROSSHAIR));
+                out.push(rect(Vec2::new(x + lo, 0.0), Vec2::new(x + hi, h), 0.0, CROSSHAIR));
+                let (period, tick) = crosshair_ticks(u);
+                let ticks = |centre: f32, len: f32| {
+                    let first = centre + period / 2.0 - ((centre + period / 2.0) / period).floor() * period;
+                    (0..).map(move |i| first + i as f32 * period).take_while(move |t| *t < len)
+                };
+                for t in ticks(x, w).filter(|t| (*t - x).abs() > k + hp) {
+                    out.push(rect(Vec2::new(t, y + lo), Vec2::new(t + tick, y + hi), 0.0, HALO));
+                }
+                for t in ticks(y, h).filter(|t| (*t - y).abs() > k + hp) {
+                    out.push(rect(Vec2::new(x + lo, t), Vec2::new(x + hi, t + tick), 0.0, HALO));
+                }
+            }
+            Guide::Cross { at, arm, color } => {
+                let c = Vec2::from(pixel_of(*at, size).map(|v| v as f32)) + Vec2::splat(0.5);
+                let (arm, width) = (arm * u, 2.0 * k + 1.0);
+                for (len, wd, col) in [(arm + hp, width + 2.0 * hp, HALO), (arm, width, *color)] {
+                    out.push(segment(c - Vec2::X * len, c + Vec2::X * len, wd, col));
+                    out.push(segment(c - Vec2::Y * len, c + Vec2::Y * len, wd, col));
+                }
             }
             Guide::Label { at, offset, text, color } => {
-                label(&mut out, to_pixels(*at, size) + *offset, text, *color, size)
+                label(&mut out, to_pixels(*at, size) + *offset * u, text, *color, size, u)
+            }
+            Guide::Fill { points, color } => {
+                let px: Vec<Vec2> = points.iter().map(|p| to_pixels(*p, size)).collect();
+                out.extend(triangulate(&px).into_iter().map(|t| triangle(t, *color)));
             }
         }
     }
     out
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct GuidesUniform {
-    size: [f32; 2],
-    _pad: [f32; 2],
-}
-
-/// GPU resources of one projector's guides.
-struct ProjectorGuides {
-    /// The output as it was before the guides were drawn (for the editor's canvas).
-    clean: RenderTarget,
-    uniform: wgpu::Buffer,
-    bind: wgpu::BindGroup,
-    instances: wgpu::Buffer,
-    capacity: usize,
-    /// Guides were drawn into the output this frame.
-    drawn: bool,
-}
-
-pub struct GuidePass {
-    pipeline: wgpu::RenderPipeline,
-    layout: wgpu::BindGroupLayout,
-    projectors: HashMap<u32, ProjectorGuides>,
-}
-
-fn instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("guide primitives"),
-        size: (capacity * std::mem::size_of::<Prim>()) as u64,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
-}
-
-impl GuidePass {
-    pub fn new(device: &wgpu::Device) -> Self {
-        let module = device.create_shader_module(wgpu::include_wgsl!("shaders/guides.wgsl"));
-        let layout = gpu::bind_layout(device, false);
-        let f2 = |location, offset| wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Float32x2,
-            offset,
-            shader_location: location,
-        };
-        let attributes = [
-            f2(0, 0),
-            f2(1, 8),
-            f2(2, 16),
-            f2(3, 24),
-            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 4 },
-        ];
-        let instance_layout = wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Prim>() as u64,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &attributes,
-        };
-        let pipeline = gpu::pipeline(
-            device,
-            PipelineDesc {
-                label: "guides",
-                module: &module,
-                entries: ["vs_main", "fs_main"],
-                layout: &layout,
-                buffers: &[Some(instance_layout)],
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                depth: DepthMode::None,
-                format: COLOR_FORMAT,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                samples: 1,
-                constants: &[],
-            },
-        );
-        Self { pipeline, layout, projectors: HashMap::new() }
-    }
-
-    /// Call at the start of every frame: forgets last frame's guides and drops the resources of
-    /// projectors that have none now.
-    pub fn begin(&mut self, has_guides: impl Fn(u32) -> bool) {
-        self.projectors.retain(|id, _| has_guides(*id));
-        self.projectors.values_mut().for_each(|p| p.drawn = false);
-    }
-
-    /// The output of `projector` without this frame's guides, if guides were drawn into it.
-    pub fn clean(&self, projector: u32) -> Option<&RenderTarget> {
-        self.projectors.get(&projector).filter(|p| p.drawn).map(|p| &p.clean)
-    }
-
-    /// Keeps a copy of `output` (see [`Self::clean`]) and draws `set` into it.
-    pub fn draw(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        enc: &mut wgpu::CommandEncoder,
-        projector: u32,
-        output: &RenderTarget,
-        set: &GuideSet,
-    ) {
-        let prims = primitives(set, output.size);
-        if prims.is_empty() {
-            return;
-        }
-        let g = self.projectors.entry(projector).or_insert_with(|| {
-            let uniform = gpu::uniform_buffer::<GuidesUniform>(device);
-            let bind = gpu::bind_group(device, &self.layout, &uniform, None);
-            ProjectorGuides {
-                clean: RenderTarget::new(device, output.size, false),
-                uniform,
-                bind,
-                instances: instance_buffer(device, 256),
-                capacity: 256,
-                drawn: false,
-            }
-        });
-        g.clean.resize(device, output.size);
-        if prims.len() > g.capacity {
-            g.capacity = prims.len().next_power_of_two();
-            g.instances = instance_buffer(device, g.capacity);
-        }
-        let size = [output.size[0] as f32, output.size[1] as f32];
-        queue.write_buffer(&g.uniform, 0, bytemuck::bytes_of(&GuidesUniform { size, _pad: [0.0; 2] }));
-        queue.write_buffer(&g.instances, 0, bytemuck::cast_slice(&prims));
-        let extent = wgpu::Extent3d { width: output.size[0], height: output.size[1], depth_or_array_layers: 1 };
-        enc.copy_texture_to_texture(output.texture.as_image_copy(), g.clean.texture.as_image_copy(), extent);
-        let mut pass = gpu::begin_pass(enc, &output.view, None, None);
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &g.bind, &[]);
-        pass.set_vertex_buffer(0, g.instances.slice(..));
-        pass.draw(0..6, 0..prims.len() as u32);
-        g.drawn = true;
-    }
 }
 
 #[cfg(test)]
@@ -339,34 +275,62 @@ mod tests {
     }
 
     #[test]
-    fn primitives_follow_the_guides() {
-        let size = [100, 50];
-        let set = GuideSet {
-            guides: vec![
-                Guide::Path {
-                    points: vec![Vec2::ZERO, Vec2::X, Vec2::ONE],
-                    closed: true,
-                    width: 2.0,
-                    color: CROSSHAIR,
-                    halo: true,
-                },
-                Guide::Crosshair { at: Vec2::new(0.5, 0.5) },
-            ],
-        };
-        let p = primitives(&set, size);
-        assert_eq!(p.len(), 3 + 3 + 4, "halo and line for each of 3 edges, 4 crosshair boxes");
-        assert_eq!(p[3].size[0], 1.0, "a 2 px line is 1 px either side of its centre");
-        assert_eq!(p[6].a, [0.0, 24.0], "the horizontal halo starts one row above pixel row 25");
-        assert_eq!((p[8].a, p[8].b), ([0.0, 25.0], [100.0, 26.0]), "the white line covers exactly row 25");
+    fn sizes_follow_the_raster_height_and_the_guide_size() {
+        assert_eq!(unit([1920, 1080], 1.0), 1.0);
+        assert_eq!(unit([3840, 2160], 1.0), 2.0, "4K draws twice as wide, so it looks the same");
+        assert_eq!(unit([1920, 1080], 1.5), 1.5, "Large");
+        assert_eq!(crosshair_widths(1.0), (1, 1), "Medium 1080p: a 3 px core in a 1 px halo");
+        assert_eq!(crosshair_widths(0.75), (0, 1), "Small: a 1 px core");
+        assert_eq!(crosshair_widths(2.0), (2, 2));
+        assert_eq!(crosshair_ticks(1.0), (16.0, 4.0));
+        assert!(!is_tick(0, 1.0) && !is_tick(7, 1.0) && is_tick(8, 1.0) && is_tick(-8, 1.0) && !is_tick(-9, 1.0));
+        assert!(label_size("TL", 1.0).y - 2.0 * label_pad(3.0).y >= 18.0, "label text at least 18 px tall");
     }
 
     #[test]
-    fn labels_stay_on_the_raster_and_skip_unknown_characters() {
+    fn primitives_follow_the_guides() {
+        let size = [1920, 1080];
+        let path = Guide::Path {
+            points: vec![Vec2::ZERO, Vec2::X, Vec2::ONE],
+            closed: true,
+            width: 2.0,
+            color: CROSSHAIR,
+            halo: true,
+        };
+        let set = GuideSet::new(vec![path, Guide::Crosshair { at: Vec2::new(0.5, 0.5) }]);
+        let p = primitives(&set, size);
+        let ticks = p.len() - (3 + 3 + 4);
+        assert!((1920 / 16 + 1080 / 16 - 2..=1920 / 16 + 1080 / 16 + 2).contains(&ticks), "a tick every 16 px");
+        assert_eq!(p[3].size[0], 1.0, "a 2 px core is 1 px either side of its centre");
+        assert_eq!(p[0].size[0], 2.0, "its halo adds 1 px on each side");
+        assert_eq!(p[6].a, [0.0, 538.0], "the horizontal halo starts one row above the core");
+        assert_eq!((p[8].a, p[8].b), ([0.0, 539.0], [1920.0, 542.0]), "the core covers rows 539..=541");
+        let large = primitives(&GuideSet { scale: 1.5, ..set }, size);
+        assert_eq!(large[3].size[0], 1.5, "Large draws a 3 px core");
+    }
+
+    #[test]
+    fn labels_sit_on_a_pill_inside_the_raster() {
         let mut out = Vec::new();
-        label(&mut out, Vec2::new(-50.0, 1000.0), "1?", CROSSHAIR, [100, 50]);
-        let backing = out[0];
-        assert!(backing.a[0] >= 0.0 && backing.b[1] <= 50.0, "{backing:?}");
-        assert_eq!(out.len(), 1 + 8, "the backing and the 8 cells of '1'");
-        assert_eq!(label_size("TL"), Vec2::new(14.0, 10.0));
+        label(&mut out, Vec2::new(-50.0, 1000.0), "1?", CROSSHAIR, [400, 300], 1.0);
+        let pill = out[0];
+        assert!(pill.a[0] >= 0.0 && pill.b[1] <= 300.0, "{pill:?}");
+        assert!(pill.size[0] > 0.0, "the backing is rounded");
+        assert_eq!(out.len(), 1 + 7, "the pill and the 7 runs of '1'");
+    }
+
+    #[test]
+    fn fills_and_short_crosses_become_triangles_and_segments() {
+        let square = vec![Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y];
+        let set = GuideSet::new(vec![
+            Guide::Fill { points: square, color: [0, 200, 255, 46] },
+            Guide::Cross { at: Vec2::splat(0.5), arm: 20.0, color: CROSSHAIR },
+        ]);
+        let p = primitives(&set, [1920, 1080]);
+        assert_eq!(p.iter().filter(|q| q.kind[0] == TRIANGLE).count(), 2);
+        let arms: Vec<&Prim> = p.iter().filter(|q| q.kind[0] == SEGMENT).collect();
+        assert_eq!(arms.len(), 4, "two halo arms, two core arms");
+        assert_eq!(arms[2].size[0], 1.5, "an odd 3 px core centred on the pixel");
+        assert_eq!(arms[2].a, [940.5, 540.5]);
     }
 }

@@ -7,6 +7,7 @@ use eframe::egui::{self, Color32, ViewportBuilder, ViewportClass, ViewportComman
 use lumencast_core::{OutputTarget, Projector};
 use lumencast_render::displays::{self, Display};
 
+use crate::actions::Action;
 use crate::testcard::{self, Card};
 use crate::textures::{fit_rect, uv01};
 
@@ -114,6 +115,12 @@ impl Outputs {
         }
     }
 
+    /// The id of the projector's output window (Window menu: bring it to the front).
+    pub fn viewport_of(&self, p: &Projector) -> ViewportId {
+        let is_projector = self.is_live(p);
+        ViewportId::from_hash_of(("output", p.id, &p.target, is_projector))
+    }
+
     /// True if the projector is fullscreen on its (connected) display.
     pub fn is_live(&self, p: &Projector) -> bool {
         matches!(&p.target, OutputTarget::Display { name } if displays::find(&self.displays, name).is_some())
@@ -196,17 +203,16 @@ fn show_window(
         if is_projector {
             go_fullscreen_when_placed(ui.ctx(), id);
         }
-        let (esc, close) = ui.input(|i| (i.key_pressed(egui::Key::Escape), i.viewport().close_requested()));
-        let (blackout, unlock) = ui.input_mut(|i| {
-            let cmd_b = i.consume_key(egui::Modifiers::COMMAND, egui::Key::B);
-            let b = i.consume_key(egui::Modifiers::NONE, egui::Key::B);
-            (cmd_b || b, i.consume_key(egui::Modifiers::COMMAND, egui::Key::L))
-        });
-        if blackout {
-            events.push(OutputEvent::ToggleBlackout);
-        }
-        if unlock {
-            events.push(OutputEvent::Unlock);
+        // The keys come from the action registry (Output windows: B / ⌘B, ⌘L, Esc).
+        let close = ui.input(|i| i.viewport().close_requested());
+        let mut esc = false;
+        for action in ui.input_mut(crate::keys::output_window_keys) {
+            match action {
+                Action::Blackout => events.push(OutputEvent::ToggleBlackout),
+                Action::Unlock => events.push(OutputEvent::Unlock),
+                Action::LeaveOutput => esc = true,
+                _ => {}
+            }
         }
         if win.locked {
             // The show is locked: Esc does nothing and the window cannot be closed.

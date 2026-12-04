@@ -219,10 +219,7 @@ impl App {
             let resp = ui
                 .put(add, |ui: &mut egui::Ui| widgets::ghost_button(ui, &format!("{} Projector", icons::PLUS), TEXT_2));
             if resp.on_hover_text("Add another projector").clicked() {
-                self.st.checkpoint();
-                let id = self.st.project.add_projector();
-                self.st.select_projector(id);
-                self.st.status = format!("Added P{id}. Open its chip to choose where its image goes.");
+                self.add_projector();
             }
         }
     }

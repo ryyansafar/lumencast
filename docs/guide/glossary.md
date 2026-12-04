@@ -10,7 +10,7 @@
 
 **Lens shift.** A projector lens feature that moves the picture up or down without tilting the projector, so the picture stays square. In Lumencast it is the vertical shift in picture heights (-0.6 to 0.6), an Advanced setting. See [The 3D practice room](09-3d-practice-room.md#throw-ratio-and-lens-shift).
 
-**Mask.** A shape that lights nothing, to hide what is under it. A Mask surface (M key) is **coming before the show**. See [Surfaces](04-surfaces.md#masks-coming-before-the-show).
+**Mask.** A shape that lights nothing, to hide what is under it. Make one with the **M** key (the Mask tool), or turn any surface into one with **Make Mask**; it stays black over everything on its projector. See [Surfaces](04-surfaces.md#masks).
 
 **Output.** See projector.
 

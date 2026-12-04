@@ -8,11 +8,14 @@ use eframe::{egui, egui_wgpu};
 use lumencast_core::Project;
 use lumencast_render::Engine;
 
+use crate::actions::Action;
 use crate::autosave;
 use crate::cameras::Cameras;
 use crate::control::Control;
 use crate::first_run::FirstRun;
+use crate::guide_fx::Effects;
 use crate::hint::FirstLight;
+use crate::menubar::MenuStyle;
 use crate::prefs::Prefs;
 use crate::project_io::Files;
 use crate::show_view::ShowState;
@@ -49,6 +52,12 @@ pub struct UiState {
     pub renaming: Option<(u32, String)>,
     /// Identify: until when each projector shows its test card.
     pub identify: HashMap<u32, f64>,
+    /// The Keyboard shortcuts overlay, its search text, and whether its search box got the
+    /// keyboard when it opened.
+    pub shortcuts_open: bool,
+    pub shortcuts_query: String,
+    pub shortcuts_focused: bool,
+    pub about_open: bool,
 }
 
 impl UiState {
@@ -156,6 +165,17 @@ pub struct App {
     pub(crate) now: f64,
     /// Off in headless tests, where output windows would be embedded in the editor.
     pub(crate) output_windows: bool,
+    /// Highlights on the projector guides (press pulses, nudge and identify flashes).
+    pub(crate) fx: Effects,
+    /// The native macOS menu bar, or menus in the top bar.
+    pub(crate) menu_style: MenuStyle,
+    /// Menu bar commands for the next frame, with the pasteboard text for a Paste while typing.
+    pub(crate) menu_queue: Vec<(Action, Option<String>)>,
+    #[cfg(target_os = "macos")]
+    pub(crate) native: Option<crate::native_menu::NativeMenu>,
+    /// The pasteboard's change count when last read, and whether it held Lumencast surfaces.
+    #[cfg(target_os = "macos")]
+    pub(crate) pasteboard: (isize, bool),
 }
 
 impl App {
@@ -174,6 +194,8 @@ impl App {
             None => (Project::default(), None),
         };
         let engine = Engine::new(&rs.device);
+        let mut fx = Effects::default();
+        fx.reduce_motion = prefs.reduce_motion;
         let mut st = EditorState::new(project, path);
         st.advanced = launch.advanced.unwrap_or(prefs.advanced);
         if launch.room {
@@ -204,6 +226,13 @@ impl App {
             stats: FrameStats::default(),
             now: 0.0,
             output_windows: true,
+            fx,
+            menu_style: MenuStyle::default(),
+            menu_queue: Vec::new(),
+            #[cfg(target_os = "macos")]
+            native: None,
+            #[cfg(target_os = "macos")]
+            pasteboard: (-1, false),
         };
         app.note_file();
         app.files.recovery = autosave::find_recovery(app.st.path.as_deref(), &app.data_dir);
@@ -231,7 +260,20 @@ impl App {
             View::Room => self.room.pointer(),
             View::Show => guides::Pointer::default(),
         };
-        self.engine.guides = guides::build(&self.st, &pointer);
+        let now = self.now;
+        self.fx.observe_press(pointer.pressed(), now);
+        self.fx.retain(now);
+        let frame = guides::Frame { fx: &self.fx, now, scale: self.prefs.guide_size.scale() };
+        self.engine.guides = guides::build(&self.st, &pointer, &frame);
+    }
+
+    /// Runs the menu bar commands queued since the last frame.
+    fn menu_commands(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        self.native_menu_frame(ctx);
+        for (action, paste) in std::mem::take(&mut self.menu_queue) {
+            self.menu_command(ctx, action, paste);
+        }
     }
 
     /// Renders every projector output (with the global blackout applied).
@@ -287,7 +329,8 @@ impl eframe::App for App {
         // While locked, nothing in this frame may change the project (blackout aside): any
         // change found at the end of the frame is put back.
         let guard = self.st.locked().then(|| self.st.project.clone());
-        self.keys(&ctx, now);
+        self.menu_commands(&ctx);
+        self.keys(&ctx);
         self.feed_engine(now);
 
         let r = Regions::new(ui.max_rect());
@@ -309,6 +352,8 @@ impl eframe::App for App {
         }
         self.popovers(&ctx);
         self.windows(&ctx);
+        self.about_window(&ctx);
+        self.shortcuts_overlay(&ctx);
         self.ui.toasts.show(&ctx, &mut self.st, PANEL_PADDING, r.bottom.top(), now);
         self.quit_dialog(&ctx);
         self.handle_dropped_files(&ctx);

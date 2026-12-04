@@ -10,6 +10,8 @@
 #
 # Then: open target/Lumencast.app --args show.ron
 #
+# docs/guide is copied into Contents/Resources/guide, so Help > User Guide works from the app.
+#
 # The bundle is assembled in a temporary folder next to the destination and moved into place
 # with mv, so a copy that is running right now is never overwritten: the old bundle is moved
 # aside to Lumencast.app.old (a still-running old copy keeps working from there).
@@ -28,7 +30,7 @@ while [ $# -gt 0 ]; do
             shift
             ;;
         -h | --help)
-            sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *) echo "error: unknown option '$1' (try --help)" >&2; exit 1 ;;
@@ -58,6 +60,8 @@ trap 'rm -rf "$staging"' EXIT
 app="$staging/Lumencast.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/lumencast"
+# The user guide, for Help > User Guide (the app looks in Contents/Resources/guide first).
+cp -R "$root/docs/guide" "$app/Contents/Resources/guide"
 
 # The icon: docs/logo.svg rendered at 1024 px, then every size iconutil wants.
 icon_png="$staging/icon-1024.png"

@@ -1,12 +1,15 @@
-//! The Backups… and Settings… windows from the project menu (design spec §3.1, §4.10).
+//! The Backups… and Settings… windows from the project menu (design spec §3.1, §4.10). Settings
+//! also holds the projector guide size and Reduce motion.
 
 use eframe::egui::{self, RichText};
 use lumencast_core::Project;
 
 use crate::app::App;
 use crate::autosave;
+use crate::prefs::GuideSize;
 use crate::project_io::show_in_folder;
 use crate::theme::*;
+use crate::widgets;
 
 impl App {
     pub fn windows(&mut self, ctx: &egui::Context) {
@@ -39,6 +42,23 @@ impl App {
                 }
                 if let Some(c) = &self.control {
                     ui.label(RichText::new(c.label()).font(mono()).color(TEXT_3));
+                }
+                ui.add_space(GAP_12);
+                widgets::overline(ui, "Projector guides");
+                let sizes: Vec<&str> = GuideSize::ALL.iter().map(|g| g.label()).collect();
+                let current = GuideSize::ALL.iter().position(|g| *g == self.prefs.guide_size);
+                widgets::labelled(ui, "Guide size", |ui| {
+                    if let Some(i) = widgets::segmented(ui, &sizes, current, egui::vec2(80.0, CONTROL_H)) {
+                        self.prefs.guide_size = GuideSize::ALL[i];
+                        self.prefs.save(&self.data_dir);
+                    }
+                });
+                ui.label(RichText::new("Large is easier to see on a far wall.").color(TEXT_3).font(caption()));
+                let mut reduce = self.prefs.reduce_motion;
+                if widgets::switch_row(ui, &mut reduce, "Reduce motion (no pulses or fades)").changed() {
+                    self.prefs.reduce_motion = reduce;
+                    self.fx.reduce_motion = reduce;
+                    self.prefs.save(&self.data_dir);
                 }
             });
         self.ui.settings_open = open;

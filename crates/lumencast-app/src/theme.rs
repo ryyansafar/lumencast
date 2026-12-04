@@ -41,18 +41,40 @@ pub const OUTLINE: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
 pub const OUTLINE_HALO: Color32 = Color32::from_rgb(0x00, 0x00, 0x00);
 /// Text drawn on a solid `DANGER` fill (the Blackout button when on).
 pub const ON_DANGER: Color32 = BG_0;
-/// Projector guides: the outline of the surfaces that are not selected.
-pub const GUIDE_OTHER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 96);
+/// Projector guides: the outline of the surfaces that are not selected, and of one under the
+/// mouse on the canvas.
+pub const GUIDE_OTHER: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 110);
+pub const GUIDE_HOVER: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
+/// Selected surfaces that are not the primary one (the primary is full `ACCENT`).
+pub const GUIDE_SELECTED: Color32 = Color32::from_rgba_unmultiplied_const(0x3C, 0xD6, 0xF5, 170);
+/// The tint over surfaces being dragged as a whole: 18 % accent.
+pub const GUIDE_TINT: Color32 = Color32::from_rgba_unmultiplied_const(0x3C, 0xD6, 0xF5, 46);
+/// Nudge and identify flashes (their alpha follows the flash).
+pub const GUIDE_FLASH: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
 
-// Projector guides, in projector pixels.
+// Projector guides, in reference pixels (a 1080-line raster at guide size Medium; the renderer
+// scales them to the projector).
 pub const GUIDE_OUTLINE: f32 = 2.0;
-pub const GUIDE_OTHER_OUTLINE: f32 = 1.0;
-pub const GUIDE_POINT_RADIUS: f32 = 7.0;
+pub const GUIDE_PRIMARY_OUTLINE: f32 = 3.0;
+pub const GUIDE_OTHER_OUTLINE: f32 = 1.5;
+pub const GUIDE_HOVER_OUTLINE: f32 = 2.5;
+/// The edges at the point being dragged, and an edge being hovered or dragged.
+pub const GUIDE_DRAG_EDGE: f32 = 4.0;
+pub const GUIDE_POINT_RADIUS: f32 = 9.0;
 pub const GUIDE_POINT_WIDTH: f32 = 2.0;
-/// The ring around the active point: 24 px across.
-pub const GUIDE_ACTIVE_RADIUS: f32 = 12.0;
-pub const GUIDE_ACTIVE_WIDTH: f32 = 1.5;
-pub const GUIDE_PEN_RADIUS: f32 = 5.0;
+/// A corner under the mouse: its ring grows, with a short crosshair on it.
+pub const GUIDE_HOVER_RADIUS: f32 = 14.0;
+pub const GUIDE_HOVER_WIDTH: f32 = 3.0;
+pub const GUIDE_CROSS_ARM: f32 = 30.0;
+/// The ring around the active point: 32 px across.
+pub const GUIDE_ACTIVE_RADIUS: f32 = 16.0;
+pub const GUIDE_ACTIVE_WIDTH: f32 = 2.0;
+/// How far the press pulse grows.
+pub const GUIDE_PULSE_RADIUS: f32 = 44.0;
+pub const GUIDE_PEN_RADIUS: f32 = 6.0;
+/// The pen's "close here" ring on the first point.
+pub const GUIDE_CLOSE_RADIUS: f32 = 22.0;
+pub const GUIDE_FLASH_WIDTH: f32 = 5.0;
 
 // Spacing (§5.3). Base unit 4; allowed gaps 4, 8, 12, 16, 24, 32.
 pub const GAP_4: f32 = 4.0;

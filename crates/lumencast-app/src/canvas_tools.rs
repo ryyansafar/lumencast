@@ -1,6 +1,6 @@
 //! The drawing tools of the canvas: Rectangle (drag from corner to corner) and Draw shape
 //! (click points; click the first point, double-click or Enter to finish, Backspace removes
-//! the last point, Esc cancels).
+//! the last point, Esc cancels; the keys come from the action registry).
 
 use eframe::egui::{self, CursorIcon};
 use glam::Vec2;
@@ -36,45 +36,43 @@ impl Canvas {
 
     pub(crate) fn pen_tool(&mut self, ui: &egui::Ui, resp: &egui::Response, frame: &Frame, st: &mut EditorState) {
         ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
-        // Keys typed into a text field (renaming, the console) are not drawing commands.
-        let typing = ui.ctx().egui_wants_keyboard_input();
-        let (enter, esc, back) = ui.input(|i| {
-            (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape), i.key_pressed(egui::Key::Backspace))
-        });
-        let (enter, esc, back) = (enter && !typing, esc && !typing, back && !typing);
-        if esc {
-            self.pen.clear();
-            st.status = "Drawing cancelled".into();
-        }
-        if back {
-            self.pen.pop();
-        }
-        let mut finish = enter;
+        // Enter, Backspace and Esc come through the action registry (PenFinish, PenUndo,
+        // PenCancel), so keys typed into a text field are never drawing commands.
         if resp.double_clicked() {
             // The second click of a double-click already added a duplicate point.
             if self.pen.len() >= 2 {
                 self.pen.pop();
             }
-            finish = true;
+            self.finish_pen(st);
         } else if resp.clicked() {
             if let Some(pos) = resp.interact_pointer_pos() {
                 let near_first = self.pen.first().is_some_and(|f| frame.to_screen(*f).distance(pos) < CLOSE_RADIUS);
                 if near_first && self.pen.len() >= 3 {
-                    finish = true;
+                    self.finish_pen(st);
                 } else {
                     self.pen.push(clamp_point(frame.to_norm(pos)));
                 }
             }
         }
-        if finish && self.pen.len() >= 3 {
-            st.checkpoint();
-            if let Ok(id) = st.project.add_polygon(st.projector, "", std::mem::take(&mut self.pen)) {
-                if let Some(s) = st.project.surface_mut(id) {
-                    s.name = format!("Shape {id}");
-                }
-                st.selection.select_only(id);
-                st.tool = Tool::Select;
-                st.status = format!("Added S{id}. Drag points to refine it.");
+    }
+
+    /// Enter, a click on the first point or a double-click: the pen's points become a surface
+    /// (with at least three of them), a mask with the Mask tool.
+    pub(crate) fn finish_pen(&mut self, st: &mut EditorState) {
+        if self.pen.len() < 3 {
+            return;
+        }
+        let mask = st.tool == Tool::Mask;
+        st.checkpoint();
+        if let Ok(id) = st.project.add_polygon(st.projector, "", std::mem::take(&mut self.pen)) {
+            if let Some(s) = st.project.surface_mut(id) {
+                s.name = format!("Shape {id}");
+            }
+            st.selection.select_only(id);
+            st.tool = Tool::Select;
+            st.status = format!("Added S{id}. Drag points to refine it.");
+            if mask {
+                crate::canvas::mask::made_a_mask(st, id);
             }
         }
     }

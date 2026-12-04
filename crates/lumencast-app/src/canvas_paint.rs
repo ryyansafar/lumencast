@@ -1,11 +1,14 @@
 //! Painting the canvas: the raster (image, test card, blackout veil, border), every surface's
-//! outline (selected ones in white over a black halo, design spec §4.7; masks hatched, on top),
-//! the handles of the surface being edited, the marquee and the drawing previews.
+//! outline (selected ones in white over a black halo, design spec §4.7; masks hatched, on top;
+//! the one under the mouse brighter, the ones being dragged tinted and flashes mirrored, like on
+//! the projectors), the handles of the surface being edited, the marquee and the drawing
+//! previews.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 use lumencast_core::Shape;
 
 use crate::canvas::{Canvas, Drag, Frame, Look, CLOSE_RADIUS, GRAB_RADIUS, HANDLE_HOVER_RADIUS, HANDLE_RADIUS};
+use crate::guide_fx::Kind;
 use crate::hint::crosses_itself;
 use crate::icons;
 use crate::state::EditorState;
@@ -29,10 +32,20 @@ impl Canvas {
         painter.rect_stroke(frame.rect, RADIUS_RASTER, Stroke::new(STROKE_HAIRLINE, border), egui::StrokeKind::Outside);
     }
 
-    pub(crate) fn paint_surfaces(&self, painter: &egui::Painter, frame: &Frame, st: &EditorState, hover: Option<Pos2>) {
+    pub(crate) fn paint_surfaces(
+        &self,
+        painter: &egui::Painter,
+        frame: &Frame,
+        st: &EditorState,
+        hover: Option<Pos2>,
+        look: &Look,
+    ) {
         let hovered = hover.and_then(|p| st.current().hit_test(frame.to_norm(p)));
         let edit = st.edit_surface();
         let picked = st.selected_points();
+        let moving = matches!(self.drag, Some(Drag::Move { .. }));
+        let flashes: Vec<(u32, f32)> =
+            [Kind::Nudge, Kind::Identify].into_iter().flat_map(|k| look.fx.surfaces(k, look.now)).collect();
         // Masks are drawn (and hit) over every content surface, so they are painted last.
         for s in st.current().draw_order() {
             let selected = st.selection.contains(s.id);
@@ -41,6 +54,12 @@ impl Canvas {
                 crate::masks::paint_mask(painter, &pts);
             }
             let folded = crosses_itself(s.shape.points());
+            if moving && selected && !s.locked {
+                fill(painter, &pts, ACCENT.gamma_multiply(0.18));
+            }
+            if let Some((_, level)) = flashes.iter().find(|(id, _)| *id == s.id) {
+                fill(painter, &pts, Color32::from_white_alpha((60.0 * level) as u8));
+            }
             if selected {
                 let color = if folded { WARN } else { OUTLINE };
                 painter.add(egui::Shape::closed_line(pts.clone(), Stroke::new(STROKE_SELECTION + 2.0, OUTLINE_HALO)));
@@ -48,6 +67,8 @@ impl Canvas {
             } else {
                 let color = if folded {
                     WARN
+                } else if hovered == Some(s.id) && !moving {
+                    Color32::from_white_alpha(220)
                 } else if s.enabled {
                     Color32::from_white_alpha(90)
                 } else {
@@ -140,4 +161,18 @@ impl Canvas {
             painter.add(egui::Shape::line(pts, stroke));
         }
     }
+}
+
+/// Fills the outline `pts` (any simple polygon, concave too).
+fn fill(painter: &egui::Painter, pts: &[Pos2], color: Color32) {
+    let v: Vec<glam::Vec2> = pts.iter().map(|p| glam::Vec2::new(p.x, p.y)).collect();
+    let mut mesh = egui::Mesh::default();
+    for t in lumencast_render::guides::triangulate(&v) {
+        let base = mesh.vertices.len() as u32;
+        for p in t {
+            mesh.colored_vertex(Pos2::new(p.x, p.y), color);
+        }
+        mesh.add_triangle(base, base + 1, base + 2);
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }

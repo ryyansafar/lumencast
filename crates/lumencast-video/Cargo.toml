@@ -1,0 +1,30 @@
+[package]
+name = "lumencast-video"
+description = "Video file playback (hardware decoded) for lumencast projection content"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+default = []
+# Reserved: an FFmpeg backend for Windows and Linux. Not implemented yet; without it those
+# platforms build a stub whose `VideoPlayer::open` returns `VideoError::Unsupported`.
+ffmpeg = []
+
+[dependencies]
+log.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSArray", "NSDictionary", "NSValue", "NSError", "NSObject"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-media", "objc2-core-video", "objc2-core-foundation", "AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVVideoSettings"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "objc2", "objc2-core-video", "CMBase", "CMTime", "CMTimeRange", "CMSampleBuffer", "CMFormatDescription"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "objc2", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFString", "CFDictionary", "CFCGTypes"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+# getrusage, for the CPU figures in examples/bench_video.rs.
+libc = "0.2"

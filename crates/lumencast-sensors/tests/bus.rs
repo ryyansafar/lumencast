@@ -106,7 +106,12 @@ fn osc_round_trip() {
     s.send_to(&people, addr).unwrap();
     s.send_to(&msg("/lumencast/value/knob", vec![0.75f32.into()]), addr).unwrap();
     s.send_to(b"garbage that is not osc", addr).unwrap();
-    let snap = wait_for(&bus, "osc", |s| s.people.len() == 1 && s.value("touchdesigner", "knob").is_some());
+    // Wait for all three datagrams (the garbage one too), so a busy machine can't race the count.
+    let snap = wait_for(&bus, "osc", |s| {
+        s.people.len() == 1
+            && s.value("touchdesigner", "knob").is_some()
+            && s.device("touchdesigner").is_some_and(|d| d.bad_messages == 1)
+    });
     let td = snap.device("touchdesigner").unwrap();
     assert_eq!((td.transport, td.messages, td.bad_messages), (Transport::Osc, 2, 1));
     assert_eq!(snap.people[0].people[0].id, 4);

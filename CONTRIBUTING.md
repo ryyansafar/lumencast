@@ -54,6 +54,7 @@ cargo test --workspace
 - `lumencast-camera`: webcam capture (nokhwa: AVFoundation, Media Foundation, V4L2) on background threads, keeping only the newest frame, plus the movement meter used by React to movement. `network.rs` and `mjpeg.rs` add network cameras: a camera name starting with `http://` is an MJPEG stream or still-picture address (ESP32-CAM, phone apps), with the same `Camera` API and statuses. No GPU or UI code.
 - `lumencast-sensors`: the sensor bus. JSON lines on UDP 9100, a WebSocket on 9101 and OSC on UDP 9000 feed a device registry (Live / Silent / Error, mounts) that the host reads with `SensorBus::snapshot()` each frame; `PeopleMerger` merges people from every source in room metres. The wire format is `crates/lumencast-sensors/PROTOCOL.md`: change it there first, and keep it backwards compatible.
 - `firmware/`: PlatformIO projects for the ESP32 sensors (LD2450 radar, ESP32-CAM, generic sensor node) sharing `firmware/lib/Lumencast`. See `firmware/README.md`.
+- `lumencast-video`: video file playback (macOS: AVFoundation, hardware decoding; other platforms build a stub that reports "unsupported"). `VideoPlayer` decodes on its own thread and `latest_frame()` hands over the frame due on its playback clock (loop, once, ping-pong, 0.1 to 4x), the same RGBA layout as camera frames; `frame_at` decodes one exact frame for offline renders. Bundled looping sample clips live in `crates/lumencast-video/assets/videos/`. No GPU or UI code; see `crates/lumencast-video/README.md`.
 - `lumencast-app`: egui editor, laid out as in `design/DESIGN_SPEC.md` §4.
   - `app.rs` holds the app state, the window regions and the frame loop; `main.rs` only starts it.
   - `theme.rs` has every colour, size and radius token and the egui style; `widgets.rs` the small shared widgets. Do not use colour literals elsewhere. Fonts (Space Grotesk, JetBrains Mono, a Phosphor icon subset) and their licences are in `assets/` (see `assets/README-fonts.txt`).
@@ -125,6 +126,12 @@ Agents and the console: `select 1 2 3`, `select all|none|invert` (editor only, n
 - No hardware needed: `cargo run -p lumencast-sensors --example simulate` sends fake radar people, poses, distances and touches to 127.0.0.1:9100, and `--example listen` prints what the bus receives (also handy with real ESP32s).
 - Bus tests use ephemeral ports on 127.0.0.1 (`BusConfig::local_ephemeral()`); never bind the default ports in tests.
 - Firmware: `pio run` in each `firmware/*` project. The LD2450 parser and the JSON writer have host tests (`firmware/README.md`).
+
+### Video
+
+- `cargo test -p lumencast-video` runs the scheduling tests everywhere and the real decoding tests (`tests/playback.rs`) on macOS; they write their small fixture clips to `target/tmp`.
+- The sample clips are generated, never downloaded: `cargo run --release -p lumencast-video --example make_samples`. Keep each under 3 MB.
+- `cargo run --release -p lumencast-video --example bench_video` measures how many 1080p30 streams the machine sustains.
 
 ## Licences
 

@@ -56,7 +56,7 @@ pub fn blackout_button(ui: &mut egui::Ui, rect: Rect, on: bool) -> egui::Respons
         p.rect_stroke(rect, RADIUS_CONTROL, Stroke::new(STROKE_HAIRLINE, DANGER), egui::StrokeKind::Inside);
     }
     let text = Pos2::new(rect.center().x - 12.0, rect.center().y);
-    p.text(text, Align2::CENTER_CENTER, label, egui::FontId::new(SIZE_BODY, bold()), text_color);
+    p.text(text, Align2::CENTER_CENTER, label, egui::FontId::new(SIZE_BODY, semibold()), text_color);
     widgets::keycap(p, Pos2::new(rect.right() - 20.0, rect.center().y), "B", text_color);
     resp.on_hover_text(format!("Black out every projector now (B or {}B). Press again to bring the light back.", cmd()))
 }
@@ -249,7 +249,7 @@ impl App {
 /// The `?` button: Keyboard Shortcuts, User Guide and Report a Problem.
 fn help_button(ui: &mut egui::Ui) -> Option<Action> {
     let mut chosen = None;
-    let text = RichText::new("?").font(egui::FontId::new(SIZE_EMPHASIS, bold())).color(TEXT_2);
+    let text = RichText::new("?").font(egui::FontId::new(SIZE_EMPHASIS, semibold())).color(TEXT_2);
     let resp = ui.scope(|ui| {
         ui.visuals_mut().widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
         ui.spacing_mut().button_padding = Vec2::new(GAP_8, 6.0);

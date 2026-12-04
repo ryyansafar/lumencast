@@ -1,39 +1,40 @@
 //! Icons used in the editor's labels: a subset of the Phosphor icon font (MIT, see
 //! `assets/LICENSE-phosphor.txt`), installed as a fallback in every font family by
-//! `theme::fonts`, so icons render the same on every machine. The constants are the spec's
+//! `theme::fonts`, so icons render the same on every machine. They are remapped to
+//! U+F000..U+F01D because Inter uses Phosphor's original private-use range. The constants are the spec's
 //! fixed icon vocabulary (§5.4), so some are not used yet.
 #![allow(dead_code)]
 
-pub const UNDO: &str = "\u{E038}";
-pub const REDO: &str = "\u{E036}";
-pub const ADJUST: &str = "\u{E1DC}";
-pub const RECTANGLE: &str = "\u{E3F0}";
-pub const DRAW: &str = "\u{E3B4}";
-pub const POLYGON: &str = "\u{E6D0}";
-pub const WARNING: &str = "\u{E4E0}";
-pub const CAMERA: &str = "\u{E10E}";
-pub const CARET_DOWN: &str = "\u{E136}";
-pub const CARET_RIGHT: &str = "\u{E13A}";
-pub const CHECK: &str = "\u{E182}";
-pub const CHECK_CIRCLE: &str = "\u{E184}";
-pub const COPY: &str = "\u{E1CA}";
-pub const CUBE: &str = "\u{E1DA}";
-pub const DOTS_THREE: &str = "\u{E1FE}";
-pub const EYE: &str = "\u{E220}";
-pub const EYE_SLASH: &str = "\u{E224}";
-pub const FOLDER_OPEN: &str = "\u{E256}";
-pub const GEAR: &str = "\u{E270}";
-pub const GRID: &str = "\u{E296}";
-pub const IMAGE: &str = "\u{E2CA}";
-pub const LOCK: &str = "\u{E2FA}";
-pub const LOCK_OPEN: &str = "\u{E306}";
-pub const MONITOR: &str = "\u{E32E}";
-pub const PLUGS_CONNECTED: &str = "\u{EB5A}";
-pub const PLUS: &str = "\u{E3D4}";
-pub const PROJECTOR_SCREEN: &str = "\u{E658}";
-pub const ROBOT: &str = "\u{E762}";
-pub const WAVEFORM: &str = "\u{E802}";
-pub const X: &str = "\u{E4F6}";
+pub const UNDO: &str = "\u{F000}";
+pub const REDO: &str = "\u{F001}";
+pub const ADJUST: &str = "\u{F002}";
+pub const RECTANGLE: &str = "\u{F003}";
+pub const DRAW: &str = "\u{F004}";
+pub const POLYGON: &str = "\u{F005}";
+pub const WARNING: &str = "\u{F006}";
+pub const CAMERA: &str = "\u{F007}";
+pub const CARET_DOWN: &str = "\u{F008}";
+pub const CARET_RIGHT: &str = "\u{F009}";
+pub const CHECK: &str = "\u{F00A}";
+pub const CHECK_CIRCLE: &str = "\u{F00B}";
+pub const COPY: &str = "\u{F00C}";
+pub const CUBE: &str = "\u{F00D}";
+pub const DOTS_THREE: &str = "\u{F00E}";
+pub const EYE: &str = "\u{F00F}";
+pub const EYE_SLASH: &str = "\u{F010}";
+pub const FOLDER_OPEN: &str = "\u{F011}";
+pub const GEAR: &str = "\u{F012}";
+pub const GRID: &str = "\u{F013}";
+pub const IMAGE: &str = "\u{F014}";
+pub const LOCK: &str = "\u{F015}";
+pub const LOCK_OPEN: &str = "\u{F016}";
+pub const MONITOR: &str = "\u{F017}";
+pub const PLUGS_CONNECTED: &str = "\u{F018}";
+pub const PLUS: &str = "\u{F019}";
+pub const PROJECTOR_SCREEN: &str = "\u{F01A}";
+pub const ROBOT: &str = "\u{F01B}";
+pub const WAVEFORM: &str = "\u{F01C}";
+pub const X: &str = "\u{F01D}";
 
 pub const ALL: [&str; 30] = [
     UNDO,

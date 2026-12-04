@@ -1,6 +1,8 @@
 phosphor-subset.ttf is a subset of Phosphor.ttf (Phosphor Icons, Regular weight) as shipped
 in the egui-phosphor 0.14.0 crate, reduced with fonttools' pyftsubset to the icons the
-Lumencast editor uses (U+E036, U+E038, U+E10E, U+E136, U+E13A, U+E182, U+E184, U+E1CA,
+Lumencast editor uses, then remapped to U+F000..U+F01D so they do not collide with
+Inter's private-use alternate glyphs. Original codepoints:
+(U+E036, U+E038, U+E10E, U+E136, U+E13A, U+E182, U+E184, U+E1CA,
 U+E1DA, U+E1DC, U+E1FE, U+E220, U+E224, U+E256, U+E270, U+E296, U+E2CA, U+E2FA, U+E306,
 U+E32E, U+E3B4, U+E3D4, U+E3F0, U+E4E0, U+E4F6, U+E658, U+E6D0, U+E762, U+E802, U+EB5A).
 

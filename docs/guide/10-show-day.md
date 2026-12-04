@@ -1,0 +1,144 @@
+# Show day
+
+Everything that keeps a show safe: the locked Show view, Blackout, autosave, backups, recovery, a printable checklist, and what to do when something goes wrong.
+
+Contents: [Show view](#the-show-view-lock) · [Blackout](#blackout) · [Autosave, backups, recovery](#autosave-backups-and-recovery) · [Revert calibration](#revert-calibration) · [Health](#health) · [Checklist](#pre-show-checklist) · [Runbook](#something-went-wrong-runbook)
+
+## The Show view (lock)
+
+Show is a locked screen for the performance. Nothing can be changed by accident, and everything you need stays reachable.
+
+**Enter:** click **Show** in the top bar, or press **3**. There is no confirmation. On the way in, Lumencast autosaves your work and, if the project has a file, makes a backup.
+
+**What you see:** the word SHOW, "Locked", and a running time (`Running 00:12:40`). Under them is a live thumbnail of every projector with its name and state, for example `LIVE · EPSON PJ · 1920×1080`. A projector whose display is missing reads `MISSING · waiting for EPSON PJ`. With Advanced on, each thumbnail also shows its frame rate and frame time. The bottom bar shows the health, for example `All good · camera FaceTime HD Camera · 30 fps`.
+
+**What is locked:** editing of any kind, Delete, drawing, Undo and Redo, **Open…**, **New**, **Backups…**, drag and drop, the command field, and the **Settings…** window. Pressing **Esc** on a projector's output does nothing, and its window cannot be closed. Trying a locked action shows "The show is locked. Hold Unlock (or press ⌘L) to make changes." in the bottom bar. If you close the editor window, Lumencast asks **Stop the show and quit?** with **Keep running** and **Quit**.
+
+**What still works:** **Blackout** (button, **B**, **⌘B**), looking at the thumbnails, and saving with **⌘S**.
+
+**Leave:** hold **Hold to unlock** for about a second (a ring fills), or press **⌘L**. You return to the Map view. ⌘L also works while one of the projector windows has the keyboard.
+
+![The locked Show view](../../design/screenshots/10_show_locked.png)
+
+Other programs that control Lumencast (the command line's `send`, MCP) can only read, take snapshots and use Blackout while the show is locked. The bottom bar says "Agents: read-only". See [Agents and MCP](12-ai-agents-mcp.md).
+
+## Blackout
+
+Blackout turns every projector black immediately. It is the panic button. It works in every view, including a locked Show.
+
+- Click **BLACKOUT** in the top bar, or press **B** (when you are not typing in a text field), or **⌘B** (always, even while typing). Press again to bring the light back.
+- It also works from a projector's own output window: click it and press B.
+- While it is on, the button reads **BLACKOUT ON**, a red line runs along the top of the window, every chip says **Blackout**, and the canvas shows the word BLACKOUT. The hint says "Blackout is on. Press B to bring the light back."
+- The **Black out this projector** switch in a chip's output popover blacks out one projector only.
+- Blackout is never saved in the project, and Undo does not touch it. Lumencast always starts with the light on, even after a crash.
+- Projector guides are hidden while blacked out.
+
+There is no fade. It applies on the next frame.
+
+![Blackout](../../design/screenshots/11_blackout.png)
+
+## Autosave, backups, and recovery
+
+**Autosave.** While you have unsaved changes, Lumencast writes a copy beside your project every 30 seconds, called `show.ron.autosave` (an untitled project's autosave goes in the app's data folder). It also autosaves when the show starts, when you open another project, and when you quit with unsaved work. The real file is only ever written by **Save** (⌘S). The button reads **Save** when there are unsaved changes and **Saved** when there are none, and the project name shows a dot (`show.ron •`) while unsaved.
+
+**Backups.** Every Save, and every entry into Show, copies the file that is on disk into a folder beside it, named `show.backups`, as `show 2026-12-15 21-03-10.ron`. It does nothing if the file is the same as the newest backup, and only the newest 30 are kept. The very first Save of a new project has no earlier file, so it makes no backup. After a save the status line says "Saved 21:04 · Backup made".
+
+To look at backups: project menu (the file name at the top left), **Backups…**. Each row shows the time, a summary such as `2 projectors · 5 surfaces`, **Open copy** (opens it as a new untitled project, leaving your project alone) and **Show in folder**.
+
+**Recovery.** If Lumencast closes without saving (a crash, power cut), the next time you open the project a bar under the outputs strip says: "Lumencast closed without saving. Restore your work from 21:07?" with **Restore** and **Discard**. **Restore** brings your work back, marked unsaved. **Discard** deletes the autosave. Nothing else is blocked while the bar is up.
+
+**Changed outside Lumencast.** If another program changes the project file while it is open, a bar says "show.ron was changed outside Lumencast." with **Reload** and **Keep mine**. Keep mine marks your version unsaved, so the next Save overwrites the file.
+
+## Revert calibration
+
+If a projector was bumped and its corners are off, you can put back one projector's corner positions from an earlier backup without touching anything else:
+
+1. Click the projector's chip to open its output popover.
+2. Click **Revert calibration…**.
+3. Choose a backup from the list (newest first, by time). Hovering says "Restore only this projector's points."
+4. A toast says "P2 calibration restored from 21:03" with **Undo**.
+
+Only the shapes (points) of that projector's surfaces are replaced, matched by surface id. Looks, other projectors and new surfaces are left alone. If nothing differs, the status line says "P2 already matches that backup". If the project has never been saved, the list says "Save the project first; a backup is made on every Save." It is one undo step.
+
+To use this on the day, save a good calibration the evening before.
+
+## Health
+
+The **Health** pill at the right of the outputs strip lists what Lumencast can check: missing displays, mirrored displays, a slow output, a missing camera, unsaved changes older than 4 minutes, autosave failures. The bar under the strip also warns about a missing display. See [Projectors and outputs](03-projectors-and-outputs.md#the-health-pill). The pill is not shown in the Show view, but the bottom bar shows its first item there.
+
+Note: "Changes not saved for 4 minutes" counts time since the first unsaved change. Autosave does not clear it, because autosave never overwrites your real file.
+
+## Pre-show checklist
+
+Print this page or copy this list.
+
+**Days before**
+
+- [ ] The show runs from a **cable** (HDMI), not AirPlay.
+- [ ] The projector's **keystone is off** and its **native resolution** is set.
+- [ ] Each projector shows `· matches display` in its output popover.
+- [ ] Run the whole show from the **app bundle** on the show computer (macOS) and accept the camera prompt there.
+- [ ] Pictures used by surfaces are in the project's folder, and Look shows no "can't be found".
+- [ ] A copy of the whole project folder is on a USB stick and a second computer.
+
+**At the venue**
+
+- [ ] Projector and camera mounted and fixed; cables taped down.
+- [ ] Display set to **Extended**, not mirrored; the Health pill reads **All good**.
+- [ ] Mains power connected; computer set not to sleep; screen saver off; notifications off.
+- [ ] Press **Identify** on each projector and check the picture fills the right area.
+- [ ] Re-check each surface's corners against the wall with **Guides on projector** on. Turn guides off (**G**) to see the result.
+- [ ] Walk in front of the camera; the meter and the wall react as expected.
+- [ ] Press **BLACKOUT** and press it again. Test **B** with the main window in front.
+- [ ] **Save** (⌘S) and check the button reads **Saved**.
+
+**Just before the doors open**
+
+- [ ] Press **Show**. Check each thumbnail says `LIVE` (or the state you expect).
+- [ ] Know where the Blackout key is and who presses it.
+- [ ] Keep a second window or sheet with this runbook open.
+
+## Something went wrong: runbook
+
+Stay calm. If the picture is wrong or embarrassing, press **B** first. You can bring the light back in a second.
+
+### The projector disconnected
+
+- The chip turns amber and says **Missing**; the Show thumbnail says `MISSING · waiting for NAME`. No dialog appears.
+- That projector's picture shows in a small preview window on the laptop meanwhile.
+- Reconnect the cable. Lumencast checks the displays every few seconds and the picture should go full screen again by itself. If it does not within about 10 seconds, unlock (hold **Hold to unlock**), open the chip, and choose the display again under **Send to**.
+- If the cable or projector is gone for good, press **B** to cover the preview window, and carry on without it.
+
+### The camera stopped
+
+- The surface holds its last picture, and reacting surfaces fall back to their rest level. Lumencast tries to reopen the camera every 2 seconds.
+- Check the USB cable and replug the camera. The Health line reads `Camera "NAME" is not available.` until it returns.
+- If it does not come back, unlock, open **Look**, and pick the camera again. Check **System Settings → Privacy & Security → Camera**.
+- The show can continue: set the surface to a **Pattern** instead.
+
+### The app crashed
+
+1. Open Lumencast again (from the app bundle on macOS). It opens your last project.
+2. If the bar says "Lumencast closed without saving. Restore your work from 21:07?", press **Restore**.
+3. Press **Show** again. Lumencast always starts unlocked and with the light on.
+4. Between crash and recovery, the projector shows nothing from Lumencast. Keep a plain black desktop background, so the audience sees black, not your desktop.
+
+### The menu bar or Dock shows on the projector
+
+- Lumencast makes the projector window full screen on that display after a moment, and keeps trying. Wait a few seconds.
+- If it stays, unlock, open the chip and choose the display again under **Send to**, which reopens the window.
+- On macOS, the setting System Settings, Desktop & Dock, Displays have separate Spaces (the exact name varies by macOS version) can affect full-screen windows on a second display. This is a general macOS setting, not something Lumencast controls.
+
+### The picture is on the wrong display
+
+Unlock, open the chip and under **Send to** choose the right display. If the projector picture covers your laptop instead, press **Esc** on it (unlocked): it moves to a preview window. See [Troubleshooting](troubleshooting.md#output-on-the-wrong-screen).
+
+### Corners are off after a knock
+
+Unlock, then **Revert calibration…** from the chip, or nudge the corners with the arrow keys. See above.
+
+### Nothing in this list helps
+
+Press **B**. Quit and reopen. Use the backup folder, or `lumencast-cli run show.ron` as a fallback player (see [Command line](11-command-line.md)). Have the second computer ready if the show is important.
+
+Next: [Command line](11-command-line.md).

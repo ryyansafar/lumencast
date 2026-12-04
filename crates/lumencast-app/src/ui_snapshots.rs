@@ -260,4 +260,68 @@ fn ui_snapshots() {
         h.run_steps(4);
         save(&mut h, "13_output_popover.png");
     }
+
+    // 18. Look with Source = Scene: the left panel scrolled down to the Viewer block.
+    {
+        let mut h = sample_harness(false);
+        command(&mut h, "source 1 scene window");
+        command(&mut h, "size 1 3 1.7");
+        h.run_steps(3);
+        h.event(egui::Event::PointerMoved(egui::pos2(150.0, 700.0)));
+        for _ in 0..8 {
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -150.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(2);
+        }
+        h.run_steps(6);
+        save(&mut h, "18_look_scene.png");
+    }
+
+    // 19. A mask over the box in front of the wall (selected), the wall showing a scene.
+    {
+        let mut h = sample_harness(false);
+        command(&mut h, "source 1 scene tunnel");
+        command(&mut h, "role 2 mask");
+        h.state_mut().st.select_surface(Some(2));
+        h.run_steps(5);
+        save(&mut h, "19_canvas_mask.png");
+    }
+
+    // 20 and 21. The 3D room with the viewer of the wall's scene, then seen from that viewer.
+    {
+        let mut h = sample_harness(false);
+        command(&mut h, "source 1 scene window");
+        h.state_mut().st.view = View::Room;
+        h.state_mut().st.selection.clear();
+        h.run_steps(6);
+        save(&mut h, "20_room_viewer.png");
+        h.state_mut().room.from_viewer = true;
+        h.run_steps(6);
+        save(&mut h, "21_room_from_viewer.png");
+    }
+
+    // Each scene as the projector shows it, on a full-raster wall 3.2 x 1.8 m.
+    {
+        let dir = out_dir().join("scenes");
+        std::fs::create_dir_all(&dir).expect("could not create design/screenshots/scenes");
+        let mut h = harness(false, false);
+        h.state_mut().open_sample(sample::one_wall(), None, false);
+        close_output_windows(&mut h);
+        command(&mut h, "points 1 0 0 1 0 1 1 0 1");
+        command(&mut h, "size 1 3.2 1.8");
+        for preset in lumencast_core::ScenePreset::ALL {
+            command(&mut h, &format!("source 1 scene {}", preset.key()));
+            h.run_steps(3);
+            let app = h.state();
+            let out = app.engine.clean_output(app.st.projector).expect("rendered");
+            let path = dir.join(format!("{}.png", preset.key()));
+            lumencast_render::snapshot::save_png(&app.rs.device, &app.rs.queue, out, &path).unwrap();
+            println!("wrote {}", path.display());
+        }
+    }
 }

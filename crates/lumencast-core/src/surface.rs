@@ -7,6 +7,7 @@
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
+use crate::scene::{QuickPlacement, DEFAULT_WALL_WIDTH};
 pub use crate::source::{React, ReactTarget, Source, SourceKind};
 
 pub const COORD_MIN: f32 = -0.5;
@@ -43,22 +44,101 @@ pub struct Surface {
     /// still be selected from the list). Older files have none.
     #[serde(default)]
     pub locked: bool,
+    /// Content (shows its source) or mask (black over everything). Older files: content.
+    #[serde(default)]
+    pub role: Role,
+    /// Real size and viewer position, used by Scene sources. Older files: the defaults.
+    #[serde(default)]
+    pub world: QuickPlacement,
+}
+
+/// What a surface does on its projector.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Role {
+    /// Shows its source.
+    #[default]
+    Content,
+    /// Pure black, drawn over every content surface of its projector whatever the list order:
+    /// keeps light off objects in front of the wall. Its source settings are kept but unused.
+    Mask,
+}
+
+impl Role {
+    pub fn label(self) -> &'static str {
+        match self {
+            Role::Content => "content",
+            Role::Mask => "mask",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Role> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "content" | "surface" | "normal" => Some(Role::Content),
+            "mask" => Some(Role::Mask),
+            _ => None,
+        }
+    }
 }
 
 impl Surface {
+    pub fn is_mask(&self) -> bool {
+        self.role == Role::Mask
+    }
+
     /// The camera this surface needs, if any: the camera it shows, or the one that drives React
-    /// (React does nothing on images). `Some(None)` means the first camera found.
+    /// (React does nothing on images). `Some(None)` means the first camera found. Masks need
+    /// none.
     pub fn camera(&self) -> Option<Option<&str>> {
+        if self.is_mask() {
+            return None;
+        }
         match (&self.source.kind, &self.react) {
             (SourceKind::Camera { device, .. }, _) => Some(device.as_deref()),
-            (SourceKind::Pattern, Some(r)) => Some(r.device.as_deref()),
+            (SourceKind::Pattern | SourceKind::Scene { .. }, Some(r)) => Some(r.device.as_deref()),
             _ => None,
         }
     }
 
-    /// React settings that take effect with the current source (none for images).
+    /// React settings that take effect with the current source (none for images and masks).
     pub fn active_react(&self) -> Option<&React> {
-        self.react.as_ref().filter(|_| !matches!(self.source.kind, SourceKind::Image { .. }))
+        self.react.as_ref().filter(|_| !self.is_mask() && !matches!(self.source.kind, SourceKind::Image { .. }))
+    }
+
+    /// Width / height of the surface as drawn on its projector's image (`projector_aspect` is
+    /// that image's width / height). Quads average their opposite edges; drawn shapes use their
+    /// bounding box. Kept within 0.1..10.
+    pub fn image_aspect(&self, projector_aspect: f32) -> f32 {
+        let scale = Vec2::new(projector_aspect.max(0.01), 1.0);
+        let pts: Vec<Vec2> = self.shape.points().iter().map(|p| *p * scale).collect();
+        let (w, h) = match (&self.shape, pts.as_slice()) {
+            (Shape::Quad { .. }, [tl, tr, br, bl]) => {
+                ((tr.distance(*tl) + br.distance(*bl)) * 0.5, (bl.distance(*tl) + br.distance(*tr)) * 0.5)
+            }
+            _ => {
+                let lo = pts.iter().copied().fold(Vec2::splat(f32::MAX), Vec2::min);
+                let hi = pts.iter().copied().fold(Vec2::splat(f32::MIN), Vec2::max);
+                (hi.x - lo.x, hi.y - lo.y)
+            }
+        };
+        let aspect = w / h;
+        if aspect.is_nan() {
+            1.0
+        } else {
+            aspect.clamp(0.1, 10.0)
+        }
+    }
+
+    /// The surface's real width and height in metres: the Quick placement size, or 3 m wide
+    /// with the height its shape on the projector image suggests.
+    pub fn wall_size(&self, projector_aspect: f32) -> [f32; 2] {
+        self.world
+            .size
+            .unwrap_or_else(|| [DEFAULT_WALL_WIDTH, DEFAULT_WALL_WIDTH / self.image_aspect(projector_aspect)])
+    }
+
+    /// The viewer's eye in the surface-local frame (see [`crate::scene`]).
+    pub fn eye(&self, projector_aspect: f32) -> [f32; 3] {
+        self.world.viewer.eye(self.wall_size(projector_aspect))
     }
 }
 

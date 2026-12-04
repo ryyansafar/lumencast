@@ -4,11 +4,14 @@
 //! With several surfaces selected the controls show the primary (the one picked last), the
 //! header reads `Look · 3 surfaces` and names the values that differ ("Mixed: …"), and a change
 //! is copied to every selected surface (only the value that was changed; see [`apply_change`]).
+//! That covers the Scene settings and the Viewer block too. A mask has no look: the section
+//! explains it and offers Make content.
 
 use eframe::egui::{self, RichText, Vec2};
-use lumencast_core::{Pattern, Shape, Source, SourceKind, Surface};
+use lumencast_core::{Pattern, Role, ScenePreset, Shape, Source, SourceKind, Surface};
 
 use crate::hint::point_name;
+use crate::scene_ui;
 use crate::source_ui::{self, SourceEnv};
 use crate::state::EditorState;
 use crate::theme::*;
@@ -27,10 +30,21 @@ fn uses_colours(p: Pattern) -> usize {
 /// A look value of a surface, as text that can be compared.
 type LookValue = fn(&Surface) -> String;
 
+/// The scene settings of a surface showing a Scene.
+fn scene_of(s: &Surface) -> Option<(ScenePreset, f32, f32, f32)> {
+    match s.source.kind {
+        SourceKind::Scene { preset, depth, punch, light } => Some((preset, depth, punch, light)),
+        _ => None,
+    }
+}
+
 /// The look values that differ between the selected surfaces, by their label in this section.
+/// Scene settings and the Viewer block are compared between the surfaces showing a scene only
+/// (the others have none; "Source" already says they differ).
 pub fn mixed(surfaces: &[&Surface]) -> Vec<&'static str> {
-    let differs = |f: LookValue| surfaces.windows(2).any(|w| f(w[0]) != f(w[1]));
-    let checks: [(&'static str, LookValue); 7] = [
+    let differs = |list: &[&Surface], f: LookValue| list.windows(2).any(|w| f(w[0]) != f(w[1]));
+    let checks: [(&'static str, LookValue); 8] = [
+        ("Mask", |s| s.is_mask().to_string()),
         ("Source", |s| s.source.kind.label().into()),
         ("Pattern", |s| format!("{:?}", s.source.pattern)),
         ("Colours", |s| format!("{:?}{:?}", s.source.color_a, s.source.color_b)),
@@ -39,7 +53,48 @@ pub fn mixed(surfaces: &[&Surface]) -> Vec<&'static str> {
         ("Size", |s| s.source.scale.to_string()),
         ("React to movement", |s| format!("{:?}", s.react)),
     ];
-    checks.iter().filter(|(_, f)| differs(*f)).map(|(label, _)| *label).collect()
+    let scenes: Vec<&Surface> = surfaces.iter().copied().filter(|s| scene_of(s).is_some()).collect();
+    let scene_checks: [(&'static str, LookValue); 6] = [
+        ("Scene", |s| format!("{:?}", scene_of(s).map(|v| v.0))),
+        ("Depth", |s| format!("{:?}", scene_of(s).map(|v| v.1))),
+        ("Punch", |s| format!("{:?}", scene_of(s).map(|v| v.2))),
+        ("Light", |s| format!("{:?}", scene_of(s).map(|v| v.3))),
+        ("Wall size", |s| format!("{:?}", s.world.size)),
+        ("Viewer", |s| format!("{:?}", s.world.viewer)),
+    ];
+    let plain = checks.iter().filter(|(_, f)| differs(surfaces, *f));
+    let scene = scene_checks.iter().filter(|(_, f)| differs(&scenes, *f));
+    plain.chain(scene).map(|(label, _)| *label).collect()
+}
+
+/// Copies the source kind that changed from `b` to `a` onto `t`: whole, except that a scene
+/// setting changed on a scene only changes that setting of a target showing a scene too (so
+/// the targets keep their own scene, depth, punch and light).
+fn apply_kind(b: &SourceKind, a: &SourceKind, t: &mut SourceKind) {
+    if a == b {
+        return;
+    }
+    match (b, a, t) {
+        (
+            SourceKind::Scene { preset: bp, depth: bd, punch: bu, light: bl },
+            SourceKind::Scene { preset: ap, depth: ad, punch: au, light: al },
+            SourceKind::Scene { preset, depth, punch, light },
+        ) => {
+            if ap != bp {
+                *preset = *ap;
+            }
+            if ad != bd {
+                *depth = *ad;
+            }
+            if au != bu {
+                *punch = *au;
+            }
+            if al != bl {
+                *light = *al;
+            }
+        }
+        (_, a, t) => *t = a.clone(),
+    }
 }
 
 /// Copies what changed between `before` and `after` (the primary surface, as edited here) onto
@@ -52,11 +107,25 @@ pub fn apply_change(before: &Surface, after: &Surface, target: &mut Surface) {
     if after.react != before.react {
         target.react = after.react.clone();
     }
+    if after.role != before.role {
+        target.role = after.role;
+    }
+    if after.world.size != before.world.size {
+        target.world.size = after.world.size;
+    }
+    let (bv, av, tv) = (&before.world.viewer, &after.world.viewer, &mut target.world.viewer);
+    if av.distance != bv.distance {
+        tv.distance = av.distance;
+    }
+    if av.height != bv.height {
+        tv.height = av.height;
+    }
+    if av.offset != bv.offset {
+        tv.offset = av.offset;
+    }
     let (b, a) = (&before.source, &after.source);
     let t = &mut target.source;
-    if a.kind != b.kind {
-        t.kind = a.kind.clone();
-    }
+    apply_kind(&b.kind, &a.kind, &mut t.kind);
     if a.pattern != b.pattern {
         t.pattern = a.pattern;
     }
@@ -111,6 +180,16 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, preview: Option<egui::Textu
     } else {
         widgets::overline(ui, &format!("Look · {}", s.name));
     }
+    if s.is_mask() {
+        mask_look(ui, &mut s);
+        if st.advanced {
+            widgets::hairline(ui, GAP_12);
+            widgets::overline(ui, "Advanced");
+            points_table(ui, &mut s, st.current().width, st.current().height);
+        }
+        commit(ui, st, &before, s, &others);
+        return;
+    }
     match preview {
         Some(tex) => {
             let image =
@@ -125,9 +204,11 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, preview: Option<egui::Textu
     let picking_image = source_ui::source_row(ui, &mut s, env);
     let project_dir = st.path.as_deref().and_then(std::path::Path::parent);
     let shown = if picking_image { "Image" } else { s.source.kind.label() };
+    let aspect = st.current().aspect();
     match shown {
         "Image" => source_ui::image_controls(ui, &mut s, env, project_dir),
         "Camera" => source_ui::camera_controls(ui, &mut s, env),
+        "Scene" => scene_ui::controls(ui, &mut s, aspect, &mixed),
         _ => {
             widgets::labelled(ui, "Pattern", |ui| {
                 let shown = if mixed.contains(&"Pattern") { "Mixed" } else { s.source.pattern.label() };
@@ -165,17 +246,36 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, preview: Option<egui::Textu
         widgets::hairline(ui, GAP_12);
         widgets::overline(ui, "Advanced");
         points_table(ui, &mut s, st.current().width, st.current().height);
+        if matches!(s.source.kind, SourceKind::Scene { .. }) && !picking_image {
+            scene_ui::advanced(ui, &mut s, aspect);
+        }
     }
-    if s != before {
+    commit(ui, st, &before, s, &others);
+}
+
+/// Puts the edited primary surface back and copies the change onto the `others` selected, as
+/// one undo step (one per drag), if anything changed.
+fn commit(ui: &egui::Ui, st: &mut EditorState, before: &Surface, s: Surface, others: &[u32]) {
+    if s != *before {
         st.checkpoint_gesture(ui.input(|i| i.pointer.any_down()));
         for other in others {
-            if let Some(target) = st.project.surface_mut(other) {
-                apply_change(&before, &s, target);
+            if let Some(target) = st.project.surface_mut(*other) {
+                apply_change(before, &s, target);
             }
         }
-        if let Some(target) = st.project.surface_mut(id) {
+        if let Some(target) = st.project.surface_mut(s.id) {
             *target = s;
         }
+    }
+}
+
+/// A mask has no look: it explains itself and offers to show content again.
+fn mask_look(ui: &mut egui::Ui, s: &mut Surface) {
+    let text = "Mask: pure black over every surface of this projector, whatever the list order. \
+                Draw it round anything in front of the wall so it gets no light.";
+    ui.label(RichText::new(text).color(TEXT_2));
+    if ui.button("Make content").on_hover_text("Show this surface's own look again").clicked() {
+        s.role = Role::Content;
     }
 }
 

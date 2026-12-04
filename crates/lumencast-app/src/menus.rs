@@ -39,6 +39,8 @@ pub enum Action {
     PasteLook,
     ToggleHidden,
     ToggleLocked,
+    /// Make mask / Make content.
+    ToggleMask,
     Order(Order),
     SelectSameSource,
     SelectAll,
@@ -242,6 +244,7 @@ impl App {
             }
             Action::ToggleHidden => st.toggle_hidden(),
             Action::ToggleLocked => st.toggle_locked(),
+            Action::ToggleMask => st.toggle_mask(),
             Action::Order(o) => st.reorder(o),
             Action::SelectSameSource => st.select_same_source(),
             Action::SelectAll => st.select_all(),

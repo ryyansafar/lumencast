@@ -1,14 +1,15 @@
-//! What a surface shows (a pattern, an image file or a camera) and how it reacts to movement,
-//! plus helpers for image paths stored in project files.
+//! What a surface shows (a pattern, an image file, a camera or a trompe-l'œil scene) and how it
+//! reacts to movement, plus helpers for image paths stored in project files.
 
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::scene::{ScenePreset, DEFAULT_DEPTH, DEFAULT_LIGHT, DEFAULT_PUNCH};
 use crate::surface::Pattern;
 
-/// What a surface shows. The pattern settings are kept while an image or camera is shown, so
-/// switching back to Pattern brings them back.
+/// What a surface shows. The pattern settings are kept while an image, camera or scene is
+/// shown, so switching back to Pattern brings them back. Scenes use the colours and speed too.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Source {
     /// Older files have no `kind`: they show their pattern.
@@ -42,6 +43,7 @@ impl Source {
             SourceKind::Image { path } => format!("Image {}", file_name(path)),
             SourceKind::Camera { device: None, .. } => "Camera".into(),
             SourceKind::Camera { device: Some(d), .. } => format!("Camera '{d}'"),
+            SourceKind::Scene { preset, .. } => format!("Scene: {}", preset.label()),
         }
     }
 }
@@ -61,10 +63,37 @@ pub enum SourceKind {
         #[serde(default = "default_mirror")]
         mirror: bool,
     },
+    /// A trompe-l'œil scene, drawn for the eye of the viewer set in the surface's Quick
+    /// placement (`Surface::world`). It uses the source's two colours and speed.
+    Scene {
+        #[serde(default)]
+        preset: ScenePreset,
+        /// 0..1: how deep into the wall (or how far out of it) the illusion goes.
+        #[serde(default = "default_depth")]
+        depth: f32,
+        /// 0..1: extra brightness, contrast and colour, for cheap projectors.
+        #[serde(default = "default_punch")]
+        punch: f32,
+        /// Where the light comes from, in degrees: 0 = the right, 90 = above, 180 = the left.
+        #[serde(default = "default_light")]
+        light: f32,
+    },
 }
 
 fn default_mirror() -> bool {
     true
+}
+
+fn default_depth() -> f32 {
+    DEFAULT_DEPTH
+}
+
+fn default_punch() -> f32 {
+    DEFAULT_PUNCH
+}
+
+fn default_light() -> f32 {
+    DEFAULT_LIGHT
 }
 
 impl SourceKind {
@@ -73,22 +102,34 @@ impl SourceKind {
             SourceKind::Pattern => "Pattern",
             SourceKind::Image { .. } => "Image",
             SourceKind::Camera { .. } => "Camera",
+            SourceKind::Scene { .. } => "Scene",
         }
     }
 
     pub fn camera() -> SourceKind {
         SourceKind::Camera { device: None, mirror: default_mirror() }
     }
+
+    /// A scene with the default depth, punch and light.
+    pub fn scene(preset: ScenePreset) -> SourceKind {
+        SourceKind::Scene { preset, depth: DEFAULT_DEPTH, punch: DEFAULT_PUNCH, light: DEFAULT_LIGHT }
+    }
+
+    /// True for sources whose animation speed and size React to movement can change.
+    pub fn animated(&self) -> bool {
+        matches!(self, SourceKind::Pattern | SourceKind::Scene { .. })
+    }
 }
 
 /// The look parameter that movement changes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReactTarget {
+    /// Brightness of any source (for scenes the punch follows too).
     #[default]
     Brightness,
-    /// Pattern animation speed (patterns only).
+    /// Animation speed (patterns and scenes).
     Speed,
-    /// Pattern size (patterns only).
+    /// Pattern size, or how deep a scene goes (patterns and scenes).
     Size,
 }
 

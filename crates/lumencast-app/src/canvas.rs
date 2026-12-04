@@ -19,6 +19,8 @@ use crate::state::{EditorState, Tool};
 use crate::textures::fit_rect;
 use crate::theme::*;
 
+mod mask;
+
 /// Handle ring radius (22 px diameter), on hover 26 px.
 pub(crate) const HANDLE_RADIUS: f32 = 11.0;
 pub(crate) const HANDLE_HOVER_RADIUS: f32 = 13.0;
@@ -158,13 +160,14 @@ impl Canvas {
         let painter = ui.painter_at(avail);
         self.paint_raster(&painter, &frame, output, look);
 
-        if st.tool != Tool::Pen && !self.pen.is_empty() {
+        if !matches!(st.tool, Tool::Pen | Tool::Mask) && !self.pen.is_empty() {
             self.pen.clear();
         }
         match st.tool {
             Tool::Select => self.select_tool(ui, &resp, &frame, st),
             Tool::Rect => self.rect_tool(&resp, &frame, st),
             Tool::Pen => self.pen_tool(ui, &resp, &frame, st),
+            Tool::Mask => self.mask_tool(ui, &resp, &frame, st),
         }
         if resp.secondary_clicked() {
             self.menu = resp.interact_pointer_pos().map(|pos| Self::right_click(&frame, st, pos));

@@ -1,11 +1,11 @@
 //! Editing the selection: select all / invert / same source, delete, duplicate, copy and paste
-//! (surfaces or just their look), hide, lock and stacking order (shape operations are in
+//! (surfaces or just their look), hide, lock, Make mask / Make content and stacking order (shape operations are in
 //! `edit_shape.rs`). Every change is exactly one undo step, however many surfaces it
 //! touches, and sets the bottom bar's status text. Locked surfaces keep their shape: drags,
 //! nudges and the shape operations skip them (look, order, hide and delete still apply).
 
 use glam::Vec2;
-use lumencast_core::{React, Shape, Source, Surface};
+use lumencast_core::{React, Role, Shape, Source, Surface};
 use lumencast_render::guides::pixels_to_norm;
 use serde::{Deserialize, Serialize};
 
@@ -285,6 +285,23 @@ impl EditorState {
         let lock = self.selected_surfaces().iter().any(|s| !s.locked);
         if self.change_selected(&ids, |s| s.locked = lock) {
             self.status = format!("{} {}", if lock { "Locked" } else { "Unlocked" }, plural(ids.len()));
+        }
+    }
+
+    /// Make mask / Make content: turns the selected surfaces into masks, or back into content
+    /// if every one is a mask already. Locked surfaces change too (their shape stays).
+    pub fn toggle_mask(&mut self) {
+        let ids: Vec<u32> = self.selected_surfaces().iter().map(|s| s.id).collect();
+        let role = if self.selected_surfaces().iter().any(|s| !s.is_mask()) { Role::Mask } else { Role::Content };
+        if self.change_selected(&ids, |s| s.role = role) {
+            self.status = match (role, ids.as_slice()) {
+                (Role::Mask, [id]) => format!("S{id} is a mask: it stays black over everything on its projector."),
+                (Role::Content, [id]) => format!("S{id} shows its source again."),
+                (Role::Mask, _) => {
+                    format!("{} are masks: black over everything on their projector.", plural(ids.len()))
+                }
+                (Role::Content, _) => format!("{} show their source again.", plural(ids.len())),
+            };
         }
     }
 

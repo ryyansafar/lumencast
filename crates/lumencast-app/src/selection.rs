@@ -3,8 +3,9 @@
 //! surface is selected, which of its points. Runtime state only: never saved. Undo and redo
 //! bring back the selection each step was made with (see `EditorState::checkpoint`).
 //!
-//! Also the stage's hit tests: the surface under the mouse (locked ones are skipped, so clicks
-//! and drags go through them) and the marquee (rubber band).
+//! Also the stage's hit tests: the surface under the mouse (masks first, as they are drawn on
+//! top; locked ones are skipped, so clicks and drags go through them) and the marquee (rubber
+//! band).
 
 use glam::Vec2;
 use lumencast_core::Projector;
@@ -139,19 +140,20 @@ impl Selection {
     }
 }
 
-/// The topmost unlocked surface under `at` (0..1 output coordinates). Locked surfaces let the
-/// mouse through to what lies below.
+/// The topmost unlocked surface under `at` (0..1 output coordinates), masks first since they
+/// draw over every content surface. Locked surfaces (masks too) let the mouse through to what
+/// lies below.
 pub fn hit_unlocked(p: &Projector, at: Vec2) -> Option<u32> {
-    p.surfaces.iter().rev().find(|s| !s.locked && s.shape.contains(at)).map(|s| s.id)
+    p.draw_order().rev().find(|s| !s.locked && s.shape.contains(at)).map(|s| s.id)
 }
 
-/// The unlocked surfaces the marquee from `a` to `b` picks, bottom to top: those whose outline
-/// touches the box or, with `inside_only` (Alt), those that lie completely inside it.
+/// The unlocked surfaces the marquee from `a` to `b` picks, bottom to top as drawn (masks
+/// last): those whose outline touches the box or, with `inside_only` (Alt), those that lie
+/// completely inside it.
 pub fn marquee(p: &Projector, a: Vec2, b: Vec2, inside_only: bool) -> Vec<u32> {
     let (lo, hi) = (a.min(b), a.max(b));
     let inside = |q: Vec2| q.cmpge(lo).all() && q.cmple(hi).all();
-    p.surfaces
-        .iter()
+    p.draw_order()
         .filter(|s| !s.locked)
         .filter(|s| {
             let pts = s.shape.points();

@@ -54,7 +54,8 @@ impl LiveInputs {
         level: impl Fn(Option<&str>, f32) -> f32,
     ) -> Self {
         let mut out = Self::default();
-        for s in project.surfaces() {
+        // Masks show nothing, so they need no camera picture (and never react).
+        for s in project.surfaces().filter(|s| !s.is_mask()) {
             if let SourceKind::Camera { device, .. } = &s.source.kind {
                 if let Some(f) = frame(device.as_deref()) {
                     out.frames.insert(s.id, f);
@@ -275,6 +276,7 @@ impl Media {
     pub(crate) fn retain(&mut self, project: &Project, live: &LiveInputs) {
         let images: HashSet<PathBuf> = project
             .surfaces()
+            .filter(|s| !s.is_mask())
             .filter_map(|s| match &s.source.kind {
                 SourceKind::Image { path } => Some(self.resolve(path)),
                 _ => None,

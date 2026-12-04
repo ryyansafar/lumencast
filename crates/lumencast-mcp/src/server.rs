@@ -80,8 +80,11 @@ impl LumencastServer {
     #[tool(
         description = "Get the whole project as JSON: projectors (id, name, width, height, target, blackout \
         (runtime only, never saved), placement in the 3D room) and their surfaces (id, name, enabled, opacity, shape points in 0..1 \
-        image coordinates with (0,0) top-left, source: kind (\"Pattern\", {\"Image\": {path}} or {\"Camera\": {device, \
-        mirror}}), pattern, color_a, color_b, speed, scale, and react: null or {target, sensitivity, rest, device}).",
+        image coordinates with (0,0) top-left, source: kind (\"Pattern\", {\"Image\": {path}}, {\"Camera\": {device, \
+        mirror}} or {\"Scene\": {preset, depth, punch, light}}), pattern, color_a, color_b, speed, scale, react: null or \
+        {target, sensitivity, rest, device}, role: \"Content\" or \"Mask\" (a mask is pure black over every other surface), \
+        and world: {size: null (3 m wide, height from the shape) or [width, height] in metres, viewer: {distance, height, \
+        offset}} in metres, used by scenes).",
         annotations(read_only_hint = true)
     )]
     async fn get_project(&self) -> Result<CallToolResult, ErrorData> {
@@ -178,17 +181,29 @@ impl LumencastServer {
 
     #[tool(description = "Choose what a surface shows: kind \"pattern\" (its built-in pattern; pick which \
         with set_look), \"image\" (a PNG or JPEG file: `path` absolute or relative to the project file's \
-        folder; a missing file shows a dim test card) or \"camera\" (a live webcam picture: `camera` is the \
+        folder; a missing file shows a dim test card), \"camera\" (a live webcam picture: `camera` is the \
         camera's name, omit it for the first camera found; `mirror` flips the picture left to right and is \
-        on for a new camera source). Camera access is granted by the user in the editor; until then a camera \
+        on for a new camera source) or \"scene\" (a trompe-l'oeil illusion drawn for one viewer, see set_viewer: \
+        `preset` window, tunnel, cubes, room or bricks; optional `depth` 0..1, `punch` 0..1 (contrast for cheap \
+        projectors) and `light` 0..360 degrees; without `preset` only those change). Scenes use the surface's \
+        colours and speed (set_look). Camera access is granted by the user in the editor; until then a camera \
         surface shows a dim test card.")]
     async fn set_source(&self, Parameters(p): Parameters<tools::SetSource>) -> Result<CallToolResult, ErrorData> {
         self.exec(tools::set_source(&p)).await
     }
 
+    #[tool(description = "Where the viewer stands for a surface's trompe-l'oeil scene, in metres: \
+        `distance` from the wall to the eyes (0.3..30), `height` of the eyes above the surface's bottom edge \
+        (-10..10) and `offset` right of the surface's centre (negative: left; default 0). Optionally the \
+        surface's real size: `width` and `wall_height` together (0.1..50 each; until set, 3 m wide with the \
+        height its shape suggests). The illusion is exact from that one spot.")]
+    async fn set_viewer(&self, Parameters(p): Parameters<tools::SetViewer>) -> Result<CallToolResult, ErrorData> {
+        self.exec(tools::set_viewer(&p)).await
+    }
+
     #[tool(description = "React to movement: the more a camera sees moving, the stronger one look parameter \
-        of the surface. on=true/false. target: \"brightness\" (default, any source), \"speed\" or \"size\" \
-        (patterns only). sensitivity 0..1: how little movement gives the full effect (default 0.5, a waving \
+        of the surface. on=true/false. target: \"brightness\" (default, any source; a scene's punch too), \"speed\" \
+        or \"size\" (patterns and scenes; a scene's size is its depth). sensitivity 0..1: how little movement gives the full effect (default 0.5, a waving \
         hand). rest 0..1: the level when nothing moves, as a fraction of the full value (default 0.2). \
         camera: the camera that watches a pattern surface (a camera surface uses its own; omit for the first \
         camera found). Has no effect on image surfaces.")]

@@ -43,6 +43,7 @@ pub fn surface_items(ui: &mut egui::Ui, st: &EditorState) -> Option<Action> {
     let quads = sel.iter().any(|s| !s.locked && matches!(s.shape, Shape::Quad { .. }));
     let hide = sel.iter().any(|s| s.enabled);
     let lock = sel.iter().any(|s| !s.locked);
+    let make_mask = sel.is_empty() || sel.iter().any(|s| !s.is_mask());
     let mut chosen = None;
     let mut pick = |ui: &mut egui::Ui, on: bool, label: &str, a: Action| {
         let text = if a == Action::Delete { RichText::new(label).color(DANGER) } else { RichText::new(label) };
@@ -64,6 +65,7 @@ pub fn surface_items(ui: &mut egui::Ui, st: &EditorState) -> Option<Action> {
     ui.separator();
     pick(ui, any, if hide { "Hide" } else { "Show" }, Action::ToggleHidden);
     pick(ui, any, if lock { "Lock" } else { "Unlock" }, Action::ToggleLocked);
+    pick(ui, any, if make_mask { "Make mask" } else { "Make content" }, Action::ToggleMask);
     ui.separator();
     pick(ui, any, "Bring forward", Action::Order(Order::Forward));
     pick(ui, any, "Send backward", Action::Order(Order::Backward));

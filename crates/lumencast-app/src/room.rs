@@ -30,6 +30,8 @@ pub struct RoomEditor {
     drag: Option<Drag>,
     /// What the open right-click menu is about.
     menu: Option<MenuTarget>,
+    /// The camera stays at the Scene viewer's eye ("View from viewer") until the next orbit.
+    pub from_viewer: bool,
 }
 
 struct View {
@@ -78,6 +80,11 @@ impl RoomEditor {
         let view = View { rect };
         let painter = ui.painter_at(rect);
         painter.image(tex, rect, uv01(), Color32::WHITE);
+        let spots = crate::room_viewer::spots(&st.project, room);
+        if let Some(spot) = spots.iter().flatten().next().filter(|_| self.from_viewer) {
+            crate::room_viewer::look_from(room, spot);
+        }
+        crate::room_viewer::paint(&painter, rect, room, &spots);
 
         let handles = surface_handles(st, room, &view);
         let lenses = lens_markers(st, room, &view);
@@ -99,6 +106,7 @@ impl RoomEditor {
             painter.circle_stroke(*pos, 9.0, Stroke::new(STROKE_HANDLE + 2.0, OUTLINE_HALO));
             painter.circle_stroke(*pos, 9.0, Stroke::new(STROKE_HANDLE, *color));
         }
+        self.from_viewer = crate::room_viewer::toggle(ui, rect, &spots, self.from_viewer);
         resp
     }
 
@@ -154,6 +162,7 @@ impl RoomEditor {
                 (Some(Drag::Orbit), _) => {
                     let d = resp.drag_delta();
                     room.camera.orbit(d.x, d.y);
+                    self.from_viewer = false;
                 }
                 (Some(Drag::Point { surface, index }), Some(pos)) => drag_point(st, room, view, pos, *surface, *index),
                 (Some(Drag::Projector { id }), Some(pos)) => drag_projector(st, room, view, pos, *id),

@@ -87,6 +87,7 @@ See [crates/lumencast-cli/README.md](crates/lumencast-cli/README.md) for the ful
 | `lumencast-track` | People tracking from camera pictures (silhouettes, stable ids). |
 | `lumencast-sensors` | The sensor bus: people, poses, touches and values from ESP32s, phones and tools (MediaPipe, TouchDesigner) over UDP, WebSocket and OSC, merged into one list of people in room metres. Protocol: [crates/lumencast-sensors/PROTOCOL.md](crates/lumencast-sensors/PROTOCOL.md). |
 | `firmware/` | ESP32 firmware (PlatformIO): LD2450 radar, ESP32-CAM camera, distance/button/touch node. See [firmware/README.md](firmware/README.md). |
+| `lumencast-pose` | Multi-person body keypoints from camera pictures (RTMO / MoveNet via ONNX Runtime, CoreML on macOS), with stable ids per camera. Models are downloaded by `scripts/fetch-models.sh`. See [crates/lumencast-pose/README.md](crates/lumencast-pose/README.md). |
 
 ## Roadmap
 

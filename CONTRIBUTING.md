@@ -55,6 +55,7 @@ cargo test --workspace
 - `lumencast-sensors`: the sensor bus. JSON lines on UDP 9100, a WebSocket on 9101 and OSC on UDP 9000 feed a device registry (Live / Silent / Error, mounts) that the host reads with `SensorBus::snapshot()` each frame; `PeopleMerger` merges people from every source in room metres. The wire format is `crates/lumencast-sensors/PROTOCOL.md`: change it there first, and keep it backwards compatible.
 - `firmware/`: PlatformIO projects for the ESP32 sensors (LD2450 radar, ESP32-CAM, generic sensor node) sharing `firmware/lib/Lumencast`. See `firmware/README.md`.
 - `lumencast-video`: video file playback (macOS: AVFoundation, hardware decoding; other platforms build a stub that reports "unsupported"). `VideoPlayer` decodes on its own thread and `latest_frame()` hands over the frame due on its playback clock (loop, once, ping-pong, 0.1 to 4x), the same RGBA layout as camera frames; `frame_at` decodes one exact frame for offline renders. Bundled looping sample clips live in `crates/lumencast-video/assets/videos/`. No GPU or UI code; see `crates/lumencast-video/README.md`.
+- `lumencast-pose`: multi-person pose keypoints (COCO-17) from RGBA pictures with ONNX Runtime (`ort`), a per-camera tracker with stable ids, and a worker thread per camera. No camera, GPU or UI code. The models are not in git: run `scripts/fetch-models.sh` once (it checks pinned SHA-256s and writes `models/LICENSES.md`). Without them the model tests skip; everything else still runs. See `crates/lumencast-pose/README.md`.
 - `lumencast-app`: egui editor, laid out as in `design/DESIGN_SPEC.md` §4.
   - `app.rs` holds the app state, the window regions and the frame loop; `main.rs` only starts it.
   - `theme.rs` has every colour, size and radius token and the egui style; `widgets.rs` the small shared widgets. Do not use colour literals elsewhere. Fonts (Space Grotesk, JetBrains Mono, a Phosphor icon subset) and their licences are in `assets/` (see `assets/README-fonts.txt`).
@@ -139,6 +140,7 @@ Agents and the console: `select 1 2 3`, `select all|none|invert` (editor only, n
 - Only add dependencies with GPL-3.0-compatible licences (MIT, Apache-2.0, BSD, ISC, Zlib, MPL-2.0, …).
 - Do not copy code from AGPL projects or from repositories without a licence.
 - 3D models, HDRIs and videos must be CC0, CC-BY or CC-BY-SA (no NC/ND). Record each in `ASSETS_LICENSES.md`.
+- Machine-learning weights need a permissive licence of their own (the code licence is not enough): no Ultralytics/YOLO weights (AGPL) and no "research use only" re-uploads. Add new models to `scripts/fetch-models.sh` with their official URL, licence and a pinned SHA-256.
 - Some projector-camera calibration methods are patented (for example US10008007B2); talk to the maintainers before implementing calibration algorithms.
 
 ## Commit messages

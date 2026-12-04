@@ -1,0 +1,35 @@
+[package]
+name = "lumencast-pose"
+description = "Multi-person 2D human pose keypoints from camera frames (ONNX Runtime), with stable ids"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+default = []
+# Load ONNX Runtime at run time from the library named by ORT_DYLIB_PATH (or next to the
+# executable) instead of linking the copy downloaded at build time. For packaging.
+load-dynamic = ["ort/load-dynamic"]
+# Optional GPU execution providers (need matching ONNX Runtime builds); off by default.
+directml = ["ort/directml"]
+cuda = ["ort/cuda"]
+
+[dependencies]
+glam.workspace = true
+log.workspace = true
+# download-binaries fetches a prebuilt ONNX Runtime at build time (over rustls, which the
+# workspace already uses, so Linux builds need no OpenSSL).
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls", "copy-dylibs", "api-31"] }
+serde.workspace = true
+serde_json = "1"
+
+# The prebuilt ONNX Runtime for Apple Silicon only exists with the CoreML provider built in.
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["coreml"] }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# Only for the live camera example; the library itself never opens a camera.
+lumencast-camera = { path = "../lumencast-camera" }

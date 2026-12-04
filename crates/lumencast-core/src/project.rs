@@ -34,6 +34,9 @@ pub struct Project {
     /// The real room: scan, measured wall size, camera and projector calibrations.
     #[serde(default, skip_serializing_if = "crate::space::Space::is_default")]
     pub space: crate::space::Space,
+    /// The cue list (see `cue.rs`). Older files have none.
+    #[serde(default, skip_serializing_if = "crate::cue::CueList::is_empty")]
+    pub cues: crate::cue::CueList,
 }
 
 /// Where a projector's image goes. A display that is not connected falls back to a window.
@@ -115,6 +118,7 @@ impl Default for Project {
             next_projector_id: 1,
             next_surface_id: 1,
             space: Default::default(),
+            cues: Default::default(),
         };
         let pid = p.add_projector();
         p.add_quad(pid, "", Shape::default_quad_corners()).expect("projector exists");
@@ -305,7 +309,7 @@ impl Project {
                 check_placement(&format!("surface {}", s.id), &s.world).map_err(CoreError::Invalid)?;
             }
         }
-        Ok(())
+        self.cues.validate().map_err(CoreError::Invalid)
     }
 
     /// Every camera a surface needs (the one it shows or the one driving React), without

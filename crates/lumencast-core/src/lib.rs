@@ -4,8 +4,11 @@
 //! share it.
 
 pub mod command;
+mod command_cue;
 mod command_scene;
 mod command_source;
+pub mod cue;
+pub mod cue_player;
 pub mod error;
 pub mod homography;
 pub mod project;
@@ -16,6 +19,9 @@ pub mod space;
 pub mod surface;
 
 pub use command::Command;
+pub use command_cue::NEEDS_PLAYER;
+pub use cue::{Cue, CueList, Look};
+pub use cue_player::{CuePlayer, Fired, Layer};
 pub use error::CoreError;
 pub use homography::Homography;
 pub use project::{OutputTarget, Placement, Project, Projector, RoomConfig};
@@ -25,6 +31,8 @@ pub use surface::{clamp_point, Pattern, Role, Shape, Surface};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_cue;
 #[cfg(test)]
 mod tests_scene;
 #[cfg(test)]

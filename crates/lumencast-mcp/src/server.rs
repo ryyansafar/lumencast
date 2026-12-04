@@ -84,7 +84,10 @@ impl LumencastServer {
         mirror}} or {\"Scene\": {preset, depth, punch, light}}), pattern, color_a, color_b, speed, scale, react: null or \
         {target, sensitivity, rest, device}, role: \"Content\" or \"Mask\" (a mask is pure black over every other surface), \
         and world: {size: null (3 m wide, height from the shape) or [width, height] in metres, viewer: {distance, height, \
-        offset}} in metres, used by scenes).",
+        offset}} in metres, used by scenes). When the room is scanned or calibrated: space (scan path and \
+        room-from-scan transform, measured main wall size, projector and camera calibrations with their \
+        points, surfaces drawn on the scan; room metres: x along the main wall, y up, z out of it) and \
+        space_summary, a few lines on what is calibrated and how well (no meshes or pictures).",
         annotations(read_only_hint = true)
     )]
     async fn get_project(&self) -> Result<CallToolResult, ErrorData> {

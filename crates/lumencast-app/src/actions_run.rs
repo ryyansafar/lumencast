@@ -22,7 +22,7 @@ impl App {
             }
             return;
         }
-        if self.file_action(ctx, action) || self.window_action(ctx, action) {
+        if self.file_action(ctx, action) || self.window_action(ctx, action) || self.space_action(action) {
             return;
         }
         let st = &mut self.st;

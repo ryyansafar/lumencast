@@ -62,6 +62,8 @@ pub struct MenuState {
     pub guide_size: GuideSize,
     pub view: Option<usize>,
     pub can_add_projector: bool,
+    /// The project has a venue scan.
+    pub scan: bool,
     pub recent: Vec<String>,
     pub outputs: Vec<(u32, String)>,
 }
@@ -95,6 +97,7 @@ impl MenuState {
                 View::Show => 2,
             }),
             can_add_projector: st.project.projectors.len() < lumencast_core::project::MAX_PROJECTORS,
+            scan: st.project.space.scan.is_some(),
             recent: app.prefs.recent_list().iter().map(|p| crate::project_io::file_name(p)).collect(),
             outputs: st.project.projectors.iter().map(|p| (p.id, format!("P{}  {}", p.id, p.name))).collect(),
         }
@@ -177,6 +180,7 @@ pub fn enabled(action: Action, s: &MenuState) -> bool {
         Action::ZoomToFit => s.view == Some(1),
         Action::Unlock => s.locked,
         Action::AddProjector => s.can_add_projector,
+        Action::AlignScan => s.scan,
         _ => true,
     }
 }

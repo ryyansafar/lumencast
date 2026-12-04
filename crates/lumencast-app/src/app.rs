@@ -176,6 +176,8 @@ pub struct App {
     /// The pasteboard's change count when last read, and whether it held Lumencast surfaces.
     #[cfg(target_os = "macos")]
     pub(crate) pasteboard: (isize, bool),
+    /// Scan import, alignment and the calibration wizards.
+    pub(crate) space: crate::space_ui::SpaceTools,
 }
 
 impl App {
@@ -233,6 +235,7 @@ impl App {
             native: None,
             #[cfg(target_os = "macos")]
             pasteboard: (-1, false),
+            space: Default::default(),
         };
         app.note_file();
         app.files.recovery = autosave::find_recovery(app.st.path.as_deref(), &app.data_dir);
@@ -265,6 +268,7 @@ impl App {
         self.fx.retain(now);
         let frame = guides::Frame { fx: &self.fx, now, scale: self.prefs.guide_size.scale() };
         self.engine.guides = guides::build(&self.st, &pointer, &frame);
+        self.space_guides();
     }
 
     /// Runs the menu bar commands queued since the last frame.
@@ -331,6 +335,7 @@ impl eframe::App for App {
         let guard = self.st.locked().then(|| self.st.project.clone());
         self.menu_commands(&ctx);
         self.keys(&ctx);
+        self.space_tick();
         self.feed_engine(now);
 
         let r = Regions::new(ui.max_rect());
@@ -352,6 +357,7 @@ impl eframe::App for App {
         }
         self.popovers(&ctx);
         self.windows(&ctx);
+        self.space_windows(&ctx);
         self.about_window(&ctx);
         self.shortcuts_overlay(&ctx);
         self.ui.toasts.show(&ctx, &mut self.st, PANEL_PADDING, r.bottom.top(), now);

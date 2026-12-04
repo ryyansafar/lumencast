@@ -10,11 +10,13 @@
 
 mod capture;
 mod convert;
+pub mod detect;
 mod hub;
 mod mjpeg;
 pub mod motion;
 mod network;
 mod permission;
+pub mod tags;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

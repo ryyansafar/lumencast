@@ -39,6 +39,8 @@ pub struct Cameras {
     now: f64,
     /// No real cameras at all (tests and screenshots).
     offline: bool,
+    /// Cameras a calibration wizard needs besides the ones the surfaces use.
+    pub extra: Vec<String>,
 }
 
 impl Default for Cameras {
@@ -51,6 +53,7 @@ impl Default for Cameras {
             answer: Arc::default(),
             now: 0.0,
             offline: false,
+            extra: Vec::new(),
         }
     }
 }
@@ -104,7 +107,12 @@ impl Cameras {
             self.permission = lumencast_camera::permission();
             self.checked_at = Some(now);
         }
-        let wanted = project.cameras_in_use();
+        let mut wanted = project.cameras_in_use();
+        for name in &self.extra {
+            if !wanted.contains(&Some(name.clone())) {
+                wanted.push(Some(name.clone()));
+            }
+        }
         if wanted.is_empty() && self.hub.is_none() {
             return LiveInputs::default();
         }
@@ -186,6 +194,11 @@ impl Cameras {
             Status::Missing => CameraState::NotFound,
             Status::Error(e) => CameraState::Problem(e),
         }
+    }
+
+    /// The newest picture of the camera called `device`, if it is running.
+    pub fn frame(&self, device: Option<&str>) -> Option<std::sync::Arc<lumencast_camera::Frame>> {
+        self.hub.as_ref()?.get(device)?.latest_frame()
     }
 
     /// Movement level 0..1 the camera `device` sees with this sensitivity (0 if not running).

@@ -255,6 +255,18 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                is accepted and shows in a virtual window for now)
   resolution <projector> <w> <h>  projector image size in pixels (64..8192)
   blackout on|off [projector]  black out every projector (or just one)
+  calibrate projector <projector> start [dots]
+                               lay out 6..12 numbered dots on the projector (default 8,
+                               clear of its masks) to measure where it really is
+  calibrate projector <projector> dot <n> <x> <y> <z>
+                               where dot n landed in the room, in metres (x along the
+                               main wall from its left end, y up, z out of the wall)
+  calibrate projector <projector> solve
+                               solve the lens and pose from the dots (6 or more) and
+                               move the projector there in the 3D room
+  calibrate projector <projector> clear
+                               forget the projector's calibration
+  camera-calibration <name> clear  forget a camera's calibration
   help                         this text
 
 agent commands:

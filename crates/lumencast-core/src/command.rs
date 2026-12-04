@@ -10,6 +10,8 @@ use glam::Vec2;
 
 use crate::command_scene::{apply_scene, parse_role, parse_scene, parse_viewer, parse_wall_size, scene_note};
 use crate::command_source::{apply_source, camera_name, parse_react, parse_source, react_note, rest_of_line};
+pub use crate::command_space::CalibStep;
+use crate::command_space::{apply_calibrate, apply_clear_camera, parse_calibrate, parse_camera_calibration};
 use crate::error::CoreError;
 use crate::project::{OutputTarget, Project, MAX_OUTPUT_SIZE, MIN_OUTPUT_SIZE};
 use crate::scene::{SceneParam, Viewer};
@@ -77,6 +79,18 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                is accepted and shows in a virtual window for now)
   resolution <projector> <w> <h>  projector image size in pixels (64..8192)
   blackout on|off [projector]  black out every projector (or just one)
+  calibrate projector <projector> start [dots]
+                               lay out 6..12 numbered dots on the projector (default 8,
+                               clear of its masks) to measure where it really is
+  calibrate projector <projector> dot <n> <x> <y> <z>
+                               where dot n landed in the room, in metres (x along the
+                               main wall from its left end, y up, z out of the wall)
+  calibrate projector <projector> solve
+                               solve the lens and pose from the dots (6 or more) and
+                               move the projector there in the 3D room
+  calibrate projector <projector> clear
+                               forget the projector's calibration
+  camera-calibration <name> clear  forget a camera's calibration
   help                         this text";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -200,6 +214,15 @@ pub enum Command {
         projector: u32,
         width: u32,
         height: u32,
+    },
+    /// One step of a projector calibration (`calibrate projector …`).
+    CalibrateProjector {
+        projector: u32,
+        step: CalibStep,
+    },
+    /// Forget a camera's calibration.
+    ClearCameraCalibration {
+        camera: String,
     },
 }
 
@@ -394,6 +417,8 @@ impl Command {
                 on: on_off(words.get(1))?,
                 projector: if words.len() > 2 { Some(id(&words, 2, 'p')?) } else { None },
             },
+            "calibrate" => parse_calibrate(&words)?,
+            "camera-calibration" => parse_camera_calibration(line, &words)?,
             other => return Err(CoreError::Parse(format!("unknown command '{other}' (try 'help')"))),
         };
         Ok(cmd)
@@ -442,6 +467,8 @@ impl Command {
                 (p.width, p.height) = (*width, *height);
                 Ok(format!("ok projector {projector}"))
             }
+            Command::CalibrateProjector { projector, step } => apply_calibrate(project, *projector, step),
+            Command::ClearCameraCalibration { camera } => apply_clear_camera(project, camera),
             Command::Remove { id } => {
                 if project.remove_surface(*id) {
                     Ok(format!("removed surface {id}"))
@@ -612,5 +639,6 @@ fn list(project: &Project) -> String {
             ));
         }
     }
+    out.extend(project.space.summary().into_iter().map(|line| format!("space: {line}")));
     out.join("\n")
 }

@@ -34,6 +34,7 @@ impl App {
                 let primary = self.st.primary();
                 if self.st.view == View::Room && primary.is_none() {
                     room_panel::show(ui, &mut self.st, &self.room_status);
+                    self.space_panel(ui);
                 } else {
                     let preview = primary.and_then(|id| {
                         self.engine.compositor.content_view(id).map(|v| self.tex.preview(&self.rs, id, v))

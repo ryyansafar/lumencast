@@ -18,6 +18,12 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 log.workspace = true
 nokhwa = { version = "0.10.11", default-features = false }
 
+# AprilTag detection for tap mode (BSD-2-Clause; builds the bundled C library). Not on Windows:
+# that C library needs pthreads there.
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+apriltag = "=0.4.0"
+apriltag-sys = "=0.3.0"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 nokhwa-bindings-macos = "0.2.4"
 # Autorelease pools around each capture call (the capture threads have none of their own).

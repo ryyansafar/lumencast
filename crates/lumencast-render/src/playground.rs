@@ -2,14 +2,20 @@
 //! texture onto the scene (one additive light pass per projector).
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat3, Mat4, Vec2, Vec3};
+use lumencast_core::space::ScanRef;
 use lumencast_core::{Project, Projector, RoomConfig};
 
+use crate::bvh::{self, Bvh};
 use crate::gpu::{self, DepthMode, PipelineDesc, RenderTarget, COLOR_FORMAT};
 use crate::projector_model::{ProjectorModel, NEAR};
 use crate::raycast::raycast;
+use crate::scan::{ScanMesh, ScanStats};
+use crate::scan_gpu::{GpuScan, ScanPipelines};
 use crate::scene::{GpuMesh, LineVertex, MeshData, Vertex};
 
 const MAX_LINE_VERTS: usize = 64 * lumencast_core::project::MAX_PROJECTORS;
@@ -62,6 +68,52 @@ struct ProjectorGpu {
     output_generation: u64,
 }
 
+/// A scan read and prepared on a helper thread: the mesh and its picking hierarchy.
+struct Prepared {
+    mesh: ScanMesh,
+    positions: Vec<Vec3>,
+    bvh: Bvh,
+}
+
+fn prepare(path: &Path) -> Result<Prepared, String> {
+    let mesh = ScanMesh::load(path)?;
+    let positions: Vec<Vec3> = mesh.vertices.iter().map(|v| Vec3::from(v.pos)).collect();
+    let bvh = Bvh::build(&positions, &mesh.indices);
+    Ok(Prepared { mesh, positions, bvh })
+}
+
+/// The scan in the room view: what is needed to draw it and to click on it.
+pub struct LoadedScan {
+    pub path: PathBuf,
+    pub stats: ScanStats,
+    /// Bounds in scan units.
+    pub bounds: (Vec3, Vec3),
+    pub positions: Vec<Vec3>,
+    pub indices: Vec<u32>,
+    bvh: Bvh,
+    gpu: GpuScan,
+}
+
+impl LoadedScan {
+    pub fn is_points(&self) -> bool {
+        self.indices.is_empty()
+    }
+
+    /// The middle of the scan, in scan units.
+    pub fn centre(&self) -> Vec3 {
+        (self.bounds.0 + self.bounds.1) * 0.5
+    }
+}
+
+/// A click on the scan: where (world), the surface's normal there (facing the viewer) and the
+/// triangle (or point) index.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScanHit {
+    pub world: Vec3,
+    pub normal: Vec3,
+    pub index: u32,
+}
+
 pub struct Playground {
     pub camera: OrbitCamera,
     pub frustum_len: f32,
@@ -78,6 +130,19 @@ pub struct Playground {
     light_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
     projectors: HashMap<u32, ProjectorGpu>,
+    /// The venue scan, once loaded; it replaces the practice room while shown.
+    scan: Option<LoadedScan>,
+    scan_pipes: Option<ScanPipelines>,
+    scan_loading: Option<Receiver<Result<Prepared, String>>>,
+    /// The scan file last asked for (resolved against the project folder).
+    scan_path: Option<PathBuf>,
+    world_from_scan: Mat4,
+    /// "Loading…", what was loaded, or why it failed (empty without a scan).
+    pub scan_status: String,
+    /// How brightly the scan lights itself (0: only the projectors light it).
+    pub scan_light: f32,
+    /// Show the scan instead of the practice room (when there is one).
+    pub show_scan: bool,
 }
 
 impl Playground {
@@ -142,7 +207,149 @@ impl Playground {
             light_pipeline,
             line_pipeline,
             projectors: HashMap::new(),
+            scan: None,
+            scan_pipes: None,
+            scan_loading: None,
+            scan_path: None,
+            world_from_scan: Mat4::IDENTITY,
+            scan_status: String::new(),
+            scan_light: 0.55,
+            show_scan: true,
         }
+    }
+
+    /// Loads the project's scan when it changes (on a helper thread unless `blocking`), and
+    /// keeps its placement up to date. `root` is the folder relative scan paths start from.
+    pub fn sync_scan(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scan: Option<&ScanRef>,
+        root: Option<&Path>,
+        blocking: bool,
+    ) {
+        let wanted = scan.map(|s| lumencast_core::source::resolve_media(root, &s.path));
+        if wanted != self.scan_path {
+            self.scan_path = wanted.clone();
+            self.scan = None;
+            self.scan_loading = None;
+            self.scan_status.clear();
+            if let Some(path) = wanted {
+                let name = path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+                self.scan_status = format!("Loading {name}…");
+                if blocking {
+                    self.finish_scan(device, queue, path.clone(), prepare(&path));
+                } else {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let p = path.clone();
+                    let spawned = std::thread::Builder::new().name("scan-load".into()).spawn(move || {
+                        let _ = tx.send(prepare(&p));
+                    });
+                    match spawned {
+                        Ok(_) => self.scan_loading = Some(rx),
+                        Err(e) => self.scan_status = format!("Could not load the scan: {e}"),
+                    }
+                }
+            }
+        }
+        if let Some(rx) = &self.scan_loading {
+            match rx.try_recv() {
+                Ok(result) => {
+                    self.scan_loading = None;
+                    if let Some(path) = self.scan_path.clone() {
+                        self.finish_scan(device, queue, path, result);
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.scan_loading = None;
+                    self.scan_status = "Could not load the scan: the loader stopped".into();
+                }
+            }
+        }
+        if let (Some(s), Some(r)) = (&self.scan, scan) {
+            self.world_from_scan = r.world_from_scan();
+            s.gpu.update(queue, self.world_from_scan, self.scan_light);
+        }
+    }
+
+    fn finish_scan(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, path: PathBuf, r: Result<Prepared, String>) {
+        match r {
+            Ok(p) => {
+                let pipes = self.scan_pipes.get_or_insert_with(|| ScanPipelines::new(device, queue, &self.layout));
+                let gpu = GpuScan::new(device, queue, pipes, &p.mesh);
+                self.scan_status = format!("Scan: {}", p.mesh.stats.describe());
+                self.scan = Some(LoadedScan {
+                    path,
+                    bounds: p.mesh.bounds(),
+                    stats: p.mesh.stats.clone(),
+                    indices: p.mesh.indices,
+                    positions: p.positions,
+                    bvh: p.bvh,
+                    gpu,
+                });
+            }
+            Err(e) => {
+                log::warn!("scan {}: {e}", path.display());
+                self.scan_status = format!("Could not load the scan: {e}");
+            }
+        }
+    }
+
+    /// The loaded scan, if any.
+    pub fn scan(&self) -> Option<&LoadedScan> {
+        self.scan.as_ref()
+    }
+
+    /// True while a scan file is being read.
+    pub fn scan_loading(&self) -> bool {
+        self.scan_loading.is_some()
+    }
+
+    /// True if the room view shows the scan (rather than the practice room).
+    pub fn scan_visible(&self) -> bool {
+        self.show_scan && self.scan.is_some()
+    }
+
+    /// The scan's placement in the world this frame.
+    pub fn world_from_scan(&self) -> Mat4 {
+        self.world_from_scan
+    }
+
+    /// The point of the scan under a world ray.
+    pub fn hit_scan(&self, origin: Vec3, dir: Vec3) -> Option<ScanHit> {
+        let s = self.scan.as_ref()?;
+        let inv = self.world_from_scan.inverse();
+        let (o, d) = (inv.transform_point3(origin), inv.transform_vector3(dir));
+        let normal_to_world = Mat3::from_mat4(self.world_from_scan).inverse().transpose();
+        let (t, index, normal) = if s.is_points() {
+            let (t, i) = bvh::pick_point(&s.positions, o, d, 0.006)?;
+            (t, i, -dir)
+        } else {
+            let (t, tri) = s.bvh.raycast(&s.positions, &s.indices, o, d)?;
+            let k = 3 * tri as usize;
+            let [a, b, c] = [s.indices[k], s.indices[k + 1], s.indices[k + 2]].map(|i| s.positions[i as usize]);
+            (t, tri, normal_to_world * (b - a).cross(c - a))
+        };
+        let world = self.world_from_scan.transform_point3(o + d * t);
+        let mut normal = normal.normalize_or(Vec3::Y);
+        if normal.dot(dir) > 0.0 {
+            normal = -normal;
+        }
+        Some(ScanHit { world, normal, index })
+    }
+
+    /// The flat region of the scan around a hit: a point on its plane and its normal (world),
+    /// fitted to the triangles within `radius` metres that face the same way.
+    pub fn scan_plane(&self, hit: &ScanHit, radius: f32) -> Option<(Vec3, Vec3)> {
+        let s = self.scan.as_ref().filter(|s| !s.is_points())?;
+        let inv = self.world_from_scan.inverse();
+        let scale = self.world_from_scan.x_axis.truncate().length().max(1e-9);
+        let n_scan = (Mat3::from_mat4(inv).inverse().transpose() * hit.normal).normalize_or(Vec3::Y);
+        let at = inv.transform_point3(hit.world);
+        let (p, n) = bvh::fit_region(&s.positions, &s.indices, at, n_scan, radius / scale)?;
+        let to_world = Mat3::from_mat4(self.world_from_scan).inverse().transpose();
+        Some((self.world_from_scan.transform_point3(p), (to_world * n).normalize_or(hit.normal)))
     }
 
     /// Loads the room's 3D model if it changed. Returns a status message on change.
@@ -183,8 +390,11 @@ impl Playground {
         })
     }
 
-    /// First point of the room geometry along a ray.
+    /// First point of the room along a ray: the scan when it is shown, else the practice room.
     pub fn hit(&self, origin: Vec3, dir: Vec3) -> Option<Vec3> {
+        if self.scan_visible() {
+            return self.hit_scan(origin, dir).map(|h| h.world);
+        }
         raycast(&self.cpu_mesh, origin, dir).map(|t| origin + dir * t)
     }
 
@@ -247,8 +457,8 @@ impl Playground {
                 cam_vp,
                 proj_vp: model.view_proj().to_cols_array_2d(),
                 proj_pos: model.pos().extend(p.placement.brightness).to_array(),
-                // Only the first pass adds the room's ambient light.
-                params: [if i == 0 { project.room.ambient } else { 0.0 }, 3.0, 0.0, 0.0],
+                // Only the first pass adds the room's ambient light (and the scan's own light).
+                params: [if i == 0 { project.room.ambient } else { 0.0 }, 3.0, if i == 0 { 1.0 } else { 0.0 }, 0.0],
             };
             queue.write_buffer(&g.uniform, 0, bytemuck::bytes_of(&u));
         }
@@ -257,13 +467,22 @@ impl Playground {
 
         let clear = wgpu::Color { r: 0.01, g: 0.01, b: 0.012, a: 1.0 };
         let mut pass = gpu::begin_pass(enc, &self.target.view, self.target.depth(), Some(clear));
-        pass.set_vertex_buffer(0, self.mesh.vertices.slice(..));
-        pass.set_index_buffer(self.mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (i, p) in project.projectors.iter().enumerate() {
-            let Some(g) = self.projectors.get(&p.id) else { continue };
-            pass.set_pipeline(if i == 0 { &self.base_pipeline } else { &self.light_pipeline });
-            pass.set_bind_group(0, &g.bind, &[]);
-            pass.draw_indexed(0..self.mesh.count, 0, 0..1);
+        let scan = self.scan.as_ref().zip(self.scan_pipes.as_ref()).filter(|_| self.show_scan);
+        if let Some((scan, pipes)) = scan {
+            for (i, p) in project.projectors.iter().enumerate() {
+                let Some(g) = self.projectors.get(&p.id) else { continue };
+                pass.set_bind_group(0, &g.bind, &[]);
+                scan.gpu.draw(&mut pass, pipes, i == 0);
+            }
+        } else {
+            pass.set_vertex_buffer(0, self.mesh.vertices.slice(..));
+            pass.set_index_buffer(self.mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            for (i, p) in project.projectors.iter().enumerate() {
+                let Some(g) = self.projectors.get(&p.id) else { continue };
+                pass.set_pipeline(if i == 0 { &self.base_pipeline } else { &self.light_pipeline });
+                pass.set_bind_group(0, &g.bind, &[]);
+                pass.draw_indexed(0..self.mesh.count, 0, 0..1);
+            }
         }
         if let Some(first) = project.projectors.first().and_then(|p| self.projectors.get(&p.id)) {
             pass.set_pipeline(&self.line_pipeline);

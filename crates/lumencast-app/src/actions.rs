@@ -107,6 +107,20 @@ pub enum Action {
     CloseOverlay,
     UserGuide,
     ReportProblem,
+    /// File > Import Scan…: a GLB/glTF, OBJ or PLY scan of the venue for the Room view.
+    ImportScan,
+    /// Click the floor and the bottom of the main wall on the scan.
+    AlignScan,
+    /// The projector calibration wizard for the projector being edited.
+    CalibrateProjector,
+    /// The camera calibration wizard (the first camera, or the one last calibrated).
+    CalibrateCamera,
+    /// Draw a surface on a flat part of the scan in 3D.
+    DrawOnScan,
+    /// Click your feet in the camera picture: the projector marks where it thinks they are.
+    CheckCalibration,
+    /// Space: capture the tap point now (calibration tap mode).
+    CaptureTap,
 }
 
 /// The overlay's groups, in the order it lists them.
@@ -120,10 +134,11 @@ pub enum Group {
     Show,
     Outputs,
     Room,
+    Space,
 }
 
 impl Group {
-    pub const ALL: [Group; 8] = [
+    pub const ALL: [Group; 9] = [
         Group::Global,
         Group::Map,
         Group::Selection,
@@ -132,6 +147,7 @@ impl Group {
         Group::Show,
         Group::Outputs,
         Group::Room,
+        Group::Space,
     ];
 
     pub fn title(self) -> &'static str {
@@ -144,6 +160,7 @@ impl Group {
             Group::Show => "Show view",
             Group::Outputs => "Output windows",
             Group::Room => "Room view",
+            Group::Space => "Scan & calibration",
         }
     }
 }
@@ -422,6 +439,7 @@ pub static REGISTRY: &[Entry] = &[
     Entry::new("file.revert", "Revert to Saved", G::Global, S::Global, &[]).does(Action::Revert).menu(M::File, 1),
     Entry::new("file.backups", "Backups…", G::Global, S::Global, &[]).does(Action::Backups).menu(M::File, 1),
     Entry::new("file.import", "Import Image…", G::Global, S::Global, &[]).does(Action::ImportImage).menu(M::File, 2),
+    Entry::new("file.import_scan", "Import Scan…", G::Global, S::Global, &[]).does(Action::ImportScan).menu(M::File, 2),
     Entry::new("file.export", "Export Snapshot…", G::Global, S::Global, &[])
         .does(Action::ExportSnapshot)
         .menu(M::File, 2),
@@ -696,6 +714,25 @@ pub static REGISTRY: &[Entry] = &[
     mouse("room.lens", G::Room, "Click a lens", "Select that projector"),
     mouse("room.move", G::Room, "Shift-drag a lens", "Move the projector across the room"),
     mouse("room.point", G::Room, "Drag a point of the selected surface", "Move it across the walls"),
+    // Scan and calibration.
+    Entry::new("space.align", "Align Scan…", G::Space, S::Global, &[]).does(Action::AlignScan).menu(M::Output, 3),
+    Entry::new("space.projector", "Calibrate Projector…", G::Space, S::Global, &[])
+        .does(Action::CalibrateProjector)
+        .menu(M::Output, 3),
+    Entry::new("space.camera", "Calibrate Camera…", G::Space, S::Global, &[])
+        .does(Action::CalibrateCamera)
+        .menu(M::Output, 3),
+    Entry::new("space.check", "Check Calibration", G::Space, S::Global, &[])
+        .does(Action::CheckCalibration)
+        .menu(M::Output, 3),
+    Entry::new("space.draw", "Draw Surface on Scan…", G::Space, S::Global, &[])
+        .does(Action::DrawOnScan)
+        .menu(M::Surface, 4),
+    Entry::new("space.capture", "Capture the tap point now (tap mode)", G::Space, S::Global, &[k(Key::Space)])
+        .does(Action::CaptureTap),
+    mouse("space.pick", G::Space, "Click the scan or the room", "Put the point a calibration step asks for there"),
+    mouse("space.find", G::Space, "Drag, scroll", "Orbit and zoom to find the spot, also while picking"),
+    mouse("space.camera_pick", G::Space, "Click the camera picture", "Mark a feature, a floor mark or your feet"),
 ];
 
 /// The entry of `id`.

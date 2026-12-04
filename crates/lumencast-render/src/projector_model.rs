@@ -22,14 +22,25 @@ impl ProjectorModel<'_> {
         Vec3::new(y.sin() * p.cos(), p.sin(), -y.cos() * p.cos())
     }
 
+    /// The image's right and up directions in the room (level unless the placement has a roll).
+    pub fn right_up(&self) -> (Vec3, Vec3) {
+        let f = self.forward();
+        let right = f.cross(Vec3::Y).normalize_or(Vec3::X);
+        let up = right.cross(f);
+        let (s, c) = self.placement.roll_deg.to_radians().sin_cos();
+        (right * c + up * s, up * c - right * s)
+    }
+
     /// Frustum extents in tangent units: (left, right, bottom, top).
     /// Throw ratio = distance / width, so the half-width at distance 1 is 0.5 / TR.
-    /// Vertical lens shift moves the image up by `lens_shift_v` image heights.
+    /// Vertical lens shift moves the image up by `lens_shift_v` image heights, horizontal lens
+    /// shift right by `lens_shift_h` image widths.
     pub fn extents(&self) -> (f32, f32, f32, f32) {
         let hw = 0.5 / self.placement.throw_ratio.max(0.05);
         let hh = hw / self.aspect.max(0.01);
         let shift = self.placement.lens_shift_v * 2.0 * hh;
-        (-hw, hw, -hh + shift, hh + shift)
+        let shift_h = self.placement.lens_shift_h * 2.0 * hw;
+        (-hw + shift_h, hw + shift_h, -hh + shift, hh + shift)
     }
 
     /// Off-axis projection (right-handed, wgpu 0..1 depth) times the projector's view matrix.
@@ -42,7 +53,7 @@ impl ProjectorModel<'_> {
             Vec4::new((r + l) / (r - l), (t + b) / (t - b), depth, -1.0),
             Vec4::new(0.0, 0.0, depth * NEAR, 0.0),
         );
-        proj * Mat4::look_to_rh(self.pos(), self.forward(), Vec3::Y)
+        proj * Mat4::look_to_rh(self.pos(), self.forward(), self.right_up().1)
     }
 
     /// Image coordinate (0..1, y down) where this projector would draw a world point, if the
@@ -60,8 +71,7 @@ impl ProjectorModel<'_> {
     pub fn image_ray(&self, uv: Vec2) -> (Vec3, Vec3) {
         let (l, r, b, t) = self.extents();
         let f = self.forward();
-        let right = f.cross(Vec3::Y).normalize_or(Vec3::X);
-        let up = right.cross(f);
+        let (right, up) = self.right_up();
         let x = l + uv.x * (r - l);
         let y = t - uv.y * (t - b);
         (self.pos(), (f + right * x + up * y).normalize())
@@ -128,5 +138,29 @@ mod tests {
     fn points_behind_the_lens_are_rejected() {
         let p = level();
         assert!(model(&p).world_to_image(Vec3::new(0.0, 1.0, 3.0)).is_none());
+    }
+
+    /// The room draws exactly the pinhole projector the calibration maths uses (core's
+    /// `placement_pinhole`), roll and horizontal lens shift included.
+    #[test]
+    fn the_room_projector_is_the_calibration_pinhole() {
+        use lumencast_core::space::{placement_pinhole, room_from_world};
+        let cases = [
+            Placement::default(),
+            Placement { yaw_deg: 18.0, pitch_deg: -14.0, roll_deg: 4.0, lens_shift_v: 0.35, ..Placement::default() },
+            Placement { lens_shift_h: -0.1, roll_deg: -9.0, throw_ratio: 0.6, ..Placement::default() },
+        ];
+        for pl in cases {
+            let m = model(&pl);
+            let (k, pose) = placement_pinhole(&pl, 1920, 1080);
+            for uv in [Vec2::new(0.1, 0.2), Vec2::new(0.85, 0.7), Vec2::splat(0.5)] {
+                let (o, d) = m.image_ray(uv);
+                let world = o + d * 3.5;
+                let back = k.project(pose.to_device(room_from_world(world))).unwrap();
+                assert!((back - uv).length() < 1e-4, "{pl:?}: {uv} came back as {back}");
+                let gpu = m.world_to_image(world).unwrap();
+                assert!((gpu - uv).length() < 1e-4, "the view matrix agrees: {gpu}");
+            }
+        }
     }
 }

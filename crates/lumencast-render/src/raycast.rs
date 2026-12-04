@@ -18,7 +18,9 @@ pub fn raycast(mesh: &MeshData, origin: Vec3, dir: Vec3) -> Option<f32> {
     best
 }
 
-fn intersect(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
+/// Ray–triangle intersection (Möller–Trumbore): the distance along `d` (in units of its
+/// length), if the ray hits the triangle in front of `o`.
+pub(crate) fn intersect(o: Vec3, d: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
     const EPS: f32 = 1e-7;
     let (e1, e2) = (b - a, c - a);
     let p = d.cross(e2);

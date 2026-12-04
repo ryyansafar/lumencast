@@ -7,6 +7,8 @@ mod app;
 mod autosave;
 mod bars;
 mod bottombar;
+mod calib_wizard;
+mod camera_wizard;
 mod cameras;
 mod canvas;
 mod canvas_handles;
@@ -46,6 +48,7 @@ mod selection;
 mod shortcuts;
 mod show_view;
 mod source_ui;
+mod space_ui;
 mod stage;
 mod state;
 mod testcard;
@@ -75,6 +78,8 @@ mod ui_menus;
 mod ui_selection;
 #[cfg(test)]
 mod ui_snapshots;
+#[cfg(test)]
+mod ui_space;
 
 use std::path::PathBuf;
 

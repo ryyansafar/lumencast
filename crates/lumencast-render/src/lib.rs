@@ -1,6 +1,7 @@
 //! lumencast renderer: wgpu passes shared by the editor and the CLI player. No UI code here.
 
 pub mod blit;
+pub mod bvh;
 pub mod compositor;
 pub mod displays;
 pub mod engine;
@@ -11,8 +12,12 @@ mod guide_shapes;
 pub mod guides;
 pub mod media;
 pub mod playground;
+mod ply;
 pub mod projector_model;
 pub mod raycast;
+pub mod scan;
+pub mod scan_fixture;
+mod scan_gpu;
 pub mod scene;
 pub mod snapshot;
 pub mod trompe;

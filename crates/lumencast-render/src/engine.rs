@@ -95,6 +95,11 @@ impl Engine {
             self.outputs.entry(p.id).or_insert_with(|| RenderTarget::new(device, size, false)).resize(device, size);
         }
         let model_status = if with_room { self.playground.sync_model(device, &project.room) } else { None };
+        if with_room {
+            let root = self.compositor.media.root.as_deref();
+            let blocking = self.compositor.media.blocking;
+            self.playground.sync_scan(device, queue, project.space.scan.as_ref(), root, blocking);
+        }
 
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("lumencast frame") });
         let info = FrameInfo { time, frame: self.frame, live: &self.live };

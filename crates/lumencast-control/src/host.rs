@@ -220,7 +220,8 @@ pub fn apply_with_displays(
 }
 
 /// The project as pretty-printed JSON, plus each projector's runtime `blackout` state (which
-/// project files never contain).
+/// project files never contain) and, when the room is scanned or calibrated, `space_summary`:
+/// a few lines on what is calibrated (no meshes or pictures are ever included).
 pub fn project_json(project: &Project) -> String {
     let encode = || -> Result<String, serde_json::Error> {
         // Through text, not `to_value`, so f32 values keep their short form (0.3, not 0.30000001).
@@ -229,6 +230,10 @@ pub fn project_json(project: &Project) -> String {
             for (json, p) in list.iter_mut().zip(&project.projectors) {
                 json["blackout"] = p.blackout.into();
             }
+        }
+        let summary = project.space.summary();
+        if !summary.is_empty() {
+            value["space_summary"] = summary.into();
         }
         serde_json::to_string_pretty(&value)
     };
@@ -361,6 +366,12 @@ mod tests {
         assert!(text.contains("\"blackout\": false"), "{text}");
         p.projectors[0].blackout = true;
         assert!(project_json(&p).contains("\"blackout\": true"));
+        assert!(!text.contains("space_summary"), "nothing calibrated, no summary");
+        p.projectors[0].blackout = false;
+        p.space.wall_size = Some([3.0, 2.0].into());
+        let text = project_json(&p);
+        assert!(text.contains("\"space_summary\": [\n    \"main wall 3.00 x 2.00 m\"\n  ]"), "{text}");
+        assert_eq!(serde_json::from_str::<Project>(&text).unwrap(), p, "the summary is ignored when read back");
     }
 
     #[test]

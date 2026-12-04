@@ -11,3 +11,6 @@ publish = false
 glam.workspace = true
 serde.workspace = true
 ron.workspace = true
+# SVD, QR and small dense solves for the calibration maths (DLT, PnP, Levenberg–Marquardt).
+# Apache-2.0.
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }

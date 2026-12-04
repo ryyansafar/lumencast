@@ -8,7 +8,7 @@
 use eframe::egui::{self, Color32, CursorIcon, Pos2, Sense, Stroke};
 use glam::{Vec2, Vec3};
 use lumencast_core::{clamp_point, Projector, Shape};
-use lumencast_render::playground::Playground;
+use lumencast_render::playground::{Playground, ScanHit};
 use lumencast_render::projector_model::ProjectorModel;
 
 use crate::menus::MenuTarget;
@@ -32,6 +32,28 @@ pub struct RoomEditor {
     menu: Option<MenuTarget>,
     /// The camera stays at the Scene viewer's eye ("View from viewer") until the next orbit.
     pub from_viewer: bool,
+    /// A calibration step wants room points: a click picks one (dragging still orbits).
+    pub picking: bool,
+    /// The point picked this frame, for the calibration tool to take.
+    pub picked: Option<RoomPick>,
+    /// The point under the mouse while picking.
+    pub hover: Option<RoomPick>,
+}
+
+/// A point clicked in the room: where (world coordinates) and, on a scan, what was hit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoomPick {
+    pub world: Vec3,
+    pub scan: Option<ScanHit>,
+}
+
+/// The scan (when shown) or the practice room under a point of the view.
+pub fn pick_at(room: &Playground, rect: egui::Rect, pos: Pos2) -> Option<RoomPick> {
+    let (o, d) = room.view_ray(View { rect }.to_uv(pos));
+    if room.scan_visible() {
+        return room.hit_scan(o, d).map(|h| RoomPick { world: h.world, scan: Some(h) });
+    }
+    room.hit(o, d).map(|world| RoomPick { world, scan: None })
 }
 
 struct View {
@@ -86,7 +108,7 @@ impl RoomEditor {
         }
         crate::room_viewer::paint(&painter, rect, room, &spots);
 
-        let handles = surface_handles(st, room, &view);
+        let handles = if self.picking { Vec::new() } else { surface_handles(st, room, &view) };
         let lenses = lens_markers(st, room, &view);
         self.interact(ui, &resp, st, room, &view, &handles, &lenses);
 
@@ -124,10 +146,12 @@ impl RoomEditor {
         let near_handle = |pos: Pos2| handles.iter().find(|h| h.0.distance(pos) < GRAB_RADIUS).map(|h| h.1);
         let near_lens = |pos: Pos2| lenses.iter().find(|l| l.0.distance(pos) < GRAB_RADIUS).map(|l| l.1);
 
+        self.hover = resp.hover_pos().filter(|_| self.picking).and_then(|p| pick_at(room, view.rect, p));
         if let Some(pos) = resp.hover_pos() {
             let icon = match &self.drag {
                 Some(Drag::Orbit) => CursorIcon::AllScroll,
                 Some(_) => CursorIcon::Grabbing,
+                None if self.picking => CursorIcon::Crosshair,
                 None if near_handle(pos).is_some() || near_lens(pos).is_some() => CursorIcon::Grab,
                 None => CursorIcon::Default,
             };
@@ -140,7 +164,9 @@ impl RoomEditor {
         if resp.drag_started() {
             if let Some(pos) = resp.interact_pointer_pos() {
                 let shift = ui.input(|i| i.modifiers.shift);
-                self.drag = Some(if let (Some(index), Some(surface)) = (near_handle(pos), st.edit_surface()) {
+                self.drag = Some(if self.picking {
+                    Drag::Orbit
+                } else if let (Some(index), Some(surface)) = (near_handle(pos), st.edit_surface()) {
                     st.checkpoint();
                     Drag::Point { surface, index }
                 } else if let Some(id) = near_lens(pos) {
@@ -172,7 +198,9 @@ impl RoomEditor {
         if resp.drag_stopped() {
             self.drag = None;
         }
-        if resp.clicked() {
+        if resp.clicked() && self.picking {
+            self.picked = resp.interact_pointer_pos().and_then(|p| pick_at(room, view.rect, p));
+        } else if resp.clicked() {
             if let Some(pos) = resp.interact_pointer_pos() {
                 if let Some(id) = near_lens(pos) {
                     // A lens click shows that projector's placement in the left panel.

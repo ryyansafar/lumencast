@@ -76,6 +76,17 @@ pub struct Placement {
     /// Vertical lens shift in image heights (0 = centred, 0.5 = bottom edge on the lens axis).
     pub lens_shift_v: f32,
     pub brightness: f32,
+    /// Turn of the image around the lens axis, degrees (set by calibration; usually 0).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub roll_deg: f32,
+    /// Horizontal lens shift in image widths (positive: the image moves right; set by
+    /// calibration, usually 0).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lens_shift_h: f32,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 impl Default for Placement {
@@ -87,6 +98,8 @@ impl Default for Placement {
             throw_ratio: 1.2,
             lens_shift_v: 0.0,
             brightness: 1.6,
+            roll_deg: 0.0,
+            lens_shift_h: 0.0,
         }
     }
 }
@@ -276,6 +289,11 @@ impl Project {
                     "{}: throw ratio must be greater than 0, got {}",
                     p.name, p.placement.throw_ratio
                 )));
+            }
+            let pl = &p.placement;
+            let angles = [pl.yaw_deg, pl.pitch_deg, pl.roll_deg, pl.lens_shift_v, pl.lens_shift_h, pl.brightness];
+            if !pl.position.iter().chain(&angles).all(|v| v.is_finite()) {
+                return Err(CoreError::Invalid(format!("{}: its placement in the room is not a number", p.name)));
             }
             for s in &p.surfaces {
                 if !s.shape.is_valid() {

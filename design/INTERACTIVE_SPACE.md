@@ -16,7 +16,27 @@ The three devices are calibrated against this one frame:
 - **Camera:** maps camera pixels to rays in the room. Calibration recovers the camera's pose and focal length.
 - **Sensors:** ESP32 radar or time-of-flight sensors report positions in their own frame, plus a mounting transform.
 
+## Scan-first workflow (primary path)
+The projector stays put, any number of cameras watch live, and the space is scanned with an iPhone/iPad LiDAR before the event.
+
+1. **Scan the venue.** Use Polycam, Scaniverse or 3D Scanner App in LiDAR mode, or a RoomPlan-based app for clean, flat walls. Export GLB/glTF (preferred), OBJ or PLY, in metres. USDZ can be converted with Reality Converter or Blender (in-app USDZ import comes later).
+2. **Import the scan** into the Room view as the room model. Lumencast reads its scale in metres, lets you set the floor and the main wall (click three points on the wall, or pick a RoomPlan wall), and aligns the room frame to them (origin, axes).
+3. **Calibrate the projector against the scan:**
+   - Lumencast projects 6–12 numbered dots.
+   - For each dot, you click where it lands on the scan in the 3D view, or tap it physically with the camera watching (see below).
+   - This solves the projector's pose and lens (PnP with a throw-ratio prior and lens-shift estimate) and shows the error per dot.
+   - From then on, any surface drawn on the scan (a wall face, a box, a pillar) is mapped automatically from the projector's real viewpoint, with true 3D projective mapping. Flat corner-pin surfaces keep working too.
+4. **Calibrate each camera against the scan:** click 6+ matching points between the camera's live image and the scan, or use tap calibration. This solves each camera's pose and focal length.
+5. **Track people in 3D with several cameras:**
+   - Pose keypoints from each camera become rays in the room.
+   - When two or more cameras see a person, rays are triangulated, giving true 3D head and hands.
+   - With one camera, the floor assumption below still applies.
+   - A **Cameras** panel shows every live feed in a grid, with detected people and calibration overlays.
+6. **Better cameras later:** depth cameras (OAK-D, RealSense) and live iPhone LiDAR streaming plug in as sources that already give 3D points.
+
 ## Calibration wizard ("Teach Lumencast the room")
+Used when there is no scan, and for the tap check on top of a scan.
+
 A guided, step-by-step flow. Each step projects targets and tells you what to do.
 
 1. **Wall size:** enter the real width and height of the mapped wall area, or measure two projected marks with a tape.
@@ -74,12 +94,18 @@ These are new `SourceKind`s, so they map onto any surface like the existing sour
    - (a) the sensor bus, protocol, ESP32 firmware and MJPEG camera source (new crate plus `firmware/`);
    - (b) native pose detection (new crate, ONNX);
    - (c) the selection job and the trompe-l'œil Scene job, already running.
-2. **After those:** the calibration wizard, the 3D people model, merging, and head-coupled Scene.
+2. **After those:**
+   - scan import into the Room view;
+   - projector and camera calibration against the scan;
+   - the Cameras panel with live feeds;
+   - multi-camera triangulation, the 3D people model and merging;
+   - head-coupled Scene.
 3. **Then:** the Silhouette, Footsteps, Drawable wall and Follow spot effects.
 4. **Rehearsal by 12 Dec**, on real hardware in the real room.
 
 ## Honest limits
-- One webcam measures depth only by assuming people stand on the floor. Someone jumping, sitting, or very close to the camera reads wrong.
+- With one camera, depth comes from the floor assumption, so jumping or sitting reads wrong. Two or more calibrated cameras (or a depth camera) remove that limit.
+- **Patent caution:** projector-camera calibration uses only generic point correspondences and PnP. Avoid the structured-light local-homography method covered by US10008007B2 (Moreno–Taubin).
 - Projector light on people confuses a normal camera. Infrared lighting, an infrared-pass camera, or the radar fixes that.
 - Head-coupled illusions work for one viewer at a time. Everyone else sees a distorted image.
 - Calibration is only as good as the taps. The wizard measures and shows the error.

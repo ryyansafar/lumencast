@@ -83,6 +83,7 @@ See [crates/lumencast-cli/README.md](crates/lumencast-cli/README.md) for the ful
 | `lumencast-control` | The local control protocol (one text command per line over TCP, 127.0.0.1 only) shared by the editor and the player. |
 | `lumencast-mcp` | MCP server (`lumencast-cli mcp`) so AI agents can read, edit and screenshot projects live or offline. |
 | `lumencast-ai` | Bring-your-own AI provider layer (chat + job providers, keychain keys, GLSL→WGSL shader generation with automatic repair). |
+| `lumencast-pose` | Multi-person body keypoints from camera pictures (RTMO / MoveNet via ONNX Runtime, CoreML on macOS), with stable ids per camera. Models are downloaded by `scripts/fetch-models.sh`. See [crates/lumencast-pose/README.md](crates/lumencast-pose/README.md). |
 
 ## Roadmap
 

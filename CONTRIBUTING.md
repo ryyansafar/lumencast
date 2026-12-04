@@ -51,6 +51,7 @@ cargo test --workspace
 - `lumencast-core`: the project file format (`project.rs`, `surface.rs`) and the command language (`command.rs`). If you change the file format, bump `PROJECT_FORMAT`.
 - `lumencast-render`: wgpu passes. Every view reads the per-projector output textures produced by `Engine`. `media.rs` loads image files and takes camera frames from the host (`Engine::live`); the renderer never talks to a camera itself. `guides.rs` draws the projector guides the host hands over as plain data (`Engine::guides`) on top of the output; `Engine::clean_output` is the same frame without them. Nothing but the editor sets guides, so `lumencast-cli render`, the player and offline snapshots never show them.
 - `lumencast-camera`: webcam capture (nokhwa: AVFoundation, Media Foundation, V4L2) on background threads, keeping only the newest frame, plus the movement meter used by React to movement. No GPU or UI code.
+- `lumencast-pose`: multi-person pose keypoints (COCO-17) from RGBA pictures with ONNX Runtime (`ort`), a per-camera tracker with stable ids, and a worker thread per camera. No camera, GPU or UI code. The models are not in git: run `scripts/fetch-models.sh` once (it checks pinned SHA-256s and writes `models/LICENSES.md`). Without them the model tests skip; everything else still runs. See `crates/lumencast-pose/README.md`.
 - `lumencast-app`: egui editor, laid out as in `design/DESIGN_SPEC.md` §4.
   - `app.rs` holds the app state, the window regions and the frame loop; `main.rs` only starts it.
   - `theme.rs` has every colour, size and radius token and the egui style; `widgets.rs` the small shared widgets. Do not use colour literals elsewhere. Fonts (Space Grotesk, JetBrains Mono, a Phosphor icon subset) and their licences are in `assets/` (see `assets/README-fonts.txt`).
@@ -80,6 +81,7 @@ cargo test --workspace
 - Only add dependencies with GPL-3.0-compatible licences (MIT, Apache-2.0, BSD, ISC, Zlib, MPL-2.0, …).
 - Do not copy code from AGPL projects or from repositories without a licence.
 - 3D models, HDRIs and videos must be CC0, CC-BY or CC-BY-SA (no NC/ND). Record each in `ASSETS_LICENSES.md`.
+- Machine-learning weights need a permissive licence of their own (the code licence is not enough): no Ultralytics/YOLO weights (AGPL) and no "research use only" re-uploads. Add new models to `scripts/fetch-models.sh` with their official URL, licence and a pinned SHA-256.
 - Some projector-camera calibration methods are patented (for example US10008007B2); talk to the maintainers before implementing calibration algorithms.
 
 ## Commit messages

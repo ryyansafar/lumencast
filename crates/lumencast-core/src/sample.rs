@@ -14,6 +14,7 @@ pub fn empty(name: &str) -> Project {
         room: RoomConfig { ambient: 0.35, ..RoomConfig::default() },
         next_projector_id: 1,
         next_surface_id: 1,
+        space: Default::default(),
     };
     p.add_projector();
     p

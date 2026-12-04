@@ -10,6 +10,7 @@ pub mod homography;
 pub mod project;
 pub mod sample;
 pub mod source;
+pub mod space;
 pub mod surface;
 
 pub use command::Command;

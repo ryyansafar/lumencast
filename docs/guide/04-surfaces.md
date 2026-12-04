@@ -15,7 +15,7 @@ The **Surfaces** section on the left has four tools. The active one is highlight
 | **Draw shape** | P | Click points to draw any outline (Surface ▸ Draw Shape). |
 | **Mask** | M | Drag a rectangle or click points round an object: the new surface is a [mask](#masks) (Surface ▸ New Mask). |
 
-The keys work in the Map view when you are not typing in a text field.
+The keys work in the Map view when you are not typing in a text field. **M** starts the same drawing tools as Rectangle and Draw shape, but the new surface becomes a mask.
 
 The hint line above the canvas always tells you the next step for the current tool.
 
@@ -127,10 +127,11 @@ Nothing moves or blinks when you are not doing anything. Guides never appear in 
 
 ## The surfaces list
 
-The left panel lists the selected projector's surfaces. Each row shows: an **eye**, the id (`S1`), the name, and icons for the shape (a polygon mark for drawn shapes) and the source (pattern, image or camera).
+The left panel lists the selected projector's surfaces. Each row shows: an **eye**, the id (`S1`), the name, a **lock** (shown while locked or hovered), and icons for the shape (a polygon mark for drawn shapes), masks and the source (pattern, image or camera).
 
 - Click a row to select the surface and switch to **Adjust**.
 - The **eye** shows or hides the surface on the projector ("Show or hide on the projector"). Hidden surfaces have dim names and a dim outline on the canvas.
+- The **lock** keeps mouse drags on the stage from moving the surface. Locked surfaces are still selectable by right-click and in the list.
 - **Rename:** double-click the name (or use **…** then **Rename**). Type the new name, press **Enter** to keep it, or **Esc** to cancel.
 - **Duplicate** (button, or **⌘D**) copies the selected surface, nudged slightly down and right, named "NAME copy". It keeps the look, the React settings, the brightness, whether it is a mask, its Scene placement and its lock.
 - **…** (more) menu: **Rename**, **Bring to front**, **Send to back**, **Delete**.

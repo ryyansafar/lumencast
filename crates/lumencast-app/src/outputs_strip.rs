@@ -114,9 +114,15 @@ fn chip_text(p: &Projector, state: ChipState, detail: u8, fps: Option<f32>) -> (
 }
 
 impl App {
+    /// The refresh rate of this projector's monitor when winit reports it from the output window.
+    pub(crate) fn target_refresh(&self, p: &Projector) -> Option<f32> {
+        matches!(&p.target, OutputTarget::Display { .. }).then(|| self.out.reported_refresh_rate(p.id)).flatten()
+    }
+
     pub fn chip_state_of(&self, p: &Projector) -> ChipState {
         let connected = self.out.is_live(p);
-        chip_state(p, self.st.blacked_out(p), connected, self.out.is_closed(p.id), self.stats.slow_fps())
+        let slow = self.stats.slow_fps_for(self.target_refresh(p));
+        chip_state(p, self.st.blacked_out(p), connected, self.out.is_closed(p.id), slow)
     }
 
     pub fn outputs_strip(&mut self, ui: &mut egui::Ui, rect: Rect) {
@@ -226,10 +232,11 @@ impl App {
 
     fn health_pill(&mut self, ui: &mut egui::Ui, rect: Rect) {
         let items = self.health_items();
-        let (text, color) = if items.is_empty() {
-            (format!("{} {}", icons::CHECK_CIRCLE, health::pill_text(0)), TEXT_2)
+        let warnings = items.iter().filter(|i| i.warning).count();
+        let (text, color) = if warnings > 0 {
+            (format!("{} {}", icons::WARNING, health::pill_text(warnings)), WARN)
         } else {
-            (format!("{} {}", icons::WARNING, health::pill_text(items.len())), WARN)
+            (format!("{} {}", icons::CHECK_CIRCLE, health::pill_text(0)), TEXT_2)
         };
         let resp = ui.interact(rect, ui.scope_id().with("health"), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Health"));
@@ -265,7 +272,14 @@ impl App {
             project: &self.st.project,
             displays: &self.out.displays,
             fps: self.stats.fps,
-            slow: self.stats.slow_fps().is_some(),
+            slow: self
+                .st
+                .project
+                .projectors
+                .iter()
+                .filter(|p| self.stats.slow_fps_for(self.target_refresh(p)).is_some())
+                .map(|p| p.id)
+                .collect(),
             missing_cameras,
             unsaved_minutes,
             autosave_error: self.files.autosave_error.as_deref(),

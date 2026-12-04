@@ -115,10 +115,11 @@ pub const STROKE_HANDLE: f32 = 3.0;
 pub const SIZE_DISPLAY: f32 = 40.0;
 pub const SIZE_TITLE: f32 = 28.0;
 pub const SIZE_EMPHASIS: f32 = 15.0;
-pub const SIZE_BODY: f32 = 13.0;
-pub const SIZE_CAPTION: f32 = 11.0;
+pub const SIZE_BODY: f32 = 13.5;
+pub const SIZE_CAPTION: f32 = 11.5;
+pub const SIZE_OVERLINE: f32 = 11.0;
 pub const SIZE_MONO: f32 = 12.0;
-pub const OVERLINE_LETTER_SPACING: f32 = 1.0;
+pub const OVERLINE_LETTER_SPACING: f32 = 0.66;
 
 // Motion (§5.5), seconds.
 pub const HOVER_TIME: f32 = 0.08;
@@ -127,23 +128,31 @@ pub const CHIP_TIME: f32 = 0.16;
 pub const AGENT_FLASH_TIME: f32 = 0.6;
 pub const TOAST_SECONDS: f64 = 8.0;
 
-const SPACE_GROTESK: &[u8] = include_bytes!("../assets/SpaceGrotesk-wght.ttf");
-const JETBRAINS_MONO: &[u8] = include_bytes!("../assets/JetBrainsMono-wght.ttf");
+const INTER: &[u8] = include_bytes!("../assets/Inter-opsz-wght.ttf");
+const GEIST_MONO: &[u8] = include_bytes!("../assets/GeistMono-wght.ttf");
+const UNBOUNDED: &[u8] = include_bytes!("../assets/Unbounded-wght.ttf");
 const ICONS: &[u8] = include_bytes!("../assets/phosphor-subset.ttf");
 
 pub fn medium() -> FontFamily {
     FontFamily::Name("medium".into())
 }
 
-pub fn bold() -> FontFamily {
-    FontFamily::Name("bold".into())
+pub fn semibold() -> FontFamily {
+    FontFamily::Name("semibold".into())
+}
+
+pub fn display_family() -> FontFamily {
+    FontFamily::Name("display".into())
 }
 
 pub fn display() -> FontId {
-    FontId::new(SIZE_DISPLAY, bold())
+    FontId::new(SIZE_DISPLAY, display_family())
+}
+pub fn display_title() -> FontId {
+    FontId::new(SIZE_TITLE, display_family())
 }
 pub fn title() -> FontId {
-    FontId::new(SIZE_TITLE, bold())
+    FontId::new(SIZE_TITLE, semibold())
 }
 pub fn emphasis() -> FontId {
     FontId::new(SIZE_EMPHASIS, medium())
@@ -158,7 +167,7 @@ pub fn caption() -> FontId {
     FontId::proportional(SIZE_CAPTION)
 }
 pub fn overline() -> FontId {
-    FontId::new(SIZE_CAPTION, medium())
+    FontId::new(SIZE_OVERLINE, semibold())
 }
 pub fn mono() -> FontId {
     FontId::monospace(SIZE_MONO)
@@ -172,19 +181,27 @@ fn weight(bytes: &'static [u8], wght: f32) -> FontData {
         .tweak(FontTweak { coords: VariationCoords::new([(b"wght", wght)]), ..FontTweak::default() })
 }
 
-/// Space Grotesk (400, 500, 700) and JetBrains Mono from their variable fonts, with the icon
-/// font as a fallback in every family so icons render inline, and JetBrains Mono behind Space
-/// Grotesk for the key symbols (⌘ ⇧ ⌥) in shortcuts. egui's own fonts stay as the last
-/// fallback for symbols the families lack.
+fn inter(wght: f32) -> FontData {
+    FontData::from_static(INTER)
+        .tweak(FontTweak { coords: VariationCoords::new([(b"wght", wght), (b"opsz", 14.0)]), ..FontTweak::default() })
+}
+
+/// Inter (400, 500, 600), Geist Mono and Unbounded from their variable fonts, with the icon
+/// font as a fallback in every family so icons render inline. The subset is remapped to
+/// U+F000..U+F01D because Inter uses Phosphor's original private-use codepoints for alternate
+/// glyphs. Inter covers the key symbols (⌘ ⇧ ⌥) and sits behind Geist Mono and Unbounded
+/// for the glyphs they lack. egui's own fonts stay as the last fallback for symbols the
+/// families lack.
 pub fn fonts() -> FontDefinitions {
     let mut defs = FontDefinitions::default();
     let defaults_prop = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let defaults_mono = defs.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
     for (name, data) in [
-        ("lc-regular", weight(SPACE_GROTESK, 400.0)),
-        ("lc-medium", weight(SPACE_GROTESK, 500.0)),
-        ("lc-bold", weight(SPACE_GROTESK, 700.0)),
-        ("lc-mono", weight(JETBRAINS_MONO, 400.0)),
+        ("lc-regular", inter(400.0)),
+        ("lc-medium", inter(500.0)),
+        ("lc-semibold", inter(600.0)),
+        ("lc-mono", weight(GEIST_MONO, 400.0)),
+        ("lc-display", weight(UNBOUNDED, 600.0)),
         ("lc-icons", FontData::from_static(ICONS)),
     ] {
         defs.font_data.insert(name.into(), data.into());
@@ -194,12 +211,15 @@ pub fn fonts() -> FontDefinitions {
         v.extend(rest.iter().cloned());
         v
     };
-    let mut prop_fallbacks = vec!["lc-mono".to_string()];
-    prop_fallbacks.extend(defaults_prop);
-    defs.families.insert(FontFamily::Proportional, family("lc-regular", &prop_fallbacks));
-    defs.families.insert(medium(), family("lc-medium", &prop_fallbacks));
-    defs.families.insert(bold(), family("lc-bold", &prop_fallbacks));
-    defs.families.insert(FontFamily::Monospace, family("lc-mono", &defaults_mono));
+    defs.families.insert(FontFamily::Proportional, family("lc-regular", &defaults_prop));
+    let mut weight_fallbacks = vec!["lc-regular".to_string()];
+    weight_fallbacks.extend(defaults_prop.iter().cloned());
+    defs.families.insert(medium(), family("lc-medium", &weight_fallbacks));
+    defs.families.insert(semibold(), family("lc-semibold", &weight_fallbacks));
+    defs.families.insert(display_family(), family("lc-display", &weight_fallbacks));
+    let mut mono_fallbacks = vec!["lc-regular".to_string()];
+    mono_fallbacks.extend(defaults_mono);
+    defs.families.insert(FontFamily::Monospace, family("lc-mono", &mono_fallbacks));
     defs
 }
 
@@ -300,8 +320,44 @@ mod tests {
         assert_eq!(s.spacing.interact_size.y, 32.0);
         assert_eq!(s.visuals.panel_fill, BG_1);
         assert_eq!(s.visuals.selection.stroke.color, ACCENT);
-        assert_eq!(s.text_styles[&TextStyle::Body].size, 13.0);
+        assert_eq!(s.text_styles[&TextStyle::Body].size, SIZE_BODY);
         assert_eq!(s.text_styles[&TextStyle::Name("display".into())].size, 40.0);
+    }
+
+    #[test]
+    fn bundled_variable_fonts_have_the_expected_axes() {
+        let defs = fonts();
+        let axes = |name: &str| {
+            defs.font_data[name]
+                .variation_axes()
+                .iter()
+                .map(|axis| (axis.tag.to_be_bytes(), axis.range.min, axis.range.max))
+                .collect::<Vec<_>>()
+        };
+        assert!(axes("lc-regular").contains(&(*b"opsz", 14.0, 32.0)));
+        assert!(axes("lc-regular").contains(&(*b"wght", 100.0, 900.0)));
+        assert_eq!(axes("lc-mono"), [(*b"wght", 100.0, 900.0)]);
+        assert_eq!(axes("lc-display"), [(*b"wght", 200.0, 900.0)]);
+    }
+
+    #[test]
+    fn icon_font_follows_the_text_face_and_uses_a_clear_private_use_range() {
+        let defs = fonts();
+        for (family, text_face) in [
+            (FontFamily::Proportional, "lc-regular"),
+            (medium(), "lc-medium"),
+            (semibold(), "lc-semibold"),
+            (display_family(), "lc-display"),
+            (FontFamily::Monospace, "lc-mono"),
+        ] {
+            let fonts = &defs.families[&family];
+            assert_eq!(fonts.first().map(String::as_str), Some(text_face), "{family:?}");
+            assert_eq!(fonts.get(1).map(String::as_str), Some("lc-icons"), "{family:?}");
+        }
+        for icon in crate::icons::ALL {
+            let c = icon.chars().next().unwrap() as u32;
+            assert!((0xF000..=0xF01D).contains(&c), "{c:04X} is outside the remapped icon range");
+        }
     }
 
     #[test]
@@ -310,7 +366,7 @@ mod tests {
         install(&ctx);
         ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
         let all = crate::icons::ALL.concat();
-        for font in [body(), button(), display(), mono()] {
+        for font in [body(), button(), display(), display_title(), mono()] {
             assert!(ctx.fonts_mut(|f| f.has_glyphs(&font, &all)), "{font:?} lacks icons");
             assert!(ctx.fonts_mut(|f| f.has_glyphs(&font, "Adjust 1920×1200 · BLACKOUT")), "{font:?}");
             assert!(ctx.fonts_mut(|f| f.has_glyphs(&font, "⌘⇧⌥")), "{font:?} lacks the shortcut symbols");

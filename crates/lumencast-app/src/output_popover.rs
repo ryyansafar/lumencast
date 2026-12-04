@@ -131,7 +131,7 @@ impl App {
         }
         if let Some(t) = chosen.filter(|t| *t != p.target) {
             if matches!(t, OutputTarget::Display { .. }) && self.out.displays.len() == 1 {
-                self.st.status = "Only one display is connected, so the projector image covers this screen. Press Esc on it to leave.".into();
+                self.st.status = "Only one display is connected, so the projector image covers this screen. First Esc leaves fullscreen, a second within 2 seconds chooses a preview.".into();
             }
             self.st.checkpoint();
             if let Some(p) = self.st.project.projector_mut(id) {
@@ -148,6 +148,9 @@ impl App {
             }
             if self.chip_state_of(&p) == ChipState::PreviewClosed && ui.button("Open preview window").clicked() {
                 self.out.reopen(id);
+            }
+            if self.out.fullscreen_paused(id) && ui.button("Back to fullscreen").clicked() {
+                self.out.resume_fullscreen(id);
             }
         });
         let mut own = p.blackout;
@@ -267,7 +270,7 @@ impl App {
         for item in items {
             ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(328.0);
-                ui.label(RichText::new(&item.text).color(TEXT_1));
+                ui.label(RichText::new(&item.text).color(if item.warning { TEXT_1 } else { TEXT_2 }));
                 let Some(action) = &item.action else { return };
                 let label = match action {
                     Action::ChooseDisplay(_) => "Choose display",

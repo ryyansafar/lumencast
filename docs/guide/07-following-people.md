@@ -33,7 +33,7 @@ This is the intended way to use it in the editor.
 2. **Calibrate with four points.** Mark four spots that you can see in the camera picture and that you also know on the projector's picture, spread out as a large four-sided area on the floor (no three in a line). Lumencast then knows how camera positions map to projector positions. This is why the camera and projector may be in different places.
 3. **Choose an effect.** Effects that follow people are planned. The engine can supply a position for each person and a silhouette (including a soft one meant for glow effects), but which effects ship first, and what they are called, is not fixed yet.
 
-The planned **Scene** source for depth illusions can also use a tracked person as the viewer, so an illusion stays correct as one person walks. That is an experiment and works for one person at a time. See [Trompe-l'œil](08-trompe-loeil.md).
+The **Scene** source for depth illusions already has a fixed viewer; when this engine is connected, a tracked person may be able to become that viewer, so an illusion stays correct as one person walks. That is an experiment and works for one person at a time. See [Trompe-l'œil](08-trompe-loeil.md).
 
 ## Setting up the space
 

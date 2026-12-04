@@ -10,8 +10,13 @@ use crate::widgets;
 
 /// The back wall of the practice room is at z = -3 m.
 const WALL_Z: f32 = -3.0;
-const LENSES: [(&str, f32); 4] =
-    [("Standard (1.5)", 1.5), ("Short throw (0.8)", 0.8), ("Ultra short (0.4)", 0.4), ("Long (2.0)", 2.0)];
+const LENSES: [(&str, f32); 5] = [
+    ("Standard 1.2", 1.2),
+    ("Standard (1.5)", 1.5),
+    ("Short throw (0.8)", 0.8),
+    ("Ultra short (0.4)", 0.4),
+    ("Long (2.0)", 2.0),
+];
 
 /// Width and height of the image on the back wall, in metres.
 pub fn image_on_wall(pl: &Placement, aspect: f32) -> (f32, f32) {
@@ -35,12 +40,31 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, status: &str) {
     widgets::slider_row(ui, "Tilt (°)", egui::Slider::new(&mut pl.pitch_deg, -60.0..=60.0));
     let lens = LENSES.iter().find(|(_, r)| (r - pl.throw_ratio).abs() < 1e-3).map(|(l, _)| l.to_string());
     widgets::labelled(ui, "Lens", |ui| {
-        let shown = lens.unwrap_or_else(|| format!("Custom ({:.2})", pl.throw_ratio));
-        egui::ComboBox::from_id_salt("lens").width(168.0).selected_text(shown).show_ui(ui, |ui| {
-            for (label, ratio) in LENSES {
-                ui.selectable_value(&mut pl.throw_ratio, ratio, label);
+        let custom_id = ui.scope_id().with("custom-lens");
+        let mut custom_open = ui.data(|d| d.get_temp::<bool>(custom_id)).unwrap_or(lens.is_none());
+        let shown = lens.clone().filter(|_| !custom_open).unwrap_or_else(|| format!("Custom ({:.2})", pl.throw_ratio));
+        ui.vertical(|ui| {
+            egui::ComboBox::from_id_salt("lens").width(168.0).selected_text(shown).show_ui(ui, |ui| {
+                for (label, ratio) in LENSES {
+                    if ui.selectable_value(&mut pl.throw_ratio, ratio, label).clicked() {
+                        custom_open = false;
+                    }
+                }
+                if ui.selectable_label(custom_open || lens.is_none(), "Custom…").clicked() {
+                    custom_open = true;
+                    ui.close();
+                }
+            });
+            ui.data_mut(|d| d.insert_temp(custom_id, custom_open));
+            if custom_open || lens.is_none() {
+                ui.add(
+                    egui::DragValue::new(&mut pl.throw_ratio)
+                        .range(0.3..=3.0)
+                        .speed(0.01)
+                        .max_decimals(2)
+                        .prefix("ratio "),
+                );
             }
-            ui.label(RichText::new("Custom…: set the throw ratio in Advanced").small().color(TEXT_3));
         });
     });
     let (w, h) = image_on_wall(&pl, current.aspect());
@@ -82,6 +106,12 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, status: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_throw_ratio_is_a_named_lens() {
+        assert!(LENSES.iter().any(|(_, r)| (*r - 1.2).abs() < 1e-3));
+        assert_eq!(LENSES[0].0, "Standard 1.2");
+    }
 
     #[test]
     fn image_size_on_the_wall() {

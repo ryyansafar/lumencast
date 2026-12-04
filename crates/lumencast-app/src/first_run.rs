@@ -40,7 +40,7 @@ impl App {
         let top = rect.center().y - 150.0;
         let c = rect.center().x;
         let p = ui.painter();
-        p.text(Pos2::new(c, top), Align2::CENTER_TOP, "Where should the light go?", title(), TEXT_1);
+        p.text(Pos2::new(c, top), Align2::CENTER_TOP, "Where should the light go?", display_title(), TEXT_1);
         p.text(Pos2::new(c, top + 44.0), Align2::CENTER_TOP, "You can change this any time.", body(), TEXT_2);
         let mut y = top + 88.0;
         if health::mirrored(&self.out.displays) {

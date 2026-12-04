@@ -523,3 +523,18 @@ fn write_surface(queue: &wgpu::Queue, g: &mut SurfaceGpu, s: &Surface, brightnes
     queue.write_buffer(&g.vertices, 0, bytemuck::cast_slice(&flat));
     g.vertex_count = flat.len() as u32;
 }
+
+#[cfg(test)]
+mod generator_shader_tests {
+    #[test]
+    fn rings_and_pulse_use_both_colours_and_pulse_uses_size() {
+        let wgsl = include_str!("shaders/generators.wgsl");
+        let rings = wgsl.split("fn rings").nth(1).unwrap().split("fn stripes").next().unwrap();
+        assert!(rings.contains("ring = u.color_b.rgb"), "rings alternate colour B");
+        assert!(!rings.contains("u.color_b.rgb * 0.0"), "colour B is not just multiplied by zero");
+        let pulse = wgsl.split("fn pulse").nth(1).unwrap().split("fn outline_grid").next().unwrap();
+        assert!(pulse.contains("mix(u.color_b.rgb, u.color_a.rgb"), "pulse blends the two colours");
+        assert!(pulse.contains("radius = clamp(0.12 * s"), "pulse size follows the scale uniform");
+        assert!(wgsl.contains("pulse(in.uv, t, s)"));
+    }
+}

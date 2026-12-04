@@ -84,7 +84,7 @@ pub fn paint(painter: &Painter, rect: Rect, card: &Card, gain: f32, labels: bool
         painter.rect_filled(bg, 0, Color32::BLACK);
         painter.galley(bg.center() - g.size() / 2.0, g, color);
     };
-    pill(c - Vec2::new(0.0, arm + size * 1.4), &card.title, FontId::new(size, theme::bold()), white(1.0));
+    pill(c - Vec2::new(0.0, arm + size * 1.4), &card.title, FontId::new(size, theme::semibold()), white(1.0));
     pill(
         c + Vec2::new(0.0, arm + size * 1.2),
         &format!("frame {}", card.frame),

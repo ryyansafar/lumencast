@@ -4,7 +4,7 @@ The **Room** view is a virtual room with a virtual projector. You see where the 
 
 Open it with **Room** in the top bar, or press **2**. Start there with `--room` (see [Install and first run](01-install-and-first-run.md#starting-options)).
 
-Contents: [Practising without a projector](#practising-without-a-projector) · [Moving around](#moving-around-the-room) · [Placing a projector](#placing-a-projector) · [Throw ratio and lens shift](#throw-ratio-and-lens-shift) · [Editing surfaces in 3D](#editing-surfaces-in-3d) · [Your own room model](#your-own-room-model) · [Rendering a picture](#rendering-a-picture-of-the-room)
+Contents: [Practising without a projector](#practising-without-a-projector) · [Moving around](#moving-around-the-room) · [The trompe-l'œil viewer](#the-trompe-lœil-viewer) · [Placing a projector](#placing-a-projector) · [Throw ratio and lens shift](#throw-ratio-and-lens-shift) · [Editing surfaces in 3D](#editing-surfaces-in-3d) · [Your own room model](#your-own-room-model) · [Rendering a picture](#rendering-a-picture-of-the-room)
 
 ![The Room view](../../design/screenshots/04_room.png)
 
@@ -29,6 +29,14 @@ The hint line gives the controls: "Drag to orbit · scroll to zoom · drag a poi
 | Shift-drag a lens | Move that projector around the room at its current height. |
 | Drag a point of the selected surface | Move that point across the walls (see below). |
 
+## The trompe-l'œil viewer
+
+When a projector has a **Scene** surface, the room shows that scene's viewer: a head at the eye position, sight lines to the surface corners, and a dashed line down to a ring on the floor where the viewer should stand. The position comes from the surface's **Viewer** settings and from where its corners land in the room. Only the first Scene surface of each projector gets a marker; if the corners do not all land on the room's walls, a note explains that its viewer is not shown.
+
+Click **View from viewer** at the top left to put the room camera at that eye, looking at the surface. The camera stays there while you zoom; orbiting returns you to a free camera, as does clicking **Free view**. Use this to check the illusion from the sweet spot. Full setup: [Trompe-l'œil](08-trompe-loeil.md).
+
+![The viewer marker in the 3D room](../../design/screenshots/20_room_viewer.png)
+
 ## Placing a projector
 
 When no surface is selected, the left panel changes to **Projector · P1 in the room**. Click a lens, or click a bare part of a wall (no light on it) to deselect the surface, to see it. (When a surface is selected, the panel shows its Look instead.) The back wall of the room is the reference for distance.
@@ -40,11 +48,11 @@ When no surface is selected, the left panel changes to **Projector · P1 in the 
 | **Left / right (m)** | -6 to 6 | Side to side. |
 | **Turn (°)** | -90 to 90 | Turn left or right. |
 | **Tilt (°)** | -60 to 60 | Tilt up or down. |
-| **Lens** | list | Throw ratio: **Standard (1.5)**, **Short throw (0.8)**, **Ultra short (0.4)**, **Long (2.0)**. |
+| **Lens** | list | Throw ratio: **Standard 1.2**, **Standard (1.5)**, **Short throw (0.8)**, **Ultra short (0.4)**, **Long (2.0)** or **Custom…**, which opens a numeric throw-ratio field. |
 
 Under the controls, a line tells you the number you probably want: **Image on the wall: 2.00 m × 1.12 m** (for example). Type the real distance to your wall to see the true image size; until you change something, the panel reminds you: "Type the real distance to your wall to see the true image size."
 
-A new projector's lens throw ratio is 1.2, which is not in the list. The Lens box then reads **Custom (1.20)**.
+A new projector uses **Standard 1.2**. A throw ratio outside the named lenses is shown as **Custom (N)** and can be edited in the numeric field.
 
 With **Advanced** on, the panel adds **Throw ratio** (0.3 to 3), **Lens shift** (-0.6 to 0.6), **Brightness** (0 to 4), **Room light** (0 to 0.5), and **Load 3D model…**.
 

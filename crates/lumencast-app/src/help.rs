@@ -150,7 +150,7 @@ impl App {
             .collapsible(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.label(RichText::new(format!("Lumencast {}", env!("CARGO_PKG_VERSION"))).font(title()));
+                ui.label(RichText::new(format!("Lumencast {}", env!("CARGO_PKG_VERSION"))).font(display_title()));
                 ui.label(
                     RichText::new("Projection mapping for walls, objects and rooms. GPL-3.0-or-later.").color(TEXT_2),
                 );

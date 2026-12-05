@@ -251,3 +251,27 @@ fn autosave_success_refreshes_the_not_saved_clock() {
         assert_eq!(app.files.autosave_error, None);
     }
 }
+
+#[test]
+fn after_a_crash_during_the_show_the_recovery_bar_goes_back_to_show() {
+    if !gpu_available() {
+        return eprintln!("no GPU; skipping");
+    }
+    let mut h = harness(false, false);
+    {
+        let app = h.state_mut();
+        let autosave = app.data_dir.join("crashed.autosave.ron");
+        sample::boxes_and_wall().save(&autosave).unwrap();
+        app.files.recovery = Some(crate::autosave::Recovery { autosave, modified: std::time::SystemTime::now() });
+        app.prefs.show_running = Some(crate::prefs::ShowRunning { project: None });
+    }
+    h.run_steps(2);
+    assert!(h.query_by_label("Restore only").is_some(), "plain Restore is still there");
+    h.get_by_label("Restore and go back to Show").click();
+    h.run_steps(2);
+    let app = h.state();
+    assert_eq!(app.st.view, View::Show, "one click: restored and locked again");
+    assert_eq!(app.st.project.surface_count(), sample::boxes_and_wall().surface_count());
+    assert!(app.files.recovery.is_none());
+    assert!(app.prefs.show_running.is_some(), "the show runs again, so a new crash is still caught");
+}

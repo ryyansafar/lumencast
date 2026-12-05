@@ -14,15 +14,26 @@ use crate::theme::*;
 use crate::widgets;
 
 enum Bar {
-    Recovery(String),
-    Missing { projector: u32, display: String, text: String },
+    /// The autosave's time, and whether the editor stopped during the show.
+    Recovery(String, bool),
+    /// The editor stopped during this project's show with nothing unsaved.
+    ShowInterrupted,
+    Missing {
+        projector: u32,
+        display: String,
+        text: String,
+    },
     External(String),
 }
 
 impl App {
     fn current_bar(&self) -> Option<Bar> {
+        let in_show = self.prefs.show_interrupted(self.st.path.as_deref()) && !self.st.locked();
         if let Some(rec) = &self.files.recovery {
-            return Some(Bar::Recovery(autosave::clock(rec.modified)));
+            return Some(Bar::Recovery(autosave::clock(rec.modified), in_show));
+        }
+        if in_show {
+            return Some(Bar::ShowInterrupted);
         }
         for p in &self.st.project.projectors {
             if let OutputTarget::Display { name } = &p.target {
@@ -42,7 +53,7 @@ impl App {
     pub fn bar_under_strip(&mut self, ui: &mut egui::Ui, rect: Rect) {
         let Some(bar) = self.current_bar() else { return };
         let fill: Color32 = match bar {
-            Bar::Recovery(_) => BG_3,
+            Bar::Recovery(..) | Bar::ShowInterrupted => BG_3,
             _ => WARN_DIM,
         };
         egui::Area::new(egui::Id::unique("bar-under-strip")).order(egui::Order::Middle).fixed_pos(rect.min).show(
@@ -55,19 +66,37 @@ impl App {
                     |ui| {
                         ui.spacing_mut().interact_size.y = CONTROL_H_SMALL;
                         match &bar {
-                            Bar::Recovery(time) => {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "Lumencast closed without saving. Restore your work from {time}?"
-                                    ))
-                                    .color(TEXT_1),
-                                );
+                            Bar::Recovery(time, in_show) => {
+                                let text = if *in_show {
+                                    format!("Lumencast closed during the show without saving. Restore your work from {time}?")
+                                } else {
+                                    format!("Lumencast closed without saving. Restore your work from {time}?")
+                                };
+                                ui.label(RichText::new(text).color(TEXT_1));
                                 ui.add_space(GAP_8);
-                                if ui.button("Restore").clicked() {
+                                // After a crash during the show the first button gets the show back.
+                                if *in_show {
+                                    if widgets::primary_button(ui, egui::vec2(220.0, CONTROL_H_SMALL), "Restore and go back to Show").clicked() {
+                                        self.restore_into_show();
+                                    }
+                                    if ui.button("Restore only").clicked() {
+                                        self.restore_recovery();
+                                    }
+                                } else if ui.button("Restore").clicked() {
                                     self.restore_recovery();
                                 }
                                 if ui.button("Discard").clicked() {
                                     self.discard_recovery();
+                                }
+                            }
+                            Bar::ShowInterrupted => {
+                                ui.label(RichText::new("Lumencast closed during the show.").color(TEXT_1));
+                                ui.add_space(GAP_8);
+                                if widgets::primary_button(ui, egui::vec2(140.0, CONTROL_H_SMALL), "Go back to Show").clicked() {
+                                    self.back_to_show();
+                                }
+                                if ui.button("Not now").clicked() {
+                                    self.prefs.note_show(&self.data_dir, None);
                                 }
                             }
                             Bar::Missing { projector, display, text } => {

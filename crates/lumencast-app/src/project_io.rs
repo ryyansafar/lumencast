@@ -202,6 +202,8 @@ impl App {
         self.st.view = View::Show;
         self.show.enter(now);
         self.st.status = "Show started · locked".into();
+        let running = crate::prefs::ShowRunning { project: self.st.path.clone() };
+        self.prefs.note_show(&self.data_dir, Some(running));
     }
 
     pub fn unlock(&mut self) {
@@ -210,6 +212,7 @@ impl App {
             self.show.hold = 0.0;
             self.show.unlock_key = Default::default();
             self.st.status = "Unlocked".into();
+            self.prefs.note_show(&self.data_dir, None);
         }
     }
 
@@ -229,6 +232,7 @@ impl App {
 
     /// The recovery bar's Restore: the autosaved project comes back, unsaved.
     pub fn restore_recovery(&mut self) {
+        self.prefs.note_show(&self.data_dir, None);
         let Some(rec) = self.files.recovery.take() else { return };
         match Project::load(&rec.autosave) {
             Ok(p) => {
@@ -246,6 +250,20 @@ impl App {
         if self.files.recovery.take().is_some() {
             autosave::remove_autosave(self.st.path.as_deref(), &self.data_dir);
         }
+        self.prefs.note_show(&self.data_dir, None);
+    }
+
+    /// The recovery bar after a crash during the show: restore the autosave and lock again.
+    pub fn restore_into_show(&mut self) {
+        self.restore_recovery();
+        let now = self.now;
+        self.enter_show(now);
+    }
+
+    /// The bar after a crash during the show with nothing unsaved: lock the show again.
+    pub fn back_to_show(&mut self) {
+        let now = self.now;
+        self.enter_show(now);
     }
 
     /// Revert calibration: `projector`'s surface shapes from `backup`, as one undo step.

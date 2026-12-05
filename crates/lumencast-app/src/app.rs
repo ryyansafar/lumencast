@@ -365,6 +365,8 @@ impl App {
         } else {
             autosave::remove_autosave(self.st.path.as_deref(), &self.data_dir);
         }
+        // A clean stop, even during the show: nothing to go back to on the next start.
+        self.prefs.note_show(&self.data_dir, None);
     }
 }
 

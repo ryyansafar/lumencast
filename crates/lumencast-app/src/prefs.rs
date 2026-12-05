@@ -69,6 +69,22 @@ pub struct Prefs {
     pub phone_pin: String,
     /// Settings ▸ MIDI: the input device and what its keys do.
     pub midi: crate::midi::MidiPrefs,
+    /// The Show view was running and the editor has not stopped cleanly since: after a crash,
+    /// the recovery bar offers to go straight back to Show.
+    pub show_running: Option<ShowRunning>,
+}
+
+/// Which project was in the Show view (`None`: an untitled one).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ShowRunning {
+    pub project: Option<PathBuf>,
+}
+
+impl ShowRunning {
+    /// True if `path` is the project that was in Show.
+    pub fn matches(&self, path: Option<&Path>) -> bool {
+        self.project.as_deref() == path
+    }
 }
 
 /// The app's data folder: `LUMENCAST_DATA_DIR` if set, else the OS data folder + `Lumencast`.
@@ -93,6 +109,19 @@ impl Prefs {
         if let Err(e) = write_atomic(&dir.join(FILE), &text) {
             log::warn!("could not save preferences: {e}");
         }
+    }
+
+    /// Notes that the Show view started (`Some`, with its project) or stopped cleanly (`None`).
+    pub fn note_show(&mut self, dir: &Path, running: Option<ShowRunning>) {
+        if self.show_running != running {
+            self.show_running = running;
+            self.save(dir);
+        }
+    }
+
+    /// True if the editor stopped during the show of the project at `path` (a crash).
+    pub fn show_interrupted(&self, path: Option<&Path>) -> bool {
+        self.show_running.as_ref().is_some_and(|s| s.matches(path))
     }
 
     /// The recent project, if it still exists.
@@ -138,6 +167,7 @@ mod tests {
         std::fs::write(dir.join(FILE), "(advanced: true)").unwrap();
         let old = Prefs::load(&dir);
         assert!(old.advanced && old.guide_size == GuideSize::Medium && !old.reduce_motion, "older files still load");
+        assert_eq!(old.show_running, None);
     }
 
     #[test]
@@ -158,5 +188,20 @@ mod tests {
         std::fs::remove_file(&files[9]).unwrap();
         assert!(!p.recent_list().contains(&files[9]), "a file that is gone is left out");
         assert_eq!(GuideSize::default().scale(), 1.0);
+    }
+
+    #[test]
+    fn a_show_that_did_not_stop_cleanly_is_remembered_per_project() {
+        let dir = std::env::temp_dir().join(format!("lumencast-prefs-show-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut p = Prefs::default();
+        let gig = Path::new("/shows/gig.ron");
+        p.note_show(&dir, Some(ShowRunning { project: Some(gig.into()) }));
+        let after_crash = Prefs::load(&dir);
+        assert!(after_crash.show_interrupted(Some(gig)));
+        assert!(!after_crash.show_interrupted(None), "not for an untitled project");
+        assert!(!after_crash.show_interrupted(Some(Path::new("/shows/other.ron"))));
+        p.note_show(&dir, None);
+        assert!(!Prefs::load(&dir).show_interrupted(Some(gig)), "a clean stop forgets it");
     }
 }

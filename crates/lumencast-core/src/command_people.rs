@@ -2,8 +2,9 @@
 //! commands themselves:
 //! - saved settings: `video`, `silhouette`, `fx`, `react-input`, `follow-viewer`, `tracking`,
 //!   `simulate`;
-//! - live commands a running editor answers (`people`, `learn-background`, `clear`, `play`,
-//!   `pause`, `restart`, `seek`): they change what the outputs show, never the project.
+//! - live commands a running editor answers (`people`, `phone-camera`, `learn-background`,
+//!   `clear`, `play`, `pause`, `restart`, `seek`): they change what the outputs show or the
+//!   editor's own settings, never the project.
 
 use crate::command::{num, ranged, strip_quotes, Command};
 use crate::command_source::{camera_name, rest_of_line};
@@ -69,6 +70,11 @@ pub enum PeopleCmd {
     },
     /// Live: list the people seen.
     People,
+    /// Live: the editor's phone camera page on or off (`None`: report it). An editor setting,
+    /// never part of the project.
+    PhoneCamera {
+        on: Option<bool>,
+    },
     /// Live: learn the empty room now.
     LearnBackground {
         camera: Option<String>,
@@ -127,6 +133,7 @@ impl PeopleCmd {
         matches!(
             self,
             PeopleCmd::People
+                | PeopleCmd::PhoneCamera { .. }
                 | PeopleCmd::LearnBackground { .. }
                 | PeopleCmd::Clear { .. }
                 | PeopleCmd::Play { .. }
@@ -213,6 +220,10 @@ pub(crate) fn parse_people(verb: &str, line: &str, words: &[&str]) -> Option<Res
         "tracking" | "pose" => parse_camera_switch(verb, words),
         "simulate" | "sim" => parse_simulate(words),
         "people" => Ok(PeopleCmd::People),
+        "phone-camera" | "phone-cam" => match words.get(1) {
+            None => Ok(PeopleCmd::PhoneCamera { on: None }),
+            w => on_off(w).map(|on| PeopleCmd::PhoneCamera { on: Some(on) }),
+        },
         "learn-background" | "learn" => Ok(PeopleCmd::LearnBackground { camera: camera_name(rest_of_line(line, 1)) }),
         "clear" => sid(words, 1).map(|id| PeopleCmd::Clear { id }),
         "play" => sid(words, 1).map(|id| PeopleCmd::Play { id }),

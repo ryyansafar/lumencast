@@ -148,6 +148,6 @@ fn ui_snapshots_shadow_outline() {
     h.run_steps(10);
     let img = h.render().expect("render");
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../design/screenshots");
-    img.save(dir.join("47_shadow_outline.png")).unwrap();
-    println!("wrote 47_shadow_outline.png");
+    img.save(dir.join("49_shadow_outline.png")).unwrap();
+    println!("wrote 49_shadow_outline.png");
 }

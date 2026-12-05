@@ -22,6 +22,11 @@ impl App {
             .color(TEXT_2),
         );
         ui.add_space(GAP_4);
+        if matches!(self.cameras.state(w.camera.as_deref()), CameraState::NeedsAccess)
+            && ui.button("Allow camera").clicked()
+        {
+            self.cameras.request_access();
+        }
         if let Some(uv) = self.align_picture_ui(ui, w) {
             self.camera_align_click(w, uv);
         }
@@ -88,9 +93,7 @@ impl App {
             }
             None => {
                 let text = match self.cameras.state(key) {
-                    CameraState::NeedsAccess => {
-                        "Lumencast may not use the camera yet (Add camera in the Cameras panel)"
-                    }
+                    CameraState::NeedsAccess => "Lumencast may not use the camera yet: press Allow camera",
                     CameraState::AccessOff => "Camera access is off (System Settings → Privacy & Security → Camera)",
                     CameraState::NotFound => "This camera is not connected",
                     _ => "Waiting for the camera…",

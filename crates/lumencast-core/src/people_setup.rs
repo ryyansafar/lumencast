@@ -2,9 +2,12 @@
 //! with their tracking settings, whether the sensor bus listens, and the people simulation with
 //! its virtual cameras. The live results are a [`crate::people::PeopleFrame`].
 
-use glam::Vec3;
+use std::sync::Arc;
+
+use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+use crate::people::{Keypoint, Mask, Person2D};
 use crate::space::{room_target, CameraCalibration, Intrinsics, Pose, DEFAULT_ROOM_WALL};
 use crate::surface::check_range;
 
@@ -59,7 +62,9 @@ pub struct CameraSetup {
     /// Per-pixel person masks for Silhouette effects (when a Silhouette uses this camera).
     #[serde(default = "yes")]
     pub segmentation: bool,
-    /// The picture is mirrored before tracking (a camera watching a mirror, a phone's selfie view).
+    /// The camera's own picture is a mirror image (a phone's selfie view, a camera watching
+    /// through a mirror): tracking and calibration both use it flipped back (see
+    /// [`CameraSetup::tracking_point`]).
     pub mirror: bool,
 }
 
@@ -73,6 +78,56 @@ impl Default for CameraSetup {
             segmentation: true,
             mirror: false,
         }
+    }
+}
+
+impl CameraSetup {
+    /// A point of the picture as the camera delivers it, in the picture tracking and calibration
+    /// use: flipped left to right when [`Self::mirror`] is on. People are tracked and the camera
+    /// is calibrated in this one space, so they always agree. It is its own inverse.
+    pub fn tracking_point(&self, uv: Vec2) -> Vec2 {
+        if self.mirror {
+            Vec2::new(1.0 - uv.x, uv.y)
+        } else {
+            uv
+        }
+    }
+
+    /// A person found in the delivered picture, in the tracking picture (Mirror swaps the sides:
+    /// the person's left wrist now looks like a right wrist).
+    pub fn tracking_person(&self, mut p: Person2D) -> Person2D {
+        if !self.mirror {
+            return p;
+        }
+        let flip = |v: Vec2| Vec2::new(1.0 - v.x, v.y);
+        p.centroid = flip(p.centroid);
+        p.feet = flip(p.feet);
+        p.bbox = [Vec2::new(1.0 - p.bbox[1].x, p.bbox[0].y), Vec2::new(1.0 - p.bbox[0].x, p.bbox[1].y)];
+        p.velocity.x = -p.velocity.x;
+        if let Some(k) = &mut p.keypoints {
+            let mut swapped = *k;
+            for (i, kp) in k.iter().enumerate() {
+                // COCO pairs: 1/2, 3/4, … are left/right; 0 is the nose.
+                let j = match i {
+                    0 => 0,
+                    i if i % 2 == 1 => i + 1,
+                    i => i - 1,
+                };
+                swapped[j] = Keypoint::new(1.0 - kp.x, kp.y, kp.score);
+            }
+            *k = swapped;
+        }
+        p
+    }
+
+    /// A person mask of the delivered picture, in the tracking picture.
+    pub fn tracking_mask(&self, m: Mask) -> Mask {
+        if !self.mirror {
+            return m;
+        }
+        let w = (m.width as usize).max(1);
+        let alpha: Vec<u8> = m.alpha.chunks(w).flat_map(|row| row.iter().rev().copied()).collect();
+        Mask { alpha: Arc::new(alpha), ..m }
     }
 }
 
@@ -294,6 +349,11 @@ pub struct PeopleSetup {
 }
 
 impl PeopleSetup {
+    /// True if camera `name`'s own picture is a mirror image (its Mirror is on).
+    pub fn stream_mirrored(&self, name: &str) -> bool {
+        self.cameras.iter().any(|c| c.camera.as_deref() == Some(name) && c.mirror)
+    }
+
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }

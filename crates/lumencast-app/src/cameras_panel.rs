@@ -270,7 +270,14 @@ impl App {
                 }
             }
             if let Some((tex, _)) = self.ui.cameras.thumbs.get(key) {
-                let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                // Shown as tracking sees it (Mirror flips it back), so the people, masks and the
+                // floor grid drawn on top line up with it.
+                let mirrored = self.st.project.people.camera(key.as_deref()).mirror;
+                let uv = if mirrored {
+                    Rect::from_min_max(Pos2::new(1.0, 0.0), Pos2::new(0.0, 1.0))
+                } else {
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))
+                };
                 painter.image(tex.id(), rect, uv, Color32::WHITE);
             }
         } else {
@@ -412,7 +419,10 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut setup.tracking, "Tracking");
                 ui.checkbox(&mut setup.pose, "Pose");
-                ui.checkbox(&mut setup.mirror, "Mirror");
+                ui.checkbox(&mut setup.mirror, "Mirror").on_hover_text(
+                    "The camera's own picture is a mirror image (a phone's selfie view, a camera \
+                     looking through a mirror). Tracking and calibration both flip it back.",
+                );
                 let modes = ["Background", "Motion"];
                 let i = usize::from(setup.mode == TrackMode::Motion);
                 if let Some(i) = widgets::segmented(ui, &modes, Some(i), Vec2::new(82.0, CONTROL_H)) {

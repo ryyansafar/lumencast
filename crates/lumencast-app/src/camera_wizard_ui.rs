@@ -66,7 +66,8 @@ impl App {
         }
         let cal = self.st.project.space.camera(&w.camera).cloned();
         if let Some(cal) = cal.as_ref().filter(|c| w.check && c.is_calibrated()) {
-            draw_room_lines(&painter, cal, self.st.project.space.wall_size, &to_screen);
+            // The calibration lives in the tracking picture; this one is as the camera delivers it.
+            draw_room_lines(&painter, cal, self.st.project.space.wall_size, &|uv| to_screen(w.tracking(uv)));
         }
         let dot = |at: Vec2, label: &str, hot: bool| {
             let s = to_screen(at);
@@ -120,7 +121,7 @@ impl App {
         if let Some(uv) = self.picture_ui(ui, w, pic.as_ref()) {
             if w.check {
                 let cal = self.st.project.space.camera(&w.camera).cloned();
-                self.space.check_marker = cal.and_then(|c| c.floor_point(uv));
+                self.space.check_marker = cal.and_then(|c| c.floor_point(w.tracking(uv)));
             } else {
                 w.mark(uv);
                 w.frozen = None;

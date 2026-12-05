@@ -180,3 +180,80 @@ fn simulated_people_and_virtual_cameras_centre_on_the_wall() {
         assert_eq!(xs, [width / 2.0 - 1.0, width / 2.0 + 1.0], "more cameras to each side in turn");
     }
 }
+
+#[test]
+fn a_mirrored_camera_is_calibrated_and_tracked_in_the_same_picture() {
+    use crate::calib::{self, LensPrior, Match};
+    use crate::people::{person_in_room, Keypoint, Person2D, KEYPOINTS, LEFT_ANKLE, RIGHT_ANKLE};
+    use crate::people_setup::CameraSetup;
+    use crate::space::{CameraCalibration, Intrinsics, Pose};
+    use glam::{DVec2, Vec2, Vec3};
+    let (w, h) = (1280u32, 720u32);
+    let truth = CameraCalibration {
+        intrinsics: Intrinsics::from_hfov(w, h, 70.0),
+        pose: Some(Pose::look_at(Vec3::new(1.4, 2.2, 5.0), Vec3::new(1.5, 0.8, 1.0))),
+        ..CameraCalibration::new("Phone", w, h)
+    };
+    // The phone streams its selfie view: every picture point arrives flipped left to right.
+    let delivered = |p: Vec3| {
+        let uv = truth.project(p).unwrap();
+        Vec2::new(1.0 - uv.x, uv.y)
+    };
+    let setup = CameraSetup { camera: Some("Phone".into()), mirror: true, ..CameraSetup::default() };
+    // Calibration points clicked in the delivered picture, flipped back for the solve.
+    let room: Vec<Vec3> = (0..10)
+        .map(|i| {
+            Vec3::new(0.3 + 0.3 * i as f32, 0.15 * (i % 4) as f32 + 0.4 * (i % 2) as f32, 0.6 + 0.25 * (i % 5) as f32)
+        })
+        .collect();
+    let px = |uv: Vec2| DVec2::new(uv.x as f64 * w as f64, uv.y as f64 * h as f64);
+    let matches: Vec<Match> =
+        room.iter().map(|p| Match { room: p.as_dvec3(), px: px(setup.tracking_point(delivered(*p))) }).collect();
+    let s = calib::solve_auto(&matches, &LensPrior::camera((w, h), 70.0)).expect("solves in the tracking picture");
+    assert!(s.rms_px < 0.5, "a true pinhole once flipped back: {} px", s.rms_px);
+    let solved = CameraCalibration {
+        intrinsics: Intrinsics::from_lens(w, h, &s.lens),
+        pose: Some(Pose {
+            rotation: glam::Quat::from_mat3(&s.rotation.as_mat3()).normalize(),
+            position: s.position.as_vec3(),
+        }),
+        ..CameraCalibration::new("Phone", w, h)
+    };
+    // A person standing at `feet`, found by tracking in the delivered (mirrored) picture.
+    let feet = Vec3::new(2.1, 0.0, 1.7);
+    let mut kps = [Keypoint::new(0.0, 0.0, 0.0); KEYPOINTS];
+    for (j, dx) in [(LEFT_ANKLE, 0.1), (RIGHT_ANKLE, -0.1)] {
+        let uv = delivered(feet + Vec3::new(dx, crate::people::ANKLE_HEIGHT, 0.0));
+        // In a mirror image the person's left ankle shows where the right one would be.
+        let k = if j == LEFT_ANKLE { RIGHT_ANKLE } else { LEFT_ANKLE };
+        kps[k] = Keypoint::new(uv.x, uv.y, 0.9);
+    }
+    let at = delivered(feet);
+    let seen = Person2D {
+        id: 1,
+        centroid: at,
+        feet: at,
+        bbox: [at - Vec2::splat(0.05), at + Vec2::splat(0.05)],
+        velocity: Vec2::ZERO,
+        keypoints: Some(kps),
+        confidence: 0.9,
+    };
+    let tracked = setup.tracking_person(seen);
+    let r = person_in_room(&solved, &tracked).expect("placed");
+    assert!(r.feet.distance(feet) < 0.02, "Mirror on: the feet land where they are ({:?})", r.feet);
+    assert_eq!(setup.tracking_point(setup.tracking_point(at)), at, "its own inverse");
+    // Calibrating on the picture as delivered (the old way) disagrees with the tracking.
+    let raw: Vec<Match> = room.iter().map(|p| Match { room: p.as_dvec3(), px: px(delivered(*p)) }).collect();
+    let off = calib::solve_auto(&raw, &LensPrior::camera((w, h), 70.0)).map_or(true, |s| {
+        let cal = CameraCalibration {
+            intrinsics: Intrinsics::from_lens(w, h, &s.lens),
+            pose: Some(Pose {
+                rotation: glam::Quat::from_mat3(&s.rotation.as_mat3()).normalize(),
+                position: s.position.as_vec3(),
+            }),
+            ..CameraCalibration::new("Phone", w, h)
+        };
+        s.rms_px > 2.0 || person_in_room(&cal, &tracked).is_none_or(|r| r.feet.distance(feet) > 0.2)
+    });
+    assert!(off, "the unflipped calibration does not fit the tracked people");
+}

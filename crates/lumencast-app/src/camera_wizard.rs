@@ -39,6 +39,20 @@ pub enum Method {
     Dots,
 }
 
+/// `uv` flipped left to right when `mirrored`.
+fn flip_if(uv: Vec2, mirrored: bool) -> Vec2 {
+    if mirrored {
+        Vec2::new(1.0 - uv.x, uv.y)
+    } else {
+        uv
+    }
+}
+
+/// The calibration points (as the picture arrives) in the picture tracking uses.
+pub fn tracking_points(points: &[CameraPoint], stream_mirrored: bool) -> Vec<CameraPoint> {
+    points.iter().map(|p| CameraPoint { image: flip_if(p.image, stream_mirrored), ..*p }).collect()
+}
+
 /// The projected-dots sequence in progress.
 pub struct AutoDots {
     pub projector: u32,
@@ -61,6 +75,10 @@ pub struct CameraWizard {
     pub method: Method,
     /// Mirror the picture on screen (selfie view); points are always kept as the camera sees.
     pub mirror: bool,
+    /// The camera's own picture is a mirror image (its Mirror in the Cameras panel): the points
+    /// here stay as the picture arrives and are flipped back for the solve, so the calibration
+    /// lives in the same picture as the people tracking.
+    pub stream_mirrored: bool,
     /// Floor marks (x, z metres) and where each is in the picture.
     pub marks: Vec<(Vec2, Option<Vec2>)>,
     pub current: usize,
@@ -86,6 +104,8 @@ pub struct CameraWizard {
 impl CameraWizard {
     pub fn new(project: &Project, camera: &str) -> Self {
         let cal = project.space.camera(camera);
+        let stream_mirrored = project.people.stream_mirrored(camera);
+        let delivered = |uv: Vec2| flip_if(uv, stream_mirrored);
         let mut marks = vec![
             (Vec2::new(0.5, 1.0), None),
             (Vec2::new(2.5, 1.0), None),
@@ -97,10 +117,11 @@ impl CameraWizard {
         if let Some(c) = cal {
             match c.method {
                 Some(CameraMethod::Floor) => {
-                    marks = c.points.iter().map(|p| (Vec2::new(p.room.x, p.room.z), Some(p.image))).collect();
+                    marks =
+                        c.points.iter().map(|p| (Vec2::new(p.room.x, p.room.z), Some(delivered(p.image)))).collect();
                 }
                 Some(CameraMethod::MatchScan) => {
-                    pairs = c.points.clone();
+                    pairs = c.points.iter().map(|p| CameraPoint { image: delivered(p.image), ..*p }).collect();
                     method = Method::Match;
                 }
                 _ => {}
@@ -111,6 +132,7 @@ impl CameraWizard {
             camera: camera.to_string(),
             method,
             mirror: lower.contains("facetime") || lower.contains("built-in") || lower.contains("integrated"),
+            stream_mirrored,
             current: marks.iter().position(|m| m.1.is_none()).unwrap_or(0),
             marks,
             show_marks_on: None,
@@ -125,6 +147,12 @@ impl CameraWizard {
             texture: None,
             test_picture: None,
         }
+    }
+
+    /// A point of the picture as it arrives, in the picture the calibration and the tracking use
+    /// (and back: it is its own inverse).
+    pub fn tracking(&self, uv: Vec2) -> Vec2 {
+        flip_if(uv, self.stream_mirrored)
     }
 
     /// True while a picture point waits for its room point (Match to the scan).
@@ -222,7 +250,7 @@ impl App {
         if w.check {
             let cal = self.st.project.space.camera(&w.camera);
             let feet = w.tap.tracked().and_then(primary_feet);
-            if let Some(room) = feet.and_then(|uv| cal?.floor_point(uv)) {
+            if let Some(room) = feet.and_then(|uv| cal?.floor_point(w.tracking(uv))) {
                 self.set_check_marker(Some(room));
             }
         }
@@ -312,9 +340,12 @@ impl App {
         cal.intrinsics = Intrinsics::from_hfov(size.0, size.1, sp::DEFAULT_CAMERA_HFOV);
         let px = |uv: Vec2| DVec2::new(uv.x as f64 * size.0 as f64, uv.y as f64 * size.1 as f64);
         let prior = LensPrior::camera(size, sp::DEFAULT_CAMERA_HFOV as f64);
+        // Solved in the picture the tracking uses (flipped back for a mirrored camera).
+        w.stream_mirrored = self.st.project.people.stream_mirrored(&w.camera);
         let result = match w.method {
             Method::Floor => {
-                let done: Vec<(Vec2, Vec2)> = w.marks.iter().filter_map(|(f, i)| Some((*f, (*i)?))).collect();
+                let done: Vec<(Vec2, Vec2)> =
+                    w.marks.iter().filter_map(|(f, i)| Some((*f, w.tracking((*i)?)))).collect();
                 if done.len() < 4 {
                     Err("Click at least 4 marks in the picture.".to_string())
                 } else {
@@ -342,13 +373,14 @@ impl App {
                 }
             }
             Method::Match | Method::Dots => {
+                let pairs = tracking_points(&w.pairs, w.stream_mirrored);
                 let matches: Vec<Match> =
-                    w.pairs.iter().map(|p| Match { room: p.room.as_dvec3(), px: px(p.image) }).collect();
+                    pairs.iter().map(|p| Match { room: p.room.as_dvec3(), px: px(p.image) }).collect();
                 calib::solve_auto(&matches, &prior).map_err(|e| e.to_string()).map(|s| {
                     cal.intrinsics = Intrinsics::from_lens(size.0, size.1, &s.lens);
                     cal.pose = Some(pose_of(&s));
                     cal.floor_homography = None;
-                    cal.points = w.pairs.clone();
+                    cal.points = pairs;
                     cal.method = Some(if w.method == Method::Dots {
                         CameraMethod::ProjectedDots
                     } else {
@@ -408,5 +440,27 @@ impl App {
             })
             .collect();
         Some((pid, target_guides(&targets, true)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mirrored_camera_keeps_points_as_delivered_and_saves_them_flipped_back() {
+        let mut p = Project::default();
+        p.people.camera_mut(Some("Phone")).mirror = true;
+        let mut cal = CameraCalibration::new("Phone", 640, 360);
+        cal.method = Some(CameraMethod::MatchScan);
+        cal.points = vec![CameraPoint { image: Vec2::new(0.25, 0.5), room: Vec3::ZERO }];
+        p.space.set_camera(cal);
+        let w = CameraWizard::new(&p, "Phone");
+        assert!(w.stream_mirrored);
+        assert_eq!(w.pairs[0].image, Vec2::new(0.75, 0.5), "shown where the delivered picture has it");
+        assert_eq!(w.tracking(w.pairs[0].image), Vec2::new(0.25, 0.5));
+        assert_eq!(tracking_points(&w.pairs, w.stream_mirrored)[0].image, Vec2::new(0.25, 0.5), "saved as tracked");
+        let plain = CameraWizard::new(&Project::default(), "Phone");
+        assert!(!plain.stream_mirrored && plain.tracking(Vec2::new(0.25, 0.5)) == Vec2::new(0.25, 0.5));
     }
 }

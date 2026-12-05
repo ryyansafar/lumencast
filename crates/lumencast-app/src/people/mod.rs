@@ -154,39 +154,6 @@ fn person_from_blob(p: &lumencast_track::Person) -> Person2D {
     }
 }
 
-fn mirrored(mut p: Person2D) -> Person2D {
-    let flip = |v: Vec2| Vec2::new(1.0 - v.x, v.y);
-    p.centroid = flip(p.centroid);
-    p.feet = flip(p.feet);
-    p.bbox = [Vec2::new(1.0 - p.bbox[1].x, p.bbox[0].y), Vec2::new(1.0 - p.bbox[0].x, p.bbox[1].y)];
-    p.velocity.x = -p.velocity.x;
-    if let Some(k) = &mut p.keypoints {
-        let mut swapped = *k;
-        for (i, kp) in k.iter().enumerate() {
-            // Mirroring swaps the sides: the person's left wrist now looks like a right wrist.
-            let j = if i == 0 {
-                0
-            } else if i % 2 == 1 {
-                i + 1
-            } else {
-                i - 1
-            };
-            swapped[j] = Keypoint::new(1.0 - kp.x, kp.y, kp.score);
-        }
-        *k = swapped;
-    }
-    p
-}
-
-fn mirror_mask(m: &Mask) -> Mask {
-    let w = m.width as usize;
-    let mut out = Vec::with_capacity(m.alpha.len());
-    for row in m.alpha.chunks(w.max(1)) {
-        out.extend(row.iter().rev());
-    }
-    Mask { alpha: Arc::new(out), ..m.clone() }
-}
-
 impl PeopleHub {
     /// The newest frame (empty before the first update).
     pub fn frame(&self) -> &PeopleFrame {
@@ -439,10 +406,9 @@ fn camera_people(
         ),
         _ => (None, false),
     };
-    if setup.mirror {
-        people = people.into_iter().map(mirrored).collect();
-        mask = mask.as_ref().map(mirror_mask);
-    }
+    // People and masks go on in the picture the camera is calibrated in.
+    people = people.into_iter().map(|p| setup.tracking_person(p)).collect();
+    mask = mask.map(|m| setup.tracking_mask(m));
     CameraPeople {
         key,
         label,

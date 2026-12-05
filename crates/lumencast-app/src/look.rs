@@ -114,6 +114,9 @@ pub fn apply_change(before: &Surface, after: &Surface, target: &mut Surface) {
     if after.world.size != before.world.size {
         target.world.size = after.world.size;
     }
+    if after.world.follow_viewer != before.world.follow_viewer {
+        target.world.follow_viewer = after.world.follow_viewer;
+    }
     let (bv, av, tv) = (&before.world.viewer, &after.world.viewer, &mut target.world.viewer);
     if av.distance != bv.distance {
         tv.distance = av.distance;
@@ -215,7 +218,19 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, preview: Option<egui::Textu
             }
         }
         "Camera" => source_ui::camera_controls(ui, &mut s, env),
-        "Scene" => scene_ui::controls(ui, &mut s, aspect, &mixed),
+        "Scene" => {
+            let room = lumencast_core::people::surface_room(&st.project, s.id).is_some();
+            let watched =
+                !st.project.space.cameras.is_empty() || st.project.people.sim.enabled || st.project.people.sensors;
+            let hint = if !room {
+                Some("Calibrate the room to follow viewers (or measure the wall); the fixed viewer is used until then.")
+            } else if !watched {
+                Some("Calibrate a camera to follow viewers; the fixed viewer is used until then.")
+            } else {
+                None
+            };
+            scene_ui::controls(ui, &mut s, aspect, &mixed, hint)
+        }
         "People" => crate::people_ui::controls(ui, &mut s, env, project_dir),
         _ => {
             widgets::labelled(ui, "Pattern", |ui| {

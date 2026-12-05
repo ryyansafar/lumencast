@@ -15,7 +15,8 @@ const SKETCH: Vec2 = Vec2::new(280.0, 96.0);
 
 /// The scene's own controls and the Viewer block. `aspect` is the projector image's aspect;
 /// `mixed` names the values that differ between the selected surfaces (`look::mixed`).
-pub fn controls(ui: &mut egui::Ui, s: &mut Surface, aspect: f32, mixed: &[&str]) {
+/// `follow_hint`: why following the primary viewer cannot work yet (`None`: it can).
+pub fn controls(ui: &mut egui::Ui, s: &mut Surface, aspect: f32, mixed: &[&str], follow_hint: Option<&str>) {
     let id = s.id;
     let SourceKind::Scene { preset, depth, punch, light } = &mut s.source.kind else { return };
     widgets::labelled(ui, "Scene", |ui| {
@@ -48,11 +49,26 @@ pub fn controls(ui: &mut egui::Ui, s: &mut Surface, aspect: f32, mixed: &[&str])
             }
         }
     });
-    viewer(ui, s, aspect, pops_out);
+    viewer(ui, s, aspect, pops_out, follow_hint);
 }
 
-fn viewer(ui: &mut egui::Ui, s: &mut Surface, aspect: f32, pops_out: bool) {
+fn viewer(ui: &mut egui::Ui, s: &mut Surface, aspect: f32, pops_out: bool, follow_hint: Option<&str>) {
     widgets::overline(ui, "Viewer");
+    let modes = ["Fixed", "Follow primary viewer"];
+    let i = usize::from(s.world.follow_viewer);
+    let picked =
+        ui.push_id(("viewer-mode", s.id), |ui| widgets::segmented(ui, &modes, Some(i), egui::vec2(140.0, CONTROL_H)));
+    if let Some(i) = picked.inner {
+        s.world.follow_viewer = i == 1;
+    }
+    if s.world.follow_viewer {
+        let text = follow_hint.unwrap_or("The illusion follows the tracked person nearest the sweet spot; the values below are used while nobody is tracked.");
+        ui.label(RichText::new(text).font(caption()).color(if follow_hint.is_some() {
+            ui.visuals().warn_fg_color
+        } else {
+            TEXT_2
+        }));
+    }
     sketch(ui, s, aspect, pops_out);
     let [mut w, mut h] = s.wall_size(aspect);
     let before = [w, h];

@@ -210,3 +210,32 @@ fn people_effects_take_little_gpu_time() {
     );
     assert!(median < 40.0, "{median} ms");
 }
+
+#[test]
+fn a_head_coupled_scene_follows_the_primary_viewer() {
+    let Some((device, queue)) = device() else { return };
+    let mut p = project(&["source 1 scene room", "follow-viewer 1 on"]);
+    p.space.wall_size = Some(Vec2::new(4.0, 2.25));
+    let with_head = |x: f32| {
+        move |t: f32, _: u64| {
+            let person = lumencast_core::people::RoomPerson {
+                id: 7,
+                feet: glam::Vec3::new(x, 0.0, 3.0),
+                head: Some(glam::Vec3::new(x, 1.7, 3.0)),
+                confidence: 1.0,
+                ..Default::default()
+            };
+            PeopleFrame { time: f64::from(t), room: vec![person], primary_viewer: Some(7), ..Default::default() }
+        }
+    };
+    let left = run(&device, &queue, &p, 0.5, with_head(0.5));
+    let right = run(&device, &queue, &p, 0.5, with_head(3.5));
+    save(&left, "scene_follow_left.png");
+    save(&right, "scene_follow_right.png");
+    assert_ne!(left.rgba, right.rgba, "the illusion moves with the viewer");
+    let nobody = run(&device, &queue, &p, 0.5, |t, _| PeopleFrame { time: f64::from(t), ..Default::default() });
+    let mut fixed = p.clone();
+    Command::parse("follow-viewer 1 off").and_then(|c| c.apply(&mut fixed)).unwrap();
+    let fixed = run(&device, &queue, &fixed, 0.5, |t, _| PeopleFrame { time: f64::from(t), ..Default::default() });
+    assert_eq!(nobody.rgba, fixed.rgba, "nobody tracked: the fixed viewer");
+}

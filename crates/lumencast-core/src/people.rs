@@ -596,10 +596,52 @@ pub fn surface_room(project: &Project, id: u32) -> Option<SurfaceRoom> {
     SurfaceRoom::new(Plane::Wall, corners.map(on_wall))
 }
 
+/// Head-coupled Scene: the viewer (in surface `id`'s Quick placement frame) and the surface's
+/// measured size for an eye at room point `head`. `None` when the surface's place in the room is
+/// unknown (no calibration and no measured wall) or it lies on the floor. The values are clamped
+/// to the viewer's ranges.
+pub fn viewer_from_head(project: &Project, id: u32, head: Vec3) -> Option<(crate::scene::Viewer, [f32; 2])> {
+    use crate::scene::{DISTANCE_RANGE, HEIGHT_RANGE, OFFSET_RANGE};
+    let room = surface_room(project, id)?;
+    if room.plane != Plane::Wall {
+        return None;
+    }
+    let [tl, tr, br, bl] = room.corners;
+    let x = ((tr - tl) + (br - bl)).normalize_or_zero();
+    let up = ((tl - bl) + (tr - br)).normalize_or_zero();
+    let z = x.cross(up).normalize_or_zero();
+    let z = if z.z < 0.0 { -z } else { z };
+    let centre = (tl + tr + br + bl) * 0.25;
+    let bottom = (bl + br) * 0.5;
+    let size = room.size();
+    let viewer = crate::scene::Viewer {
+        distance: (head - centre).dot(z).clamp(DISTANCE_RANGE.0, DISTANCE_RANGE.1),
+        height: (head - bottom).dot(up).clamp(HEIGHT_RANGE.0, HEIGHT_RANGE.1),
+        offset: (head - centre).dot(x).clamp(OFFSET_RANGE.0, OFFSET_RANGE.1),
+    };
+    Some((viewer, [size.x, size.y]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::space::{Intrinsics, Pose};
+
+    #[test]
+    fn a_tracked_head_becomes_the_scene_viewer() {
+        let mut p = Project::default();
+        let id = p.projectors[0].surfaces[0].id;
+        let head = Vec3::new(2.5, 1.7, 3.0);
+        assert!(viewer_from_head(&p, id, head).is_none(), "no idea where the wall is");
+        p.space.wall_size = Some(Vec2::new(4.0, 2.5));
+        let (v, size) = viewer_from_head(&p, id, head).unwrap();
+        // The default quad covers 0.4..3.6 m across and 0.25..2.25 m up the wall.
+        assert!((v.distance - 3.0).abs() < 1e-4 && (v.offset - 0.5).abs() < 1e-4, "{v:?}");
+        assert!((v.height - (1.7 - 0.25)).abs() < 1e-4, "{v:?}");
+        assert!((size[0] - 3.2).abs() < 1e-4 && (size[1] - 2.0).abs() < 1e-4);
+        let (far, _) = viewer_from_head(&p, id, Vec3::new(2.0, 1.6, 99.0)).unwrap();
+        assert_eq!(far.distance, crate::scene::DISTANCE_RANGE.1, "clamped");
+    }
 
     /// The camera of `space.rs`'s tests.
     fn camera() -> CameraCalibration {

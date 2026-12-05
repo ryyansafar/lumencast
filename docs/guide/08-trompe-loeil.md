@@ -70,7 +70,9 @@ Objects in front of the wall, such as a speaker, a table or a person's chair, br
 
 ## Head-coupled viewer
 
-The people-following engine is still **coming before the show** and is not connected to the editor. When it is connected, a tracked person may be able to become the viewer for one-person head-coupled illusions. See [Following people](07-following-people.md).
+In the **Viewer** block choose **Follow primary viewer** (command: `follow-viewer 1 on`). The illusion is then drawn for the head of the tracked person nearest the sweet spot, smoothed and predicted about 80 ms ahead, and the surface uses its measured size in the room. While nobody is tracked, the fixed viewer values are used.
+
+It needs to know where the surface is in the room (a calibrated projector, or the wall's real size measured) and where heads are (a calibrated camera, the sensors, or the simulation). Until then Look says "Calibrate the room to follow viewers" and the fixed viewer is used. Try it without anyone in the room: measure the wall, turn on **Simulate people** in the Cameras panel and watch the illusion move. It works for one viewer at a time; everyone else sees a distorted picture. See [Following people](07-following-people.md).
 
 ## Risks to plan for
 

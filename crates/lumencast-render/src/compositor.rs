@@ -92,6 +92,8 @@ struct SurfaceGpu {
     last_time: Option<f32>,
     /// What a people source keeps between frames.
     fx: Option<Box<crate::people_fx::FxState>>,
+    /// Head-coupled Scene: the smoothed eye (offset, height, distance).
+    eye: Option<glam::Vec3>,
 }
 
 /// The second set of GPU resources of a surface in a crossfade (its incoming look).
@@ -398,6 +400,7 @@ impl Passes {
             phase: 0.0,
             last_time: None,
             fx: None,
+            eye: None,
         }
     }
 
@@ -476,7 +479,15 @@ impl Passes {
                 }
                 if let Some(scene) = looks.scene {
                     let time = advance(g, info.time, looks.speed);
-                    let u = SceneUniform::new(s, aspect, scene, time, info.frame, CONTENT_SIZE);
+                    let followed = follow_viewer(g, s, info);
+                    let u = SceneUniform::new(
+                        followed.as_ref().unwrap_or(s),
+                        aspect,
+                        scene,
+                        time,
+                        info.frame,
+                        CONTENT_SIZE,
+                    );
                     queue.write_buffer(&g.scene_uniform, 0, bytemuck::bytes_of(&u));
                     self.scene_pass.draw(enc, &g.content.view, &g.scene_bind, scene.preset);
                 } else {
@@ -586,6 +597,31 @@ impl Looks {
         }
         looks
     }
+}
+
+/// Head-coupled Scene: a copy of `s` whose viewer is the primary viewer's head (smoothed), when
+/// the surface follows viewers, someone is tracked and the surface's place in the room is known.
+/// Otherwise `None` (the fixed viewer is used).
+fn follow_viewer(g: &mut SurfaceGpu, s: &Surface, info: &FrameInfo) -> Option<Surface> {
+    if !s.world.follow_viewer {
+        g.eye = None;
+        return None;
+    }
+    let people = &info.live.people;
+    let head = people.primary().map(|p| p.head.unwrap_or(p.feet + glam::Vec3::Y * 1.6));
+    let target = head.and_then(|h| lumencast_core::people::viewer_from_head(info.project, s.id, h));
+    let Some((viewer, size)) = target else {
+        g.eye = None;
+        return None;
+    };
+    let now = glam::Vec3::new(viewer.offset, viewer.height, viewer.distance);
+    // Smooth over about 0.1 s; the people frame is already predicted ahead.
+    let eye = g.eye.map_or(now, |prev| prev.lerp(now, 0.35));
+    g.eye = Some(eye);
+    let mut out = s.clone();
+    out.world.size = Some(size);
+    out.world.viewer = lumencast_core::Viewer { offset: eye.x, height: eye.y, distance: eye.z };
+    Some(out)
 }
 
 /// Advances a surface's pattern or scene clock to `time` at `speed` and returns it.

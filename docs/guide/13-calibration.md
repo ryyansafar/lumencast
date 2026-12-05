@@ -97,13 +97,13 @@ Open the camera's wizard from the **Cameras** list (**Calibrate…**) or **Outpu
 
 **Projected dots.** Dim the room, point the camera at the projection, keep everyone out of the picture and click **Start**. The calibrated projector shows dots one at a time; the camera finds each one (the difference from a dark picture) and, since Lumencast knows where each dot lands, solves the camera. It reports how many dots it found; it needs 6.
 
-The result is saved with the project. **Clear** in the Cameras list forgets it.
+The result is saved with the project, and the people effects use it straight away ([Following people](07-following-people.md#several-cameras-and-sensors)). **Clear** in the Cameras list forgets it.
 
 ## Tap mode
 
 Tap mode measures a point without a mouse at the camera: you touch the projected target, or stand on it.
 
-- **Find a hand or feet**: the pose model watches the camera. Hold a hand on a wall target (**Hand on the wall**) or stand on a floor target (**Feet on the floor**) and keep still for 1 second: the point is captured with a chime and the next target comes up. It needs the pose model: run `scripts/fetch-models.sh` once (see [Following people](07-following-people.md)).
+- **Find a hand or feet**: the pose model watches the camera. Hold a hand on a wall target (**Hand on the wall**) or stand on a floor target (**Feet on the floor**) and keep still for 1 second: the point is captured with a chime and the next target comes up. It needs the pose model: run `scripts/fetch-models.sh` once (see [Following people](07-following-people.md)). When the camera already tracks people with **Pose** on (Cameras panel), tap mode uses that pose model instead of starting a second one; the line under the switches says so.
 - **Find a printed tag**: print the AprilTag sheet [apriltag-36h11.svg](apriltag-36h11.svg) (tag family 36h11) and hold a tag still on the spot for 1 second. Works without the pose model, in any light the camera can see in.
 - **Capture in 3 s** (Space): the camera picture freezes 3 seconds later; click your hand or foot in it.
 
@@ -113,7 +113,7 @@ In the projector wizard, open **Tap mode (a calibrated camera watches)** and tic
 
 ## Check: the marker under your feet
 
-**Output ▸ Check Calibration** (or **Check** in the Cameras list) opens the camera picture with the room drawn into it: the floor grid every 0.5 m and, when known, the main wall's outline. Click your feet in the picture and every projector marks that spot with a gold ring and cross. With **Find a hand or feet** on, the marker follows the feet of the person nearest the camera by itself.
+**Output ▸ Check Calibration** (or **Check** in the Cameras list) opens the camera picture with the room drawn into it: the floor grid every 0.5 m and, when known, the main wall's outline. Click your feet in the picture and every projector marks that spot with a gold ring and cross. With **Find a hand or feet** on, or when the camera tracks people with **Pose** on in the Cameras panel, the marker follows the feet of the person nearest the camera by itself.
 
 If the marker sits under your feet and the grid lies flat on the floor, you are calibrated. Do this again on show day after the gear is set up: one bumped camera or projector is enough to spoil it.
 
@@ -133,7 +133,7 @@ camera-calibration "FaceTime HD Camera" clear
 
 ## Honest limits
 
-- With one camera, positions come from the floor: someone jumping or sitting reads wrong. Two calibrated cameras remove that limit (**Coming before the show**).
+- With one camera, positions come from the floor: someone jumping or sitting reads wrong. Two calibrated cameras that see the same person triangulate the head and hands and remove that limit ([Following people](07-following-people.md#several-cameras-and-sensors)).
 - Projector light on people confuses a normal camera; calibrate with the room lit, or use the printed tag.
 - A laptop webcam has a wide, slightly distorted lens; errors grow towards the edges of the picture. Keep the marks near the middle.
 - Calibration is only as good as the clicks. The error per point tells you which one to redo.

@@ -95,8 +95,8 @@ See [crates/lumencast-cli/README.md](crates/lumencast-cli/README.md) for the ful
 
 ## Roadmap
 
-- **v0.1 (Dec 2026):** surfaces, multiple projectors, virtual/real outputs, 3D practice room with 3D editing, CLI player, webcam interaction.
-- **Next:** webcam-driven effects and automatic surface detection, visuals made by your own AI provider inside the editor, video files, mesh warp, edge blending, multi-camera triangulation of people.
+- **v0.1 (Dec 2026):** surfaces, multiple projectors, virtual/real outputs, 3D practice room with 3D editing, CLI player, webcam interaction, video files, effects that follow people (with multi-camera triangulation), scan & calibration.
+- **Next:** automatic surface detection, visuals made by your own AI provider inside the editor, mesh warp, edge blending.
 - **v1.6 / v2:** iOS and Android apps.
 
 ## Contributing

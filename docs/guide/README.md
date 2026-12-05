@@ -14,11 +14,7 @@ Every page marks features like this:
 | **Coming before the show** | Planned for the 15 Dec 2026 show. Not in the app yet. The wording of labels may change. |
 | **Later** | On the roadmap, not planned for the show. |
 
-<<<<<<< HEAD
-**Coming before the show:** effects that follow people (camera and projector calibration is in: see [Calibration](13-calibration.md)).
-=======
-**Coming before the show:** camera calibration against the room (people effects work without it in camera-picture mode).
->>>>>>> feat/people
+**Coming before the show:** nothing big is left: effects that follow people ([Following people](07-following-people.md)) and camera and projector calibration ([Calibration](13-calibration.md)) are both in, and people effects use the calibration as soon as a camera is calibrated.
 
 **Later:** Spout / Syphon / NDI, installers.
 

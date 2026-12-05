@@ -12,7 +12,7 @@ Contents: [Quick start with one webcam](#quick-start-with-one-webcam) · [The Ca
 4. If the picture is the wrong way round, toggle **Mirror**. If you appear too small or in the wrong place, use **Crop** (the part of the camera picture used) and **Fill** / **Stretch**.
 5. Open **View > Cameras Panel** to see what the camera sees: the picture, people boxes with ids, skeletons, the silhouette mask.
 
-![Liquid colour silhouettes](../../design/screenshots/33_silhouette_liquid.png)
+![Liquid colour silhouettes](../../design/screenshots/40_silhouette_liquid.png)
 
 ## The Cameras panel
 
@@ -25,7 +25,7 @@ Contents: [Quick start with one webcam](#quick-start-with-one-webcam) · [The Ca
 
 Cameras run only while a surface uses them, tracking is on for them, or the panel shows them. Camera access is only ever asked for from a click.
 
-![The Cameras panel with simulated people](../../design/screenshots/32_cameras_panel.png)
+![The Cameras panel with simulated people](../../design/screenshots/39_cameras_panel.png)
 
 How a camera sees people: a blob tracker finds silhouettes against the learned empty room (or by motion), a pose model (RTMO) finds 17 body keypoints per person with stable ids, and a segmentation model (Robust Video Matting) cuts out a soft per-pixel body mask for silhouettes. Each runs on its own thread on the newest picture only, so the editor never waits. Without the model files (`scripts/fetch-models.sh`; the app bundle includes them) the tracker alone still gives people and a coarser mask.
 
@@ -33,20 +33,14 @@ How a camera sees people: a blob tracker finds silhouettes against the learned e
 
 All four are in Look under **People**; every setting is listed in [Looks](05-looks.md#people).
 
-<<<<<<< HEAD
-1. **Learn the empty background.** Clear the space and ask Lumencast to learn it. It averages about one second of camera pictures (30 frames). While it learns, no people are reported. The scene must be stable, so keep the projection out of the camera's view, or cover it with an ignore zone. It then keeps following slow lighting changes, and takes something that stays still for a long time (about a minute) into the background, such as a dropped bag.
-2. **Calibrate with four points** (the camera side of this is in the app now: **Calibrate camera** with **Floor (4 marks)**, see [Calibration](13-calibration.md)). Mark four spots that you can see in the camera picture and that you also know on the projector's picture, spread out as a large four-sided area on the floor (no three in a line). Lumencast then knows how camera positions map to projector positions. This is why the camera and projector may be in different places.
-3. **Choose an effect.** Effects that follow people are planned. The engine can supply a position for each person and a silhouette (including a soft one meant for glow effects), but which effects ship first, and what they are called, is not fixed yet.
-=======
 - **Silhouette**: six styles (Liquid colour, Rainbow echoes, Neon outline, Ripples, Reveal / cut-out, Particles) with palettes, plus an optional echo trail and outline over any style. Reveal shows the surface's pattern, an image or a video only inside (or outside) the people.
 - **Follow spot**: a soft light circle on every person.
 - **Footsteps**: prints every so many centimetres walked, pointing the way the person walks, left and right in turn, fading.
 - **Drawable wall**: hold a hand still over the surface for 0.3 s and it paints until the hand leaves the surface. With a calibrated camera, a hand within 12 cm of the wall paints. **Clear drawing** (or `clear 1`) wipes it.
->>>>>>> feat/people
 
 | **Rainbow echoes** | **Follow spot** | **Footsteps** |
 |---|---|---|
-| ![Rainbow echoes](../../design/screenshots/34_silhouette_echoes.png) | ![Follow spot](../../design/screenshots/35_follow_spot.png) | ![Footsteps](../../design/screenshots/36_footsteps.png) |
+| ![Rainbow echoes](../../design/screenshots/41_silhouette_echoes.png) | ![Follow spot](../../design/screenshots/42_follow_spot.png) | ![Footsteps](../../design/screenshots/43_footsteps.png) |
 
 **Picture or room.** Without calibration, the camera picture (or its crop) covers the surface: people show where the camera sees them. Once a camera is calibrated against the room and the surface's place in the room is known (its projector is calibrated, or the wall's real size was measured), **Placement: Auto** puts silhouettes, spots, prints and paint where people really are on the wall or floor. **Camera picture** always keeps the simple mapping.
 
@@ -61,7 +55,9 @@ Command: `simulate on 3 walk`, `simulate off`.
 
 ## Several cameras and sensors
 
-- Each calibrated camera puts people in the room in metres: the feet where the ankles (or the bottom of the silhouette) meet the floor, the head straight above them, the hands on the wall when the person is close enough to touch it.
+- Calibrate a camera with **Calibrate…** in the Room view's **Cameras** list or **Output ▸ Calibrate Camera…** (Floor (4 marks), Match to the scan or Projected dots; see [Calibration](13-calibration.md)). The Cameras panel then says *calibrated* for it and the effects switch to room placement.
+- Each calibrated camera puts people in the room in metres: the feet where the ankles (or the bottom of the silhouette) meet the floor, the head straight above them, the hands on the wall when the person is close enough to touch it. A camera calibrated with floor marks only (no full position) gives the feet; the head is then taken as 1.6 m above them.
+- When a camera tracks people with **Pose** on, the calibration wizards' [tap mode](13-calibration.md#tap-mode) and live check use that same pose model, so one camera never runs two.
 - Two or more calibrated cameras that see the same person triangulate the head and hands from their rays (to about a centimetre in tests), which also fixes jumping and sitting.
 - **Listen for sensors** in the Cameras panel merges people reported over the sensor bus (ESP32 mmWave radar, phones, MediaPipe or TouchDesigner on UDP 9100, WebSocket 9101, OSC 9000) with the cameras' people. Positions are smoothed and predicted 80 ms ahead, and the person nearest the sweet spot becomes the **primary viewer** for head-coupled scenes ([Trompe-l'œil](08-trompe-loeil.md#head-coupled-viewer)).
 

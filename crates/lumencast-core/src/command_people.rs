@@ -175,9 +175,9 @@ pub(crate) fn parse_source_kind(line: &str, kind: &str, words: &[&str]) -> Optio
             check_video_path(&path).map(|()| SourceKind::video(path)).map_err(CoreError::Invalid)
         }
         "silhouette" | "silhouettes" => match words.get(3) {
-            None => Ok(SourceKind::Silhouette(SilhouetteFx::default())),
+            None => Ok(SourceKind::Silhouette(Box::default())),
             Some(w) => SilhouetteStyle::parse(w)
-                .map(|s| SourceKind::Silhouette(SilhouetteFx::with_style(s)))
+                .map(|s| SourceKind::Silhouette(Box::new(SilhouetteFx::with_style(s))))
                 .ok_or_else(|| CoreError::Parse(format!("unknown silhouette style '{w}' ({})", style_names()))),
         },
         "follow-spot" | "followspot" | "spot" | "spotlight" => Ok(SourceKind::FollowSpot(Default::default())),

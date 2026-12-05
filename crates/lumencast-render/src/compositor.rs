@@ -388,8 +388,10 @@ impl Passes {
     ) -> (f32, bool) {
         let picture = match &s.source.kind {
             SourceKind::Pattern | SourceKind::Scene { .. } => None,
-            SourceKind::Video { .. }
-            | SourceKind::Silhouette(_)
+            SourceKind::Video { path, loop_mode, speed } => {
+                media.video(device, queue, path, *loop_mode, *speed, info.time).map(|t| (t.id, t.view.clone()))
+            }
+            SourceKind::Silhouette(_)
             | SourceKind::FollowSpot(_)
             | SourceKind::Footsteps(_)
             | SourceKind::Drawing(_) => None,
@@ -400,7 +402,14 @@ impl Passes {
             }),
         };
         // While a new image loads, keep showing whatever picture the surface had.
-        let keep = picture.is_none() && matches!(&s.source.kind, SourceKind::Image { path } if media.is_loading(path));
+        let keep = picture.is_none()
+            && match &s.source.kind {
+                SourceKind::Image { path } => media.is_loading(path),
+                SourceKind::Video { path, .. } => {
+                    matches!(media.video_status(path), None | Some(crate::video::VideoStatus::Opening))
+                }
+                _ => false,
+            };
         let looks = Looks::of(s, info.live);
         let mirror = picture.is_some() && matches!(s.source.kind, SourceKind::Camera { mirror: true, .. });
         match &picture {

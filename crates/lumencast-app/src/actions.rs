@@ -440,7 +440,9 @@ pub static REGISTRY: &[Entry] = &[
         .menu(M::File, 1),
     Entry::new("file.revert", "Revert to Saved", G::Global, S::Global, &[]).does(Action::Revert).menu(M::File, 1),
     Entry::new("file.backups", "Backups…", G::Global, S::Global, &[]).does(Action::Backups).menu(M::File, 1),
-    Entry::new("file.import", "Import Image…", G::Global, S::Global, &[]).does(Action::ImportImage).menu(M::File, 2),
+    Entry::new("file.import", "Import Image or Video…", G::Global, S::Global, &[])
+        .does(Action::ImportImage)
+        .menu(M::File, 2),
     Entry::new("file.export", "Export Snapshot…", G::Global, S::Global, &[])
         .does(Action::ExportSnapshot)
         .menu(M::File, 2),

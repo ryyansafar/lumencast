@@ -116,7 +116,7 @@ pub enum SourceKind {
     },
     /// The silhouettes of the people a camera sees, in colour, light or as a window onto a
     /// backdrop (see [`SilhouetteFx`]).
-    Silhouette(SilhouetteFx),
+    Silhouette(Box<SilhouetteFx>),
     /// A soft light on every person.
     FollowSpot(FollowSpotFx),
     /// Prints where people walk.

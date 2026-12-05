@@ -3169,6 +3169,7 @@ dependencies = [
  "image",
  "log",
  "lumencast-core",
+ "lumencast-video",
  "png",
  "pollster 0.4.0",
  "serde",

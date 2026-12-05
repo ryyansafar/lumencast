@@ -17,9 +17,11 @@ pub mod raycast;
 pub mod scene;
 pub mod snapshot;
 pub mod trompe;
+pub mod video;
 
 pub use crossfade::{crossfades, Crossfade, Crossfades};
 pub use engine::Engine;
 pub use gpu::{RenderTarget, COLOR_FORMAT};
 pub use media::{ImageStatus, LiveInputs, VideoFrame};
+pub use video::VideoStatus;
 pub use wgpu;

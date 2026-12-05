@@ -40,6 +40,8 @@ mod native_menu;
 mod output;
 mod output_popover;
 mod outputs_strip;
+mod people_live;
+mod people_ui;
 mod phone;
 mod prefs;
 mod project_io;
@@ -61,6 +63,7 @@ mod theme;
 mod toasts;
 mod topbar;
 mod transform;
+mod video_ui;
 mod widgets;
 mod windows;
 

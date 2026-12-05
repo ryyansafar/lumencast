@@ -38,16 +38,37 @@ impl App {
                     let preview = primary.and_then(|id| {
                         self.engine.compositor.content_view(id).map(|v| self.tex.preview(&self.rs, id, v))
                     });
-                    let image = primary.and_then(|id| match &self.st.project.surface(id)?.source.kind {
-                        SourceKind::Image { path } => self.engine.compositor.image_status(path),
+                    let kind = primary.and_then(|id| Some(self.st.project.surface(id)?.source.kind.clone()));
+                    let media = &self.engine.compositor.media;
+                    let image = match &kind {
+                        Some(SourceKind::Image { path }) => media.image_status(path),
                         _ => None,
-                    });
-                    let mut env = SourceEnv { cameras: &mut self.cameras, image };
+                    };
+                    let video = match &kind {
+                        Some(SourceKind::Video { path, .. }) => media.video_status(path),
+                        _ => None,
+                    };
+                    let mut env = SourceEnv { image, video, ..SourceEnv::new(&mut self.cameras) };
                     look::show(ui, &mut self.st, preview, &mut env);
+                    if let (Some(t), Some(SourceKind::Video { path, .. })) = (env.transport, &kind) {
+                        self.video_transport(path, t);
+                    }
                 }
                 ui.add_space(PANEL_PADDING);
             });
         });
+    }
+
+    /// Play, pause, restart or seek the video `path` (live, never saved).
+    pub(crate) fn video_transport(&mut self, path: &str, t: crate::video_ui::Transport) {
+        use crate::video_ui::Transport;
+        let Some(player) = self.engine.compositor.media.video_player(path) else { return };
+        match t {
+            Transport::Play => player.play(),
+            Transport::Pause => player.pause(),
+            Transport::Restart => player.restart(),
+            Transport::Seek(at) => player.seek(at),
+        }
     }
 
     fn surfaces_section(&mut self, ui: &mut egui::Ui) {

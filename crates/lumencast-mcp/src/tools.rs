@@ -195,6 +195,17 @@ pub enum SourceChoice {
     Camera,
     /// A trompe-l'oeil scene drawn for the viewer set with set_viewer; choose it with `preset`.
     Scene,
+    /// An MP4 or MOV movie, looping; needs `path`.
+    Video,
+    /// The silhouettes of the people a camera sees, in colour (`preset` picks the style).
+    Silhouette,
+    /// A soft light on every person.
+    #[serde(rename = "follow-spot")]
+    FollowSpot,
+    /// Prints where people walk.
+    Footsteps,
+    /// Hands near the wall paint strokes.
+    Drawing,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -515,15 +526,17 @@ fn camera_name(name: &str) -> Result<&str, String> {
 
 pub fn set_source(p: &SetSource) -> Result<String, String> {
     let id = p.surface;
-    if p.kind != SourceChoice::Image && p.path.is_some() {
-        return Err("`path` is only used with kind \"image\"".into());
+    if !matches!(p.kind, SourceChoice::Image | SourceChoice::Video) && p.path.is_some() {
+        return Err("`path` is only used with kind \"image\" or \"video\"".into());
     }
     if p.kind != SourceChoice::Camera && (p.camera.is_some() || p.mirror.is_some()) {
         return Err("`camera` and `mirror` are only used with kind \"camera\"".into());
     }
     let tuning = p.preset.is_some() || p.depth.is_some() || p.punch.is_some() || p.light.is_some();
-    if p.kind != SourceChoice::Scene && tuning {
-        return Err("`preset`, `depth`, `punch` and `light` are only used with kind \"scene\"".into());
+    let silhouette_style =
+        p.kind == SourceChoice::Silhouette && p.depth.is_none() && p.punch.is_none() && p.light.is_none();
+    if p.kind != SourceChoice::Scene && tuning && !silhouette_style {
+        return Err("`preset`, `depth`, `punch` and `light` are only used with kind \"scene\" (and `preset` with \"silhouette\")".into());
     }
     let mut lines = Vec::new();
     match p.kind {
@@ -541,6 +554,24 @@ pub fn set_source(p: &SetSource) -> Result<String, String> {
                 lines.push(format!("mirror {id} {}", if on { "on" } else { "off" }));
             }
         }
+        SourceChoice::Video => {
+            let path = p.path.as_deref().map(strip_quotes).unwrap_or_default();
+            check_text("path", path, 1024)?;
+            lumencast_core::effects::check_video_path(path)?;
+            lines.push(format!("source {id} video {path}"));
+        }
+        SourceChoice::Silhouette => {
+            let style = p.preset.as_deref().unwrap_or("liquid");
+            let style = lumencast_core::effects::SilhouetteStyle::parse(style).ok_or_else(|| {
+                format!(
+                    "unknown silhouette style \"{style}\"; choose liquid, echoes, neon, ripples, reveal or particles"
+                )
+            })?;
+            lines.push(format!("source {id} silhouette {}", style.key()));
+        }
+        SourceChoice::FollowSpot => lines.push(format!("source {id} follow-spot")),
+        SourceChoice::Footsteps => lines.push(format!("source {id} footsteps")),
+        SourceChoice::Drawing => lines.push(format!("source {id} drawing")),
         SourceChoice::Scene => {
             if !tuning {
                 return Err(format!("kind \"scene\" needs `preset`: {}", preset_list()));

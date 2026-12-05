@@ -122,7 +122,10 @@ impl App {
 
     /// File > Import Image…: onto the primary surface, or a new full-size one.
     pub fn import_image(&mut self) {
-        let dialog = rfd::FileDialog::new().add_filter("Image", &["png", "jpg", "jpeg"]);
+        let dialog = rfd::FileDialog::new()
+            .add_filter("Image or movie", &["png", "jpg", "jpeg", "mp4", "mov", "m4v"])
+            .add_filter("Image", &["png", "jpg", "jpeg"])
+            .add_filter("Movie", &lumencast_core::effects::VIDEO_EXTENSIONS);
         let Some(file) = dialog.pick_file() else { return };
         let target = self.st.primary().map_or(DropTarget::NewSurface, DropTarget::Surface);
         self.st.status = dropfiles::apply(&mut self.st, &file, target);

@@ -17,12 +17,22 @@ pub struct SourceEnv<'a> {
     pub cameras: &'a mut Cameras,
     /// How the selected surface's image file is doing, from the renderer.
     pub image: Option<ImageStatus>,
+    /// How the selected surface's video is doing, from the renderer.
+    pub video: Option<lumencast_render::VideoStatus>,
+    /// Play, pause or seek asked for this frame (live, carried out by the caller).
+    pub transport: Option<crate::video_ui::Transport>,
 }
 
-/// Remembers that the user picked Image for a surface but has not chosen a file yet (the surface
-/// keeps showing its old content until a file is chosen or dropped).
-fn pending_image(surface: u32) -> egui::Id {
-    egui::Id::unique(("lumencast-image-pending", surface))
+impl<'a> SourceEnv<'a> {
+    pub fn new(cameras: &'a mut Cameras) -> Self {
+        Self { cameras, image: None, video: None, transport: None }
+    }
+}
+
+/// Remembers that the user picked Image or Video for a surface but has not chosen a file yet
+/// (the surface keeps showing its old content until a file is chosen or dropped).
+fn pending_file(surface: u32) -> egui::Id {
+    egui::Id::unique(("lumencast-file-pending", surface))
 }
 
 /// The last scene a surface showed in this session, so Scene brings back its settings.
@@ -30,22 +40,34 @@ fn last_scene(surface: u32) -> egui::Id {
     egui::Id::unique(("lumencast-last-scene", surface))
 }
 
-/// The segmented `Pattern | Image | Camera | Scene` row. Returns true while Image is picked
-/// without a file yet.
-pub fn source_row(ui: &mut egui::Ui, s: &mut Surface, env: &mut SourceEnv) -> bool {
-    let pending_id = pending_image(s.id);
-    let mut pending = ui.data(|d| d.get_temp::<bool>(pending_id)).unwrap_or(false)
-        && !matches!(s.source.kind, SourceKind::Image { .. });
+/// The source picker, two rows of three: `Pattern | Image | Video` and `Camera | Scene | People`
+/// (People only where the people effects are offered). Returns the source shown: the kind's
+/// label, or "Image" / "Video" while one is picked without a file yet.
+pub fn source_row(ui: &mut egui::Ui, s: &mut Surface, env: &mut SourceEnv) -> &'static str {
+    let pending_id = pending_file(s.id);
+    let mut pending = ui.data(|d| d.get_temp::<Option<&'static str>>(pending_id)).flatten().filter(|p| match *p {
+        "Image" => !matches!(s.source.kind, SourceKind::Image { .. }),
+        "Video" => !matches!(s.source.kind, SourceKind::Video { .. }),
+        _ => false,
+    });
     if matches!(s.source.kind, SourceKind::Scene { .. }) {
         let kind = s.source.kind.clone();
         ui.data_mut(|d| d.insert_temp(last_scene(s.id), kind));
     }
-    let current = if pending { "Image" } else { s.source.kind.label() };
+    let current =
+        pending.unwrap_or_else(|| if s.source.kind.follows_people() { "People" } else { s.source.kind.label() });
     ui.label(RichText::new("Source").color(TEXT_2));
-    let labels = ["Pattern", "Image", "Camera", "Scene"];
-    let selected = labels.iter().position(|l| *l == current);
-    if let Some(label) = widgets::segmented(ui, &labels, selected, Vec2::new(70.0, CONTROL_H)).map(|i| labels[i]) {
-        pending = false;
+    let rows: [&[&'static str]; 2] = [&["Pattern", "Image", "Video"], &["Camera", "Scene", "People"]];
+    let mut picked = None;
+    for labels in rows {
+        let selected = labels.iter().position(|l| *l == current);
+        let seg = Vec2::new(280.0 / 3.0, CONTROL_H);
+        if let Some(i) = widgets::segmented(ui, labels, selected, seg) {
+            picked = Some(labels[i]);
+        }
+    }
+    if let Some(label) = picked {
+        pending = None;
         match label {
             "Pattern" => s.source.kind = SourceKind::Pattern,
             "Camera" => {
@@ -57,11 +79,22 @@ pub fn source_row(ui: &mut egui::Ui, s: &mut Surface, env: &mut SourceEnv) -> bo
                 let remembered = ui.data(|d| d.get_temp::<SourceKind>(last_scene(s.id)));
                 s.source.kind = remembered.unwrap_or_else(|| SourceKind::scene(lumencast_core::ScenePreset::Window));
             }
-            _ => pending = true,
+            "People" => {
+                if !s.source.kind.follows_people() {
+                    s.source.kind = SourceKind::Silhouette(Box::default());
+                }
+                env.cameras.request_access();
+            }
+            other => pending = Some(other),
         }
     }
     ui.data_mut(|d| d.insert_temp(pending_id, pending));
-    pending
+    pending.unwrap_or_else(|| if s.source.kind.follows_people() { "People" } else { s.source.kind.label() })
+}
+
+/// Forgets a pending Image or Video pick once a file was chosen.
+pub fn clear_pending(ui: &egui::Ui, surface: u32) {
+    ui.data_mut(|d| d.insert_temp::<Option<&'static str>>(pending_file(surface), None));
 }
 
 /// Lets the user pick a PNG or JPEG; the path is stored relative to the project when inside its
@@ -78,7 +111,7 @@ pub fn image_controls(ui: &mut egui::Ui, s: &mut Surface, env: &SourceEnv, proje
         if ui.button("Choose file…").clicked() {
             if let Some(path) = choose_image(project_dir) {
                 s.source.kind = SourceKind::Image { path };
-                ui.data_mut(|d| d.insert_temp(pending_image(s.id), false));
+                clear_pending(ui, s.id);
             }
         }
         return;

@@ -5,7 +5,7 @@
 
 pub mod command;
 mod command_cue;
-mod command_people;
+pub mod command_people;
 mod command_scene;
 mod command_source;
 pub mod cue;

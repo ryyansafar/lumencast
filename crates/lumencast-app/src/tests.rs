@@ -15,7 +15,7 @@ fn run_frames(st: &mut EditorState, frames: usize) {
     let mut cameras = Cameras::offline(Permission::NotAsked);
     for _ in 0..frames {
         let mut full = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let mut env = SourceEnv { cameras: &mut cameras, image: None };
+            let mut env = SourceEnv::new(&mut cameras);
             look::show(ui, st, None, &mut env);
             room_panel::show(ui, st, "");
         });

@@ -93,7 +93,7 @@ pub(crate) struct MediaTexture {
 }
 
 impl MediaTexture {
-    fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
+    pub(crate) fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let size = [size[0].clamp(1, crate::gpu::MAX_TEXTURE_SIZE), size[1].clamp(1, crate::gpu::MAX_TEXTURE_SIZE)];
         let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -111,7 +111,7 @@ impl MediaTexture {
     }
 
     /// Copies a tightly packed RGBA picture of exactly this texture's size.
-    fn upload(&self, queue: &wgpu::Queue, rgba: &[u8]) {
+    pub(crate) fn upload(&self, queue: &wgpu::Queue, rgba: &[u8]) {
         let [w, h] = self.size;
         if rgba.len() < (w * h * 4) as usize {
             log::warn!("media picture is smaller than its texture; skipped");
@@ -148,6 +148,7 @@ pub struct Media {
     pub blocking: bool,
     images: HashMap<PathBuf, ImageState>,
     cameras: HashMap<String, (MediaTexture, u64)>,
+    videos: crate::video::Videos,
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
@@ -263,6 +264,31 @@ impl Media {
         &entry.0
     }
 
+    /// The texture of movie `path` now (a new frame is uploaded when there is one). `time` is
+    /// the render clock in seconds (offline renders show exactly the frame due then).
+    pub(crate) fn video(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        path: &str,
+        mode: lumencast_core::effects::VideoLoop,
+        speed: f32,
+        time: f32,
+    ) -> Option<&MediaTexture> {
+        let file = self.resolve(path);
+        self.videos.texture(device, queue, &file, mode, speed, time, self.blocking)
+    }
+
+    /// The live player of movie `path`, for play, pause and seeking.
+    pub fn video_player(&self, path: &str) -> Option<&lumencast_video::VideoPlayer> {
+        self.videos.player(&self.resolve(path))
+    }
+
+    /// Status of movie `path` for the editor (`None` before a surface first showed it).
+    pub fn video_status(&self, path: &str) -> Option<crate::video::VideoStatus> {
+        self.videos.status(&self.resolve(path))
+    }
+
     /// Status of image `path` for the editor (`None` before it was first shown).
     pub fn image_status(&self, path: &str) -> Option<ImageStatus> {
         Some(match self.images.get(&self.resolve(path))? {
@@ -274,14 +300,30 @@ impl Media {
 
     /// Frees images none of `surfaces` uses any more and cameras not seen in `live`.
     pub(crate) fn retain<'a>(&mut self, surfaces: impl Iterator<Item = &'a Surface>, live: &LiveInputs) {
-        let images: HashSet<PathBuf> = surfaces
-            .filter(|s| !s.is_mask())
-            .filter_map(|s| match &s.source.kind {
-                SourceKind::Image { path } => Some(self.resolve(path)),
-                _ => None,
-            })
-            .collect();
+        let mut images = HashSet::new();
+        let mut videos = HashSet::new();
+        for s in surfaces.filter(|s| !s.is_mask()) {
+            match &s.source.kind {
+                SourceKind::Image { path } => {
+                    images.insert(self.resolve(path));
+                }
+                SourceKind::Video { path, .. } => {
+                    videos.insert(self.resolve(path));
+                }
+                SourceKind::Silhouette(fx) => match &fx.backdrop {
+                    lumencast_core::effects::Backdrop::Image { path } => {
+                        images.insert(self.resolve(path));
+                    }
+                    lumencast_core::effects::Backdrop::Video { path } => {
+                        videos.insert(self.resolve(path));
+                    }
+                    lumencast_core::effects::Backdrop::Pattern => {}
+                },
+                _ => {}
+            }
+        }
         self.images.retain(|path, _| images.contains(path));
+        self.videos.retain(&videos);
         let cameras: HashSet<&str> = live.frames.values().map(|f| f.source.as_str()).collect();
         self.cameras.retain(|source, _| cameras.contains(source.as_str()));
     }

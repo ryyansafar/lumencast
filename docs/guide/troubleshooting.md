@@ -74,6 +74,17 @@ The editor, and the live player (`lumencast-cli run`), listen on a local control
 - To talk to a different port: `lumencast-cli send --addr 127.0.0.1:7879 status` (and `lumencast-cli mcp --connect 127.0.0.1:7879`).
 - If you run the editor and the player at the same time, the editor takes the next free port, so `send` with no address may talk to the player. Use `--addr`.
 - To not open the port at all, start the editor with `--no-control`.
+- To pin the editor to one port (a second editor for a script or a test), set `LUMENCAST_CONTROL_PORT`, e.g. `LUMENCAST_CONTROL_PORT=7895`. If that port is busy, agent control is off.
+
+## `send` says no answer in time
+
+The editor answers commands, remotes and agents even while its window is behind another app, minimised or the screen is locked. If `lumencast-cli send` still waits and then says `no answer … in time`:
+
+- A file dialog (**Open…**, **Choose image…**, **Save as…**) is open in the editor. Close it; everything waits for it.
+- You are talking to another program. Check the address: the editor takes the first free port from 7878 (see below).
+- The editor is stuck. Press **B** in its window if it reacts; otherwise quit and reopen it (it offers to restore your work).
+
+To check that commands, remotes and the outputs keep running with the editor in the background on your computer, run `scripts/background-check.py` from the source folder (see its `--help`). It starts its own editor on another port, hides its window and measures.
 
 ## The menu bar is missing or an item is greyed out
 

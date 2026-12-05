@@ -93,6 +93,8 @@ A button that sends 1 when pressed and 0 when let go triggers once. On the WebSo
 
 There is no password on OSC or this WebSocket switch: anyone on the network can GO. Use it on a show network you trust, or use the phone remote, which has a PIN.
 
+OSC, WebSocket, MIDI and the phone remote all act at once while the editor window is behind another app or minimised; see [The editor in the background](10-show-day.md#the-editor-in-the-background).
+
 ## MIDI
 
 **Settings ▸ MIDI**: pick the controller in the list (**Refresh** if you just plugged it in). Then click **Learn** next to **GO** and press the key or pad you want; do the same for **Back**, **Release** and **Blackout** (each press switches Blackout on or off). For a key that jumps to a cue, type the number next to **Key for cue** and click **Learn**. **Clear** removes a key.
@@ -100,6 +102,7 @@ There is no password on OSC or this WebSocket switch: anyone on the network can 
 - Notes and controllers both work. A controller fires when it rises past the middle (a button pressed, a fader pushed up), once.
 - The keys are saved on this computer, not in the project, so any show file works with your controller.
 - If the controller is unplugged, Settings says "… was unplugged; waiting for it to come back", and it reconnects by itself within two seconds of being plugged in again.
+- The keys work with the editor window behind another app or minimised. Keyboard keys (Space, B) do not: they go to the app in front.
 
 ## Phone remote
 
@@ -113,5 +116,6 @@ A page with big **GO**, **Back** and **Blackout** buttons and the current and ne
 - Only addresses on the local network get an answer. Five wrong PINs from one phone lock it out for a minute. **New PIN** makes another one; phones then ask again.
 - The PIN is a guard against mistakes, not strong security: anyone who sees the screen can read it. Use a show network you trust.
 - A dot at the top of the page turns green when it is connected. It reconnects by itself after a Wi-Fi drop.
+- The buttons work with the editor window behind another app or minimised. With the computer's screen locked they still move the cue list on, but the projector shows the lock screen.
 
 Next: [Show day](10-show-day.md).

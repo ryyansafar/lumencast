@@ -2,7 +2,7 @@
 
 Everything that keeps a show safe: the locked Show view, Blackout, autosave, backups, recovery, a printable checklist, and what to do when something goes wrong.
 
-Contents: [Show view](#the-show-view-lock) · [Cues in the show](#cues-in-the-show) · [Blackout](#blackout) · [Autosave, backups, recovery](#autosave-backups-and-recovery) · [Revert calibration](#revert-calibration) · [Health](#health) · [Checklist](#pre-show-checklist) · [Runbook](#something-went-wrong-runbook)
+Contents: [Show view](#the-show-view-lock) · [Cues in the show](#cues-in-the-show) · [Editor in the background](#the-editor-in-the-background) · [Blackout](#blackout) · [Autosave, backups, recovery](#autosave-backups-and-recovery) · [Revert calibration](#revert-calibration) · [Health](#health) · [Checklist](#pre-show-checklist) · [Runbook](#something-went-wrong-runbook)
 
 ## The Show view (lock)
 
@@ -42,6 +42,29 @@ With cues in the project ([Cues](14-cues.md)), the Show view has a cue column ri
 - Blackout (B, ⌘B) works on top of any cue, instantly.
 - Remote GO: OSC, WebSocket, a MIDI controller or the phone remote, set up in **Settings** before you lock ([Cues](14-cues.md#osc-and-websocket)).
 - The show never changes the project. When you unlock, the looks the show reached are written in as one undo step, so the outputs stay as they are.
+
+## The editor in the background
+
+Operators usually keep the editor behind another app (a script, QLab, a chat) with the projector on the wall. That is safe: Lumencast does not need its window in front.
+
+**What keeps working** while the editor window is covered by other windows, minimised or hidden:
+
+- The projector outputs keep playing at their full frame rate, fades and follow timers included.
+- Remote GO, Back, cue jumps and Blackout from OSC, WebSocket, the phone remote and MIDI act at once.
+- `lumencast-cli send`, scripts and AI agents (MCP) get their answers at once, snapshots included.
+- The Show lock holds: while locked, these still only read, play cues and use Blackout.
+
+While it runs, Lumencast tells macOS not to put it to sleep in the background (App Nap), so its timers stay on time. In the Show view it also keeps the computer from going to sleep when idle.
+
+To check it, put another app in front and run `lumencast-cli send status`. The reply ends with the window's state and each output's frame rate, for example `editor window covered (0 fps); output P1 60 fps`. The `0 fps` is the editor window itself, which is not drawn while covered.
+
+**Limits:**
+
+- **Keys go to the app in front.** **Space**, **B** and **⌘B** only reach Lumencast when one of its windows is active. Click the editor or a projector window first, or use a remote.
+- **Minimising the editor caps the outputs at about 65 fps.** That is fine for a 60 Hz projector. For a 120 Hz output, or a heavy show, leave the editor behind another window instead of minimising it.
+- **A locked screen covers the projector too.** macOS shows its lock screen on every display, the projector included. Remotes, `send` and agents still work, and the cue list still moves on, so after unlocking the outputs show the cue the show reached. Never lock the screen during a show.
+- **The display can still sleep.** Lumencast keeps the computer awake in Show, but not the display, and a sleeping display blanks the projector as well. Set the display never to turn off for the show (see the [checklist](#pre-show-checklist)).
+- **A file dialog pauses everything.** While an **Open…** or **Choose image…** dialog is open (never in the Show view), the outputs hold their picture and commands wait. Close the dialog.
 
 ## Blackout
 
@@ -107,12 +130,13 @@ Print this page or copy this list.
 
 - [ ] Projector and camera mounted and fixed; cables taped down.
 - [ ] Display set to **Extended**, not mirrored; the Health pill reads **All good**.
-- [ ] Mains power connected; computer set not to sleep; screen saver off; notifications off.
+- [ ] Mains power connected; computer and display set never to sleep; screen saver and screen lock off; notifications off.
 - [ ] Press **Identify** on each projector and check the picture fills the right area.
 - [ ] Re-check each surface's corners against the wall with **Guides on projector** on. Turn guides off (**G**) to see the result.
 - [ ] Walk in front of the camera; the meter and the wall react as expected.
 - [ ] Press **BLACKOUT** and press it again. Test **B** with the main window in front.
 - [ ] If you use a remote: the MIDI controller says "connected" in **Settings ▸ MIDI** and its GO key works; the phone remote's dot is green and GO works from the phone. Turn off the remotes you do not use.
+- [ ] Put the app you will have in front during the show over the editor, and press GO on the remote: the projector changes.
 - [ ] Jump back to the first cue (type its number, Enter), or fire it from the Cues panel.
 - [ ] **Save** (⌘S) and check the button reads **Saved**.
 
@@ -167,6 +191,7 @@ Unlock, open the chip and under **Send to** choose the right display. If the pro
 
 - MIDI: Settings shows "… was unplugged; waiting for it to come back". Replug it; it reconnects within two seconds. Meanwhile use **Space**.
 - Phone: the dot at the top of the page turns amber. Check the phone is on the same Wi-Fi; the page reconnects by itself. Meanwhile use **Space**.
+- The remote works, but nothing changes on the projector: check the screen is not locked and the display is awake (see [The editor in the background](#the-editor-in-the-background)). Run `lumencast-cli send status`: `output P1 0 fps` means that output is not being drawn.
 
 ### Corners are off after a knock
 

@@ -135,7 +135,7 @@ Exit status of `send`:
 | 0 | done | |
 | 1 | the program answered with an error (`error: …`, printed above) | `error: the program answered with an error (see above)` |
 | 2 | refused, for example while the editor's show is locked | `error: refused: show is locked; unlock in the editor` |
-| 3 | connected, but no answer in time | `error: no answer from 127.0.0.1:7878 within 15 s; is the editor busy or minimised?` |
+| 3 | connected, but no answer in time | `error: no answer from 127.0.0.1:7878 within 15 s; is a file dialog open in the editor, or is it stuck?` |
 | 4 | nothing listens at that address | `error: could not connect to 127.0.0.1:7878: …` |
 
 Every other subcommand exits with status 1 on any error.

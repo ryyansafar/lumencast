@@ -245,6 +245,11 @@ Agents and the console: `select 1 2 3`, `select all|none|invert` (editor only, n
 - `LUMENCAST_UI_SNAPSHOTS=1 cargo test -p lumencast-app ui_snapshots -- --nocapture` writes the editor screenshots to `design/screenshots/` (needs a GPU): `01`–`28` from `ui_snapshots.rs` and `39`–`45` from `ui_people.rs`. With the same variable, `cargo test -p lumencast-app ui_cues` writes `29`–`31` (cues, phone remote) and `cargo test -p lumencast-app ui_space` `32`–`38` (scan and calibration). Numbers are unique except the editor / projector pairs `14`, `23` and `25` (one moment, two views); add new ones after the last. Look at every PNG after a UI change.
 - The editor keeps per-machine preferences and untitled autosaves in the OS data folder (`~/Library/Application Support/Lumencast` on macOS). Set `LUMENCAST_DATA_DIR` to use another folder, e.g. for a clean first run.
 
+### The editor in the background
+
+- eframe runs no `App::ui` pass for a covered or minimised editor window unless a projector output window is visible; it only calls `App::logic`. Anything that must keep working with the editor behind another app (the control port, OSC / WebSocket / phone / MIDI cue triggers, follow timers) goes through `App::background_logic` (`background.rs`) as well as the frame. Output windows ask for their own repaints so they keep their frame rate while the editor is minimised. `activity.rs` holds the macOS App Nap guard.
+- `scripts/background-check.py` starts its own editor (temp data folder, port 7895 via `LUMENCAST_CONTROL_PORT`), hides its window with the test hook (`LUMENCAST_TEST_HIDE_AFTER=<seconds>`, `LUMENCAST_TEST_HIDE=minimise|hide|offscreen`) or covers it (`--mode cover`, needs `swiftc`), and measures reply times, the output's frame rate and CPU. Run it on an unlocked desktop after touching the frame loop, output windows or the control server.
+
 ### Cameras
 
 - Unit tests never open a camera. The real-camera test is ignored by default: `cargo test -p lumencast-camera --test real_camera -- --ignored --nocapture` (run it from a normal terminal; on macOS the permission prompt is attributed to the terminal app).

@@ -16,6 +16,8 @@ lumencast-core = { path = "../lumencast-core" }
 lumencast-render = { path = "../lumencast-render" }
 lumencast-control = { path = "../lumencast-control" }
 lumencast-camera = { path = "../lumencast-camera" }
+# Tap mode in the calibration wizards: a hand or the feet held still on a target.
+lumencast-pose = { path = "../lumencast-pose" }
 # egui, egui-wgpu and wgpu come through eframe's re-exports so they never drift apart.
 eframe.workspace = true
 glam.workspace = true

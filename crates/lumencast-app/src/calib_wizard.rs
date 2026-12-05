@@ -4,15 +4,22 @@
 //! with priors from its throw ratio and lens shift), shows each dot's error, and moves the
 //! projector in the 3D room to where it really is. The dots and the result are saved in the
 //! project (`space.projectors`), so a dot can be redone later.
+//!
+//! Tap mode measures the dots without the mouse: a calibrated camera watches, and a hand held
+//! on a wall dot or feet standing on a floor dot (or a printed tag held there) gives the camera
+//! ray, which meets the scan (or the practice room, or the floor) where the dot lands.
 
 use eframe::egui::{self, RichText};
-use glam::Vec3;
-use lumencast_core::space::{room_from_world, set_placement_from_pinhole, ProjectorCalibration, Space};
+use glam::{Vec2, Vec3};
+use lumencast_core::space::{
+    room_from_world, set_placement_from_pinhole, world_from_room, ProjectorCalibration, Space,
+};
 use lumencast_core::Project;
 use lumencast_render::guides::Guide;
 
 use crate::app::App;
-use crate::space_ui::{chime, target_guides, Target};
+use crate::space_ui::{chime, target_guides, SpaceTool, Target};
+use crate::tap_source::{Picture, TapBody, TapSource};
 use crate::theme::*;
 use crate::widgets;
 
@@ -25,6 +32,14 @@ pub struct ProjectorWizard {
     pub current: usize,
     /// The last solve, or why it failed (true: an error).
     pub message: Option<(bool, String)>,
+    /// Tap mode: the calibrated camera that watches, and what it looks for.
+    pub tap: Option<ProjectorTap>,
+}
+
+/// Tap mode of the projector wizard.
+pub struct ProjectorTap {
+    pub camera: String,
+    pub source: TapSource,
 }
 
 impl ProjectorWizard {
@@ -37,6 +52,7 @@ impl ProjectorWizard {
             started: existing.is_some(),
             current: existing.and_then(|c| c.dots.iter().position(|d| d.room.is_none())).unwrap_or(0),
             message: None,
+            tap: None,
         }
     }
 }
@@ -104,6 +120,7 @@ impl App {
                 ui.end_row();
             }
         });
+        self.projector_tap_ui(ui, w);
         ui.horizontal(|ui| {
             if ui.add_enabled(cal.measured() >= 6, egui::Button::new("Solve")).clicked() {
                 self.solve_projector(w);
@@ -116,6 +133,91 @@ impl App {
             ui.label(RichText::new(text).small().color(if *error { DANGER } else { TEXT_2 }));
         }
         true
+    }
+
+    /// Tap mode: pick the camera that watches and what it looks for.
+    fn projector_tap_ui(&mut self, ui: &mut egui::Ui, w: &mut ProjectorWizard) {
+        let cameras: Vec<String> =
+            self.st.project.space.cameras.iter().filter(|c| c.is_calibrated()).map(|c| c.camera.clone()).collect();
+        egui::CollapsingHeader::new("Tap mode (a calibrated camera watches)").default_open(w.tap.is_some()).show(ui, |ui| {
+            if cameras.is_empty() {
+                ui.label(
+                    RichText::new("Calibrate a camera first (Cameras list): then touch each dot, or stand on it, instead of clicking it.")
+                        .small()
+                        .color(TEXT_2),
+                );
+                return;
+            }
+            let mut on = w.tap.is_some();
+            if ui.checkbox(&mut on, "Measure dots by touching them").changed() {
+                w.tap = on.then(|| {
+                    let mut source = TapSource::new(TapBody::Hand);
+                    source.use_pose = true;
+                    ProjectorTap { camera: cameras[0].clone(), source }
+                });
+            }
+            let Some(tap) = &mut w.tap else { return };
+            if cameras.len() > 1 {
+                egui::ComboBox::from_id_salt("tap-camera").selected_text(tap.camera.clone()).show_ui(ui, |ui| {
+                    for c in &cameras {
+                        ui.selectable_value(&mut tap.camera, c.clone(), c);
+                    }
+                });
+            }
+            tap.source.ui(ui, self.now, true);
+            ui.horizontal(|ui| {
+                if ui.button("Capture now  Space").clicked() {
+                    self.space.capture_requested = true;
+                }
+            });
+        });
+    }
+
+    /// Once a frame in tap mode: a held-still hand, feet or tag measures the current dot.
+    pub(crate) fn projector_tick(&mut self, w: &mut ProjectorWizard) {
+        if self.space.capture_requested {
+            self.space.capture_requested = false;
+            let seen = w.tap.as_ref().and_then(|t| t.source.capture_now());
+            match seen {
+                Some(uv) => self.projector_tap(w, uv),
+                None => self.st.status = "Nothing seen to capture: no hand, feet or tag in the camera picture".into(),
+            }
+        }
+        let Some(tap) = &mut w.tap else { return };
+        let pic = self.cameras.frame(Some(&tap.camera)).map(|f| Picture {
+            width: f.width,
+            height: f.height,
+            rgba: f.rgba.clone(),
+            counter: f.counter,
+        });
+        if let Some(uv) = tap.source.tick(pic.as_ref(), self.now) {
+            self.projector_tap(w, uv);
+        }
+    }
+
+    /// Space in tap mode: take what the camera sees right now.
+    pub(crate) fn projector_capture_now(&mut self) {
+        if matches!(&self.space.tool, Some(SpaceTool::Projector(w)) if w.tap.is_some()) {
+            self.space.capture_requested = true;
+        }
+    }
+
+    /// A tap at `uv` in the tap camera's picture: the current dot lands where its ray meets the
+    /// room.
+    fn projector_tap(&mut self, w: &mut ProjectorWizard, uv: Vec2) {
+        let Some(camera) = w.tap.as_ref().map(|t| t.camera.clone()) else { return };
+        match self.tap_room_point(&camera, uv) {
+            Some(room) => self.projector_pick(w, world_from_room(room)),
+            None => self.st.status = "That tap does not land in the room: check the camera's calibration".into(),
+        }
+    }
+
+    /// Where the camera ray through `uv` meets the scan (or the practice room); for a camera
+    /// calibrated on the floor only, the floor point.
+    pub(crate) fn tap_room_point(&self, camera: &str, uv: Vec2) -> Option<Vec3> {
+        let cal = self.st.project.space.camera(camera)?;
+        let hit = cal.ray(uv).and_then(|r| self.engine.playground.hit(world_from_room(r.origin), r.dir));
+        hit.map(room_from_world).or_else(|| cal.floor_point(uv))
     }
 
     /// A click in the room: where the current dot lands.

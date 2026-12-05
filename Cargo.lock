@@ -3135,6 +3135,7 @@ dependencies = [
  "lumencast-camera",
  "lumencast-control",
  "lumencast-core",
+ "lumencast-pose",
  "lumencast-render",
  "lumencast-sensors",
  "midir",

@@ -14,10 +14,12 @@ use lumencast_render::scan_fixture::{room_point, write_room_glb};
 
 use crate::actions::Action;
 use crate::app::{App, Regions};
+use crate::calib_wizard::ProjectorTap;
 use crate::camera_wizard::{CameraWizard, Method, Picture};
 use crate::room::RoomPick;
 use crate::space_ui::SpaceTool;
 use crate::state::View;
+use crate::tap_source::{TapBody, TapSource};
 use crate::ui_harness::*;
 
 fn snapshot(h: &mut Harness<'static, App>, name: &str) {
@@ -64,6 +66,8 @@ fn a_scan_is_imported_and_aligned_by_clicking_it() {
     let path = temp_scan();
     let mut h = harness(false, false);
     close_output_windows(&mut h);
+    // Nothing selected, so the Room view's panel shows the scan & calibration section.
+    h.state_mut().st.select_surface(None);
     h.state_mut().import_scan(&path);
     h.run_steps(4);
     {
@@ -269,4 +273,53 @@ fn a_camera_is_calibrated_by_matching_points_to_the_room() {
     assert_eq!(cal.points.len(), 8);
     assert!(room_from_world(world_from_room(room[0])).distance(cal.points.last().unwrap().room) < 1e-5);
     snapshot(&mut h, "32_camera_matching.png");
+}
+
+#[test]
+fn projector_dots_are_measured_by_touching_them_with_a_camera_watching() {
+    if !gpu_available() {
+        return eprintln!("no GPU; skipping");
+    }
+    let camera = CameraCalibration {
+        pose: Some(Pose::look_at(Vec3::new(1.6, 2.0, 4.8), Vec3::new(1.5, 0.8, 0.4))),
+        ..CameraCalibration::new("USB Camera", 640, 360)
+    };
+    let mut h = harness(false, false);
+    close_output_windows(&mut h);
+    h.state_mut().st.view = View::Room;
+    h.state_mut().st.project.space.set_camera(camera.clone());
+    let ctx = h.ctx.clone();
+    h.state_mut().run_action(&ctx, Action::CalibrateProjector);
+    h.run_steps(2);
+    {
+        let app = h.state_mut();
+        let p = app.st.current().clone();
+        app.st.project.space.projectors.push(sp::ProjectorCalibration::start(&p, 8));
+        let Some(SpaceTool::Projector(w)) = &mut app.space.tool else { panic!("the wizard is open") };
+        w.started = true;
+        w.tap = Some(ProjectorTap { camera: "USB Camera".into(), source: TapSource::new(TapBody::Hand) });
+    }
+    h.run_steps(2);
+    let truth = Placement { position: [0.0, 1.4, 2.2], pitch_deg: -6.0, throw_ratio: 1.2, ..Placement::default() };
+    let dots: Vec<Vec2> = h.state().st.project.space.projectors[0].dots.iter().map(|d| d.image).collect();
+    let mut wanted = Vec::new();
+    for uv in &dots {
+        let room = room_from_world(landing(&h, &truth, *uv));
+        // The hand on the dot, as the camera sees it; Space takes it.
+        let seen = camera.project(room).expect("the camera sees the dot");
+        if let Some(SpaceTool::Projector(w)) = &mut h.state_mut().space.tool {
+            w.tap.as_mut().unwrap().source.feed(&[(1, seen)]);
+        }
+        h.key_press(egui::Key::Space);
+        h.run_steps(2);
+        wanted.push(room);
+    }
+    let app = h.state();
+    let cal = &app.st.project.space.projectors[0];
+    assert_eq!(cal.measured(), 8, "every dot measured by a tap");
+    for (d, want) in cal.dots.iter().zip(&wanted) {
+        assert!(d.room.unwrap().distance(*want) < 0.01, "{:?} vs {want}", d.room);
+    }
+    assert!(cal.pose.is_some() && cal.error_px.unwrap() < 8.0, "solved: {:?}", cal.error_px);
+    snapshot(&mut h, "30_projector_tap_mode.png");
 }

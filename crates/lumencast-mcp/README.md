@@ -98,7 +98,8 @@ edge). Ids come from `list` or `get_project`.
 | `blackout` | `on`, `projector?` | Black out all projectors or one |
 | `add_surface` | `projector`, `name?`, `kind?`: `quad` / `polygon`, `points?` | Adds a surface, returns its id (a quad without points is a centred rectangle) |
 | `remove_surface` | `id` | Deletes a surface |
-| `set_points` | `surface`, `points` | Replaces the outline (quad: exactly 4, TL TR BR BL) |
+| `set_points` | `surface`, `points` | Replaces the outline (quad: exactly 4, TL TR BR BL); refuses an outline with almost no area, warns about one that crosses itself |
+| `set_mask` | `surface`, `mask?`, `feather?`, `grow?` | Makes it a mask (`true`) or a normal surface (`false`); a mask's soft edge (0..100 px) and how far its edge moves (−50..50 px) |
 | `move_surface` | `surface`, `dx`, `dy` | Moves a surface (fractions of the image) |
 | `set_look` | `surface`, `pattern?`, `color?`, `color_b?`, `speed?`, `scale?`, `opacity?`, `enabled?`, `locked?` | Changes what a surface shows; `locked` stops mouse drags in the editor from moving it |
 | `set_source` | `surface`, `kind`: `pattern` / `image` / `camera` / `scene`, `path?` (image), `camera?`, `mirror?` (camera), `preset?`, `depth?`, `contrast?` (`punch?` also works), `light?` (scene) | Pattern, a PNG/JPEG file (relative to the project folder or absolute), a live camera, or a trompe-l'oeil scene (`window`, `tunnel`, `cubes`, `room`, `bricks`) |

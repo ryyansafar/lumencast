@@ -159,6 +159,7 @@ A **mask** is a surface that lights nothing: it stays **black over everything on
 
 - **New mask:** press **M** (or the **Mask** tool, or **Surface ▸ New Mask**), then drag a rectangle over the object or click points round it like Draw shape (Enter, double-click or a click on the first point finishes; Backspace removes the last point; Esc cancels).
 - **Turn a surface into a mask** and back: **Surface ▸ Make Mask / Make Normal Surface**, or the same item in the right-click menu. With several surfaces selected it changes them all (Make Normal Surface appears when every selected one is a mask already). In commands: `role 2 mask` and `role 2 normal` (`content` still works).
+- **Feather and Grow:** select a mask and its Look section has **Feather** (0 to 100 projector pixels of soft edge; 0 is a hard edge) and **Grow** (−50 to +50 pixels: positive moves the edge out so the mask covers a little more, negative pulls it in). A soft, slightly grown edge hides a small misalignment round a real object better than a hard one. In commands: `mask 2 feather 20`, `mask 2 grow 8`; agents use `set_mask`. Both are saved with the project; older projects open with hard edges.
 - On the canvas a mask is hatched. On the projector, when it is not selected, it has a dashed outline. Its side handles, the transform box, locking, copy, paste and duplicate work as for any surface.
 - Masks are clicked first where they overlap other surfaces, since they are on top. Lock a mask (**L**) to click through it to the surface below.
 

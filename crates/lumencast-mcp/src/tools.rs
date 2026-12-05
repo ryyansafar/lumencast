@@ -114,6 +114,22 @@ pub struct SetPoints {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetMask {
+    /// Surface id.
+    pub surface: u32,
+    /// true: the surface becomes a mask (pure black over every surface of its projector);
+    /// false: a normal surface again. Omit to leave it as it is.
+    #[serde(default)]
+    pub mask: Option<bool>,
+    /// Soft edge width in projector pixels, 0..100 (0: a hard edge).
+    #[serde(default)]
+    pub feather: Option<f32>,
+    /// Moves the mask's edge out (positive, more black) or in (negative), -50..50 projector pixels.
+    #[serde(default)]
+    pub grow: Option<f32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct MoveSurface {
     /// Surface id.
     pub surface: u32,
@@ -481,6 +497,25 @@ pub fn set_points(p: &SetPoints) -> Result<String, String> {
     Ok(format!("points {} {}", p.surface, check_points(kind, &p.points)?))
 }
 
+pub fn set_mask(p: &SetMask) -> Result<String, String> {
+    use lumencast_core::surface::{FEATHER_RANGE, GROW_RANGE};
+    let id = p.surface;
+    let mut lines = Vec::new();
+    if let Some(on) = p.mask {
+        lines.push(format!("role {id} {}", if on { "mask" } else { "normal" }));
+    }
+    if let Some(v) = p.feather {
+        lines.push(format!("mask {id} feather {}", check_range("feather", v, FEATHER_RANGE.0, FEATHER_RANGE.1)?));
+    }
+    if let Some(v) = p.grow {
+        lines.push(format!("mask {id} grow {}", check_range("grow", v, GROW_RANGE.0, GROW_RANGE.1)?));
+    }
+    if lines.is_empty() {
+        return Err("pass at least one of `mask`, `feather` or `grow`".into());
+    }
+    Ok(batch(lines))
+}
+
 pub fn move_surface(p: &MoveSurface) -> Result<String, String> {
     check_range("dx", p.dx, -2.0, 2.0)?;
     check_range("dy", p.dy, -2.0, 2.0)?;
@@ -710,6 +745,19 @@ mod tests {
         assert_eq!(add_surface(&poly).unwrap(), format!("add-surface {pid} polygon 0.1 0.1 0.4 0.1 0.25 0.5"));
         let id = reply_id(&applies(&add_surface(&poly).unwrap(), &mut p)).unwrap();
         assert!(matches!(p.surface(id).unwrap().shape, Shape::Polygon { ref points } if points.len() == 3));
+    }
+
+    #[test]
+    fn set_mask_makes_a_mask_with_a_soft_grown_edge() {
+        let p = SetMask { surface: 2, mask: Some(true), feather: Some(12.0), grow: Some(-4.0) };
+        assert_eq!(set_mask(&p).unwrap(), "batch role 2 mask ; mask 2 feather 12 ; mask 2 grow -4");
+        let mut project = Project::default();
+        let one = SetMask { surface: 1, mask: Some(true), feather: Some(30.0), grow: None };
+        applies(&set_mask(&one).unwrap(), &mut project);
+        let s = project.surface(1).unwrap();
+        assert!(s.is_mask() && s.mask_edge.feather == 30.0);
+        assert!(set_mask(&SetMask { surface: 1, mask: None, feather: Some(200.0), grow: None }).is_err());
+        assert!(set_mask(&SetMask { surface: 1, mask: None, feather: None, grow: None }).is_err());
     }
 
     #[test]

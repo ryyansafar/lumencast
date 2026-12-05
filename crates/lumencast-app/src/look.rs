@@ -111,6 +111,12 @@ pub fn apply_change(before: &Surface, after: &Surface, target: &mut Surface) {
     if after.role != before.role {
         target.role = after.role;
     }
+    if after.mask_edge.feather != before.mask_edge.feather {
+        target.mask_edge.feather = after.mask_edge.feather;
+    }
+    if after.mask_edge.grow != before.mask_edge.grow {
+        target.mask_edge.grow = after.mask_edge.grow;
+    }
     if after.world.size != before.world.size {
         target.world.size = after.world.size;
     }
@@ -297,6 +303,12 @@ fn mask_look(ui: &mut egui::Ui, s: &mut Surface) {
     let text = "Mask: pure black over every surface of this projector, whatever the list order. \
                 Draw it round anything in front of the wall so it gets no light.";
     ui.label(RichText::new(text).color(TEXT_2));
+    let (feather, grow) = (lumencast_core::surface::FEATHER_RANGE, lumencast_core::surface::GROW_RANGE);
+    let e = &mut s.mask_edge;
+    widgets::slider_row(ui, "Feather", egui::Slider::new(&mut e.feather, feather.0..=feather.1).suffix(" px"))
+        .on_hover_text("A soft edge this many projector pixels wide (0: a hard edge)");
+    widgets::slider_row(ui, "Grow", egui::Slider::new(&mut e.grow, grow.0..=grow.1).suffix(" px"))
+        .on_hover_text("Moves the mask's edge out (more black) or in (less), in projector pixels");
     if ui.button("Make normal surface").on_hover_text("Show this surface's own look again").clicked() {
         s.role = Role::Content;
     }

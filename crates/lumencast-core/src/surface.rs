@@ -104,6 +104,39 @@ pub struct Surface {
     /// Real size and viewer position, used by Scene sources. Older files: the defaults.
     #[serde(default)]
     pub world: QuickPlacement,
+    /// A mask's soft edge and how far its edge moves out or in. Older files (and surfaces that
+    /// never set it) have none, and it is not written while it is zero.
+    #[serde(default, skip_serializing_if = "MaskEdge::is_sharp")]
+    pub mask_edge: MaskEdge,
+}
+
+/// Feather 0..100 projector pixels (how soft a mask's edge is).
+pub const FEATHER_RANGE: (f32, f32) = (0.0, 100.0);
+/// Grow -50..50 projector pixels (positive: the mask covers more; negative: less).
+pub const GROW_RANGE: (f32, f32) = (-50.0, 50.0);
+
+/// How a mask's edge looks, in projector pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MaskEdge {
+    /// Width of the soft edge, centred on the (grown) outline: 0 is a hard edge.
+    pub feather: f32,
+    /// How far the edge moves out (positive) or in (negative) from the drawn outline.
+    pub grow: f32,
+}
+
+impl MaskEdge {
+    /// A hard edge exactly on the outline (what older files mean).
+    pub fn is_sharp(&self) -> bool {
+        *self == MaskEdge::default()
+    }
+
+    /// Checks both values against their ranges.
+    pub fn check(&self, what: &str) -> Result<(), String> {
+        check_range(&format!("{what} feather (px)"), self.feather, FEATHER_RANGE.0, FEATHER_RANGE.1)?;
+        check_range(&format!("{what} grow (px)"), self.grow, GROW_RANGE.0, GROW_RANGE.1)?;
+        Ok(())
+    }
 }
 
 /// What a surface does on its projector.

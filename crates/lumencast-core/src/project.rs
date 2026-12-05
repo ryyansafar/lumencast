@@ -247,8 +247,19 @@ impl Project {
         let pattern = if count == 0 { Pattern::TestCard } else { Pattern::ALL[2 + count % (Pattern::ALL.len() - 2)] };
         let source = Source { pattern, ..Source::default() };
         let (role, world) = (Role::Content, QuickPlacement::default());
-        let surface =
-            Surface { id, name, enabled: true, opacity: 1.0, shape, source, react: None, locked: false, role, world };
+        let surface = Surface {
+            id,
+            name,
+            enabled: true,
+            opacity: 1.0,
+            shape,
+            source,
+            react: None,
+            locked: false,
+            role,
+            world,
+            mask_edge: Default::default(),
+        };
         self.projector_mut(projector).expect("checked above").surfaces.push(surface);
         Ok(id)
     }
@@ -337,6 +348,7 @@ impl Project {
                         .map_err(CoreError::Invalid)?;
                 }
                 check_placement(&format!("surface {}", s.id), &s.world).map_err(CoreError::Invalid)?;
+                s.mask_edge.check(&format!("surface {}", s.id)).map_err(CoreError::Invalid)?;
                 s.source.kind.check(&format!("surface {}", s.id)).map_err(CoreError::Invalid)?;
             }
         }

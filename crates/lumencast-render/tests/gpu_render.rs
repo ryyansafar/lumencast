@@ -122,3 +122,49 @@ fn renders_two_projectors_and_room() {
         snapshot::save_png(&device, &queue, &engine.playground.target, &dir.join("room.png")).unwrap();
     }
 }
+
+/// A mask's Grow moves its edge by projector pixels and Feather makes a soft ramp across it.
+#[test]
+fn mask_feather_and_grow_shape_the_edge() {
+    let Ok((_i, _a, device, queue)) = snapshot::headless_device() else {
+        eprintln!("no GPU available; skipping");
+        return;
+    };
+    let mut project = Project::default();
+    let pid = project.projectors[0].id;
+    let s = &mut project.projectors[0].surfaces[0];
+    s.source.pattern = Pattern::Solid;
+    s.source.color_a = [1.0, 1.0, 1.0];
+    s.shape = Shape::Quad { corners: [Vec2::ZERO, Vec2::new(1.0, 0.0), Vec2::ONE, Vec2::new(0.0, 1.0)] };
+    // A 400 px wide mask in the middle of the 1920 x 1080 output.
+    let (x0, x1) = (760.0 / 1920.0, 1160.0 / 1920.0);
+    let corners = [Vec2::new(x0, 0.3), Vec2::new(x1, 0.3), Vec2::new(x1, 0.7), Vec2::new(x0, 0.7)];
+    let mask = project.add_quad(pid, "Mask", corners).unwrap();
+    project.surface_mut(mask).unwrap().role = lumencast_core::Role::Mask;
+    let mut engine = Engine::new(&device);
+    let mut row = |edge: lumencast_core::MaskEdge| -> Vec<u8> {
+        project.surface_mut(mask).unwrap().mask_edge = edge;
+        engine.render(&device, &queue, &project, 0.0, false);
+        let out = engine.output(pid).unwrap();
+        let rgba = snapshot::read_rgba(&device, &queue, out).unwrap();
+        let [w, h] = out.size;
+        assert_eq!([w, h], [1920, 1080]);
+        let y = h / 2;
+        rgba[(y * w * 4) as usize..((y + 1) * w * 4) as usize].chunks(4).map(|p| p[0]).collect()
+    };
+    let sharp = row(lumencast_core::MaskEdge::default());
+    assert!(
+        sharp[750] == 255 && sharp[770] == 0 && sharp[1150] == 0 && sharp[1170] == 255,
+        "a hard edge at 760 / 1160"
+    );
+    let grown = row(lumencast_core::MaskEdge { feather: 0.0, grow: 30.0 });
+    assert!(grown[735] == 0 && grown[725] == 255 && grown[1185] == 0 && grown[1195] == 255, "grown 30 px each side");
+    let shrunk = row(lumencast_core::MaskEdge { feather: 0.0, grow: -30.0 });
+    assert!(shrunk[780] == 255 && shrunk[800] == 0, "shrunk 30 px");
+    let soft = row(lumencast_core::MaskEdge { feather: 60.0, grow: 0.0 });
+    assert!(soft[720] == 255 && soft[800] == 0, "fully lit outside the feather, black inside it");
+    let mid = soft[760];
+    // Half the light half way across (the output is sRGB-encoded, so 50 % light reads ~188).
+    assert!((170..205).contains(&mid), "half way across the 60 px feather: {mid}");
+    assert!(soft[745] > mid && mid > soft[775], "a ramp, darker towards the inside");
+}

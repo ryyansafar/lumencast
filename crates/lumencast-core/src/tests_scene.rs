@@ -289,3 +289,26 @@ fn invalid_scene_values_in_a_file_are_reported() {
     p.projectors[0].surfaces[0].world.size = Some([3.0, 2.0]);
     p.validate().unwrap();
 }
+
+#[test]
+fn mask_edges_are_set_by_command_saved_and_optional_in_files() {
+    use crate::MaskEdge;
+    let mut p = Project::default();
+    assert!(!p.to_ron().unwrap().contains("mask_edge"), "a sharp edge is not written");
+    run(&mut p, "role 1 mask").unwrap();
+    assert_eq!(run(&mut p, "mask S1 feather 20").unwrap(), "ok surface 1");
+    assert_eq!(run(&mut p, "mask 1 grow -12.5").unwrap(), "ok surface 1");
+    assert_eq!(p.surface(1).unwrap().mask_edge, MaskEdge { feather: 20.0, grow: -12.5 });
+    assert!(err(&mut p, "mask 1 feather 101").contains("feather (px) must be between 0 and 100"));
+    assert!(err(&mut p, "mask 1 grow 60").contains("grow (px) must be between -50 and 50"));
+    assert!(err(&mut p, "mask 1 blur 3").contains("expected 'mask 1 feather <0..100>' or 'mask 1 grow <-50..50>'"));
+    let text = p.to_ron().unwrap();
+    assert!(text.contains("mask_edge"));
+    assert_eq!(Project::from_ron(&text).unwrap(), p, "saved and read back");
+    let id = p.add_quad(1, "Wall", crate::Shape::default_quad_corners()).unwrap();
+    let reply = run(&mut p, &format!("mask {id} feather 5")).unwrap();
+    assert!(reply.contains(&format!("used once surface {id} is a mask")), "{reply}");
+    let mut bad = p.clone();
+    bad.surface_mut(1).unwrap().mask_edge.feather = 500.0;
+    assert!(Project::from_ron(&bad.to_ron().unwrap()).is_err(), "a file with an out-of-range feather is refused");
+}

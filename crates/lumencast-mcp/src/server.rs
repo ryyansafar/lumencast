@@ -171,6 +171,14 @@ impl LumencastServer {
         self.exec(tools::set_points(&p)).await
     }
 
+    #[tool(description = "Make a surface a mask (pure black over every surface of its projector, to keep \
+        light off objects in front of the wall) or a normal surface again, and shape a mask's edge: \
+        `feather` 0..100 projector pixels of soft edge, `grow` -50..50 pixels moving the edge out or in. \
+        Only the fields you pass change.")]
+    async fn set_mask(&self, Parameters(p): Parameters<tools::SetMask>) -> Result<CallToolResult, ErrorData> {
+        self.exec(tools::set_mask(&p)).await
+    }
+
     #[tool(description = "Move a whole surface. dx and dy are fractions of the image size (-2..2): \
         dx=0.1 moves right by a tenth of the width, dy=-0.05 moves up by a twentieth of the height.")]
     async fn move_surface(&self, Parameters(p): Parameters<tools::MoveSurface>) -> Result<CallToolResult, ErrorData> {

@@ -223,6 +223,9 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
   role <surface> mask|normal   a mask is pure black over every surface of its
                                projector (keeps light off objects in front); normal
                                (or content) shows its look again
+  mask <surface> feather <0..100> | grow <-50..50>
+                               a mask's soft edge, and how far its edge moves out
+                               (or in, below 0), in projector pixels
   mirror <surface> on|off      flip a camera picture left to right
   react <surface> off|on [brightness|speed|size]
                                movement seen by the camera changes the brightness,

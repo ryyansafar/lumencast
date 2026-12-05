@@ -141,6 +141,7 @@ fn offline_session_edits_and_saves_the_project() {
         "add_surface",
         "remove_surface",
         "set_points",
+        "set_mask",
         "move_surface",
         "set_look",
         "set_source",

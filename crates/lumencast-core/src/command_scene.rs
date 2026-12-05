@@ -5,7 +5,7 @@ use crate::command::{num, ranged, Command};
 use crate::error::CoreError;
 use crate::scene::{SceneParam, ScenePreset, Viewer, DISTANCE_RANGE, HEIGHT_RANGE, OFFSET_RANGE, WALL_RANGE};
 use crate::source::SourceKind;
-use crate::surface::{Role, Surface};
+use crate::surface::{Role, Surface, FEATHER_RANGE, GROW_RANGE};
 
 /// The preset names, for error messages.
 pub(crate) fn preset_names() -> String {
@@ -80,7 +80,25 @@ pub(crate) fn parse_role(words: &[&str], id: u32) -> Result<Command, CoreError> 
     Ok(Command::SetRole { id, role })
 }
 
-/// Applies `scene`, `viewer`, `size` or `role` to surface `s` (whose id is `id`).
+/// `mask <surface> feather <px>` or `mask <surface> grow <px>`.
+pub(crate) fn parse_mask_edge(words: &[&str], id: u32) -> Result<Command, CoreError> {
+    let what = words.get(2).map(|w| w.to_ascii_lowercase());
+    match what.as_deref() {
+        Some("feather" | "soft" | "softness") => {
+            let v = ranged(words, 3, "feather (px)", FEATHER_RANGE.0, FEATHER_RANGE.1)?;
+            Ok(Command::SetMaskEdge { id, feather: Some(v), grow: None })
+        }
+        Some("grow" | "expand") => {
+            let v = ranged(words, 3, "grow (px)", GROW_RANGE.0, GROW_RANGE.1)?;
+            Ok(Command::SetMaskEdge { id, feather: None, grow: Some(v) })
+        }
+        _ => Err(CoreError::Parse(format!(
+            "expected 'mask {id} feather <0..100>' or 'mask {id} grow <-50..50>' (projector pixels)"
+        ))),
+    }
+}
+
+/// Applies `scene`, `viewer`, `size`, `role` or `mask` to surface `s` (whose id is `id`).
 pub(crate) fn apply_scene(cmd: &Command, s: &mut Surface, id: u32) -> Result<(), CoreError> {
     match cmd {
         Command::SetScene { param, value, .. } => {
@@ -98,6 +116,10 @@ pub(crate) fn apply_scene(cmd: &Command, s: &mut Surface, id: u32) -> Result<(),
         Command::SetViewer { viewer, .. } => s.world.viewer = *viewer,
         Command::SetWallSize { size, .. } => s.world.size = *size,
         Command::SetRole { role, .. } => s.role = *role,
+        Command::SetMaskEdge { feather, grow, .. } => {
+            s.mask_edge.feather = feather.unwrap_or(s.mask_edge.feather);
+            s.mask_edge.grow = grow.unwrap_or(s.mask_edge.grow);
+        }
         _ => unreachable!("not a scene command"),
     }
     Ok(())
@@ -109,6 +131,9 @@ pub(crate) fn scene_note(cmd: &Command, s: &Surface, id: u32) -> Option<String> 
     match cmd {
         Command::SetRole { role: Role::Mask, .. } => {
             Some("a mask: pure black over every content surface of its projector".into())
+        }
+        Command::SetMaskEdge { .. } if !s.is_mask() => {
+            Some(format!("used once surface {id} is a mask: 'role {id} mask'"))
         }
         Command::SetSource { .. } if s.is_mask() => {
             Some(format!("surface {id} is a mask and stays black; 'role {id} normal' shows it"))

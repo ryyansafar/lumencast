@@ -83,6 +83,8 @@ struct SurfaceGpu {
     media_bind: Option<(u64, wgpu::BindGroup)>,
     vertices: wgpu::Buffer,
     vertex_count: u32,
+    /// A mask's triangles with their opacity (made the first time the surface is a mask).
+    mask_vertices: Option<wgpu::Buffer>,
     scene_uniform: wgpu::Buffer,
     scene_bind: wgpu::BindGroup,
     /// Pattern and scene clock: advances by the (React-adjusted) speed every second, so speed
@@ -120,6 +122,8 @@ struct Passes {
 pub struct Compositor {
     passes: Passes,
     surf_pipeline: wgpu::RenderPipeline,
+    /// Masks: black with a per-vertex opacity (Feather), in the same pass after the content.
+    mask_pipeline: wgpu::RenderPipeline,
     crossfade: CrossfadePass,
     surfaces: HashMap<u32, SurfaceGpu>,
     /// Incoming looks of surfaces in a crossfade.
@@ -194,7 +198,33 @@ impl Compositor {
                 constants: &[],
             },
         );
+        let mask_module = device.create_shader_module(wgpu::include_wgsl!("shaders/mask.wgsl"));
+        let mask_layout = wgpu::VertexBufferLayout {
+            array_stride: 12,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 0, shader_location: 0 },
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 8, shader_location: 1 },
+            ],
+        };
+        let mask_pipeline = gpu::pipeline(
+            device,
+            PipelineDesc {
+                label: "masks",
+                module: &mask_module,
+                entries: ["vs_main", "fs_main"],
+                layout: &surf_layout,
+                buffers: &[Some(mask_layout)],
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                depth: DepthMode::None,
+                format: COLOR_FORMAT,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                samples,
+                constants: &[],
+            },
+        );
         Self {
+            mask_pipeline,
             passes: Passes {
                 gen_pipeline,
                 gen_layout,
@@ -311,7 +341,7 @@ impl Compositor {
             }
             let g = self.surfaces.get_mut(&s.id).expect("inserted above");
             if s.is_mask() {
-                write_surface(queue, g, s, 0.0, false);
+                write_mask(device, queue, g, s, glam::Vec2::new(projector.width as f32, projector.height as f32));
                 continue;
             }
             let (brightness, mirror) =
@@ -350,19 +380,28 @@ impl Compositor {
             Some((_, msaa)) => gpu::begin_resolve_pass(enc, msaa, &output.view, wgpu::Color::BLACK),
             None => gpu::begin_pass(enc, &output.view, None, Some(wgpu::Color::BLACK)),
         };
-        let mut mixing = None;
+        // Which pipeline is set: 0 surfaces, 1 crossfades, 2 masks.
+        let mut current = None;
         for s in &visible {
             let g = &self.surfaces[&s.id];
             if g.vertex_count == 0 {
                 continue;
             }
             let layer = incoming(s).and_then(|_| self.layers.get(&s.id)).and_then(|l| l.bind.as_ref());
-            if mixing != Some(layer.is_some()) {
-                pass.set_pipeline(if layer.is_some() { &self.crossfade.pipeline } else { &self.surf_pipeline });
-                mixing = Some(layer.is_some());
+            let (kind, pipeline) = match (s.is_mask(), layer.is_some()) {
+                (true, _) => (2, &self.mask_pipeline),
+                (false, true) => (1, &self.crossfade.pipeline),
+                (false, false) => (0, &self.surf_pipeline),
+            };
+            if current != Some(kind) {
+                pass.set_pipeline(pipeline);
+                current = Some(kind);
             }
             pass.set_bind_group(0, layer.unwrap_or(&g.surf_bind), &[]);
-            pass.set_vertex_buffer(0, g.vertices.slice(..));
+            match (&g.mask_vertices, s.is_mask()) {
+                (Some(buffer), true) => pass.set_vertex_buffer(0, buffer.slice(..)),
+                _ => pass.set_vertex_buffer(0, g.vertices.slice(..)),
+            }
             pass.draw(0..g.vertex_count, 0..1);
         }
     }
@@ -395,6 +434,7 @@ impl Passes {
             media_bind: None,
             vertices,
             vertex_count: 0,
+            mask_vertices: None,
             scene_uniform,
             scene_bind,
             phase: 0.0,
@@ -653,6 +693,26 @@ fn write_generator(queue: &wgpu::Queue, g: &mut SurfaceGpu, s: &Surface, looks: 
         gain: if placeholder { PLACEHOLDER_GAIN } else { 1.0 },
     };
     queue.write_buffer(&g.gen_uniform, 0, bytemuck::bytes_of(&gen));
+}
+
+/// A mask's triangles, grown and feathered in pixels of an output of `size`.
+fn write_mask(device: &wgpu::Device, queue: &wgpu::Queue, g: &mut SurfaceGpu, s: &Surface, size: glam::Vec2) {
+    use crate::mask_edge::{mask_mesh, max_mask_vertices, MaskVertex};
+    const MAX_MASK_VERTS: usize = max_mask_vertices(lumencast_core::command::MAX_POINTS);
+    let buffer = g.mask_vertices.get_or_insert_with(|| {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("mask vertices"),
+            size: (MAX_MASK_VERTS * std::mem::size_of::<MaskVertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    });
+    let mut mesh = mask_mesh(s.shape.points(), size, s.mask_edge);
+    mesh.truncate(MAX_MASK_VERTS - MAX_MASK_VERTS % 3);
+    if !mesh.is_empty() {
+        queue.write_buffer(buffer, 0, bytemuck::cast_slice(&mesh));
+    }
+    g.vertex_count = mesh.len() as u32;
 }
 
 fn write_surface(queue: &wgpu::Queue, g: &mut SurfaceGpu, s: &Surface, brightness: f32, mirror: bool) {

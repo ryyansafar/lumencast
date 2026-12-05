@@ -11,6 +11,7 @@ pub mod gpu;
 mod guide_pass;
 mod guide_shapes;
 pub mod guides;
+pub mod mask_edge;
 pub mod media;
 pub mod people_fx;
 pub mod playground;

@@ -10,7 +10,9 @@ use glam::Vec2;
 
 use crate::command_cue::{apply_cue, parse_cue};
 use crate::command_people::{apply_people, parse_people, PeopleCmd};
-use crate::command_scene::{apply_scene, parse_role, parse_scene, parse_viewer, parse_wall_size, scene_note};
+use crate::command_scene::{
+    apply_scene, parse_mask_edge, parse_role, parse_scene, parse_viewer, parse_wall_size, scene_note,
+};
 use crate::command_source::{apply_source, camera_name, parse_react, parse_source, react_note, rest_of_line};
 pub use crate::command_space::CalibStep;
 use crate::command_space::{apply_calibrate, apply_clear_camera, parse_calibrate, parse_camera_calibration};
@@ -98,6 +100,9 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
   role <surface> mask|normal   a mask is pure black over every surface of its
                                projector (keeps light off objects in front); normal
                                (or content) shows its look again
+  mask <surface> feather <0..100> | grow <-50..50>
+                               a mask's soft edge, and how far its edge moves out
+                               (or in, below 0), in projector pixels
   mirror <surface> on|off      flip a camera picture left to right
   react <surface> off|on [brightness|speed|size]
                                movement seen by the camera changes the brightness,
@@ -215,6 +220,12 @@ pub enum Command {
     SetRole {
         id: u32,
         role: Role,
+    },
+    /// `mask <surface> feather|grow <px>`: a mask's soft edge, or how far its edge moves.
+    SetMaskEdge {
+        id: u32,
+        feather: Option<f32>,
+        grow: Option<f32>,
     },
     SetMirror {
         id: u32,
@@ -431,6 +442,7 @@ impl Command {
             "scene" => parse_scene(&words, sid()?)?,
             "viewer" => parse_viewer(&words, sid()?)?,
             "role" => parse_role(&words, sid()?)?,
+            "mask" => parse_mask_edge(&words, sid()?)?,
             // `size P1 1920 1080` is an old spelling of `resolution`; without the P it is the
             // real size of a surface.
             "size" if !words.get(1).is_some_and(|w| w.starts_with(['p', 'P'])) => parse_wall_size(&words, sid()?)?,
@@ -619,6 +631,7 @@ impl Command {
             | Command::SetViewer { id, .. }
             | Command::SetWallSize { id, .. }
             | Command::SetRole { id, .. }
+            | Command::SetMaskEdge { id, .. }
             | Command::SetMirror { id, .. }
             | Command::SetReact { id, .. }
             | Command::SetSensitivity { id, .. }
@@ -651,7 +664,8 @@ impl Command {
             Command::SetScene { .. }
             | Command::SetViewer { .. }
             | Command::SetWallSize { .. }
-            | Command::SetRole { .. } => apply_scene(self, s, id)?,
+            | Command::SetRole { .. }
+            | Command::SetMaskEdge { .. } => apply_scene(self, s, id)?,
             Command::SetPoints { points, .. } => {
                 let kind = if matches!(s.shape, Shape::Quad { .. }) { "quad" } else { "polygon" };
                 let shape = shape_from(kind, points.clone())?;

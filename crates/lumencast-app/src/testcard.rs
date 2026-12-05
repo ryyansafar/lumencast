@@ -29,9 +29,21 @@ impl Card {
 /// Paints the card over `rect` at brightness `gain` (0..1). `labels` adds the name, frame
 /// counter and tip (the editor's empty state leaves them out for its own block).
 pub fn paint(painter: &Painter, rect: Rect, card: &Card, gain: f32, labels: bool) {
+    paint_with(painter, rect, card, gain, labels, true);
+}
+
+/// Like [`paint`], but on a projector output: no black backdrop, so the projector guides drawn
+/// in the output image underneath (outlines, crosshair, the mouse position) stay visible.
+pub fn paint_over_output(painter: &Painter, rect: Rect, card: &Card) {
+    paint_with(painter, rect, card, 1.0, true, false);
+}
+
+fn paint_with(painter: &Painter, rect: Rect, card: &Card, gain: f32, labels: bool, backdrop: bool) {
     let white = |a: f32| Color32::from_white_alpha((255.0 * a * gain).round() as u8);
     let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
-    painter.rect_filled(rect, 0, Color32::BLACK);
+    if backdrop {
+        painter.rect_filled(rect, 0, Color32::BLACK);
+    }
     let cell = rect.width() / 16.0;
     let grid = Stroke::new(1.0, white(0.35));
     let mut x = rect.left() + cell;

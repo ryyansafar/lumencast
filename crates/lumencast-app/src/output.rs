@@ -280,7 +280,7 @@ fn show_window(
             let rect = fit_rect(ui.max_rect(), win.aspect);
             ui.painter().image(win.tex, rect, uv01(), Color32::WHITE);
             if let Some(card) = win.card {
-                testcard::paint(ui.painter(), rect, card, 1.0, true);
+                testcard::paint_over_output(ui.painter(), rect, card);
             }
         };
         if class == ViewportClass::EmbeddedWindow {

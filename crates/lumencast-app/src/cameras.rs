@@ -200,14 +200,18 @@ impl Cameras {
         self.checked_at = None;
     }
 
-    /// Connected cameras by name (empty until the first list has been read).
+    /// Connected cameras by name (empty until the first list has been read), then the phones
+    /// that have sent pictures (`phone:<name>`).
     pub fn device_names(&mut self) -> Vec<String> {
-        self.hub().map(|h| h.devices().into_iter().map(|d: DeviceInfo| d.name).collect()).unwrap_or_default()
+        let mut names: Vec<String> =
+            self.hub().map(|h| h.devices().into_iter().map(|d: DeviceInfo| d.name).collect()).unwrap_or_default();
+        names.extend(lumencast_camera::phone_senders().into_iter().map(|s| lumencast_camera::phone_key(&s.name)));
+        names
     }
 
     /// The state of the camera called `device` (`None` = the first camera found).
     pub fn state(&self, device: Option<&str>) -> CameraState {
-        if let Some(state) = access_state(self.permission, self.ask) {
+        if let Some(state) = access_state(self.permission, self.ask).filter(|_| needs_access(device)) {
             return state;
         }
         let Some(camera) = self.hub.as_ref().and_then(|h| h.get(device)) else { return CameraState::Starting };
@@ -242,7 +246,8 @@ impl Cameras {
     pub fn status_line(&self, visuals: &Visuals) -> Option<(String, Color32)> {
         let hub = self.hub.as_ref()?;
         hub.cameras().next()?;
-        let text = match access_state(self.permission, self.ask) {
+        let any_local = hub.cameras().any(|c| needs_access(c.device()));
+        let text = match access_state(self.permission, self.ask).filter(|_| any_local) {
             Some(CameraState::Asking) => Some("camera: asking macOS…"),
             Some(CameraState::NoPrompt) => Some("camera: macOS didn't show the camera prompt (see Look)"),
             Some(CameraState::AccessOff) => Some("camera access is turned off for Lumencast"),
@@ -274,6 +279,16 @@ impl Cameras {
     pub fn is_unavailable(&self, device: Option<&str>) -> bool {
         matches!(self.state(device), CameraState::Lost | CameraState::NotFound)
     }
+}
+
+/// Plugged-in cameras need the computer's camera access; network and phone cameras do not.
+pub fn needs_access(device: Option<&str>) -> bool {
+    !device.is_some_and(|d| lumencast_camera::is_url(d) || lumencast_camera::phone_name(d).is_some())
+}
+
+/// True for a phone sending to the phone camera page (`phone:<name>`).
+pub fn is_phone(device: Option<&str>) -> bool {
+    device.is_some_and(|d| lumencast_camera::phone_name(d).is_some())
 }
 
 /// What camera access alone says, before any camera is looked at (`None`: access is granted).
@@ -332,5 +347,15 @@ mod tests {
         c.permission = Permission::Granted;
         assert!(matches!(c.state(None), CameraState::Starting));
         assert!(NO_PROMPT.contains("System Settings → Privacy & Security → Camera"));
+    }
+
+    #[test]
+    fn phone_and_network_cameras_need_no_camera_access() {
+        let c = Cameras::offline(Permission::NotAsked);
+        assert!(matches!(c.state(None), CameraState::NeedsAccess));
+        assert!(matches!(c.state(Some("FaceTime HD Camera")), CameraState::NeedsAccess));
+        assert!(matches!(c.state(Some("phone:Stage left")), CameraState::Starting));
+        assert!(matches!(c.state(Some("http://10.0.0.5/stream")), CameraState::Starting));
+        assert!(is_phone(Some("phone:x")) && !is_phone(Some("x")) && !is_phone(None));
     }
 }

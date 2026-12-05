@@ -54,6 +54,9 @@ mod people_mask_live;
 mod people_mask_ui;
 mod people_ui;
 mod phone;
+mod phone_camera;
+mod phone_camera_live;
+mod phone_cert;
 mod prefs;
 mod project_io;
 mod remote;
@@ -83,6 +86,8 @@ mod widgets;
 mod windows;
 
 #[cfg(test)]
+mod phone_camera_tests;
+#[cfg(test)]
 mod scene_mask_tests;
 #[cfg(test)]
 mod tests;
@@ -104,6 +109,8 @@ mod ui_menus;
 mod ui_people;
 #[cfg(test)]
 mod ui_people_mask;
+#[cfg(test)]
+mod ui_phone_camera;
 #[cfg(test)]
 mod ui_selection;
 #[cfg(test)]

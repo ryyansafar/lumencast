@@ -269,8 +269,10 @@ impl App {
                             let now = std::time::Instant::now();
                             let bg = self.bg.status_suffix(&self.out.rates, now);
                             let masks = self.pmask.status_suffix(now);
+                            let phones =
+                                self.remote.phone_camera.describe().map(|p| format!("; {p}")).unwrap_or_default();
                             format!(
-                                "{reply}; {} people seen by {} camera(s){sim}{bg}{masks}",
+                                "{reply}; {} people seen by {} camera(s){sim}{bg}{masks}{phones}",
                                 f.count(),
                                 f.cameras.len()
                             )

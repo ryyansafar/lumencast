@@ -37,6 +37,10 @@ lumencast-track = { path = "../lumencast-track" }
 lumencast-seg = { path = "../lumencast-seg" }
 lumencast-video = { path = "../lumencast-video" }
 serde_json = "1"
+# The phone camera page is served over HTTPS (phones only open the camera on a secure page):
+# rustls with ring is already in the tree; rcgen makes the self-signed certificate (MIT OR Apache-2.0).
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Reads the cursor while files are dragged in from another app (winit reports no position then).

@@ -1,5 +1,5 @@
-//! The live people commands a running editor answers: `people`, `learn-background` and
-//! `clear` (see `lumencast_core::command_people`).
+//! The live people commands a running editor answers: `people`, `phone-camera`,
+//! `learn-background` and `clear` (see `lumencast_core::command_people`).
 
 use lumencast_core::command_people::PeopleCmd;
 
@@ -8,7 +8,15 @@ use crate::app::App;
 impl App {
     pub(crate) fn apply_people_live(&mut self, cmd: &PeopleCmd) -> Result<String, String> {
         match cmd {
-            PeopleCmd::People => Ok(crate::people::describe(self.people.frame())),
+            PeopleCmd::People => {
+                let people = crate::people::describe(self.people.frame());
+                Ok(match self.remote.phone_camera.describe() {
+                    Some(phones) if people.is_empty() => phones,
+                    Some(phones) => format!("{people}\n{phones}"),
+                    None => people,
+                })
+            }
+            PeopleCmd::PhoneCamera { on } => Ok(self.phone_camera_command(*on)),
             PeopleCmd::LearnBackground { camera } => {
                 if self.people.learn_background(camera.as_deref()) {
                     Ok(format!(

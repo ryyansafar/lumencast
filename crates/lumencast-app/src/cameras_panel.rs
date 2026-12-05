@@ -3,7 +3,8 @@
 //! with what the people pipeline sees drawn over them (people and their ids, pose skeletons, the
 //! silhouette mask, the calibrated floor grid and room positions), plus each camera's tracking
 //! settings, "Learn empty room" and "Record test clip". Cameras listed here run while the panel
-//! is open; the OS camera prompt only ever comes from a click here.
+//! is open; the OS camera prompt only ever comes from a click here. "Add phone camera" shows the
+//! QR code a phone scans to send its camera (`phone_camera_live.rs`).
 
 use std::collections::HashMap;
 
@@ -80,6 +81,9 @@ pub fn camera_label(key: &Option<String>) -> String {
             format!("{} (video)", lumencast_core::source::file_name(&k[VIDEO_CAMERA.len()..]))
         }
         Some(k) if k.starts_with(VIRTUAL_CAMERA) => format!("{} (SIM)", &k[VIRTUAL_CAMERA.len()..]),
+        Some(k) if lumencast_camera::phone_name(k).is_some() => {
+            format!("Phone: {}", lumencast_camera::phone_name(k).unwrap_or_default())
+        }
         Some(k) => k.to_string(),
     }
 }
@@ -180,7 +184,9 @@ impl App {
                         self.st.project.people.camera_mut(Some(&key)).tracking = true;
                     }
                 }
+                self.phone_camera_button(ui);
             });
+            self.phone_camera_card(ui);
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.ui.cameras.url).hint_text("http://… MJPEG camera").desired_width(220.0));
                 let url = self.ui.cameras.url.trim().to_string();
@@ -286,6 +292,9 @@ impl App {
                     self.people.video_error(k).unwrap_or_else(|| "Opening the video…".into())
                 }
                 Some(k) if k.starts_with(VIRTUAL_CAMERA) => "Simulated people (turn on Simulate people)".into(),
+                Some(k) if lumencast_camera::phone_name(k).is_some() => {
+                    "Waiting for the phone: Add phone camera, scan the QR code, Start camera".into()
+                }
                 _ => match self.cameras.state(key.as_deref()) {
                     crate::cameras::CameraState::Live | crate::cameras::CameraState::Starting => {
                         "Starting camera…".into()

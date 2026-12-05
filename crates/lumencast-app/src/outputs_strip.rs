@@ -261,14 +261,14 @@ impl App {
     pub fn health_items(&self) -> Vec<health::Item> {
         let mut missing_cameras = Vec::new();
         for s in self.st.project.surfaces() {
-            let Some(device) = s.camera() else { continue };
+            let Some(device) = s.camera().filter(|d| !crate::cameras::is_phone(*d)) else { continue };
             let name = device.unwrap_or("Default camera").to_string();
             if self.cameras.is_unavailable(device) && !missing_cameras.iter().any(|(n, _)| *n == name) {
                 missing_cameras.push((name, s.id));
             }
         }
         let unsaved_minutes = self.files.dirty_since.map(|t| ((self.now - t) / 60.0) as u64);
-        health::items(&health::Input {
+        let mut items = health::items(&health::Input {
             project: &self.st.project,
             displays: &self.out.displays,
             fps: self.stats.fps,
@@ -289,7 +289,37 @@ impl App {
             untitled: self.st.path.is_none(),
             dirty: self.st.dirty,
             people_masks: self.pmask.warnings(),
-        })
+        });
+        items.extend(self.phone_camera_health().into_iter().map(|text| health::Item {
+            text,
+            action: None,
+            warning: true,
+        }));
+        items
+    }
+
+    /// Phone cameras the project uses that are not sending.
+    fn phone_camera_health(&self) -> Vec<String> {
+        let mut keys = crate::people::people_cameras(&self.st.project, &[]);
+        keys.extend(self.st.project.surfaces().filter_map(|s| s.camera()).map(|d| d.map(str::to_string)));
+        let mut out = Vec::new();
+        for key in keys.iter().flatten() {
+            let Some(name) = lumencast_camera::phone_name(key) else { continue };
+            let text = match self.cameras.state(Some(key)) {
+                crate::cameras::CameraState::Live => continue,
+                crate::cameras::CameraState::Lost => format!("Phone camera \"{name}\" stopped sending."),
+                _ if !self.remote.phone_camera.running() => {
+                    format!(
+                        "Phone camera \"{name}\" is not sending: the phone camera is off (Cameras ▸ Add phone camera)."
+                    )
+                }
+                _ => format!("Phone camera \"{name}\" is not sending: open the phone camera page on the phone."),
+            };
+            if !out.contains(&text) {
+                out.push(text);
+            }
+        }
+        out
     }
 
     /// The Health note for an output that is not on a projector, if it is one.

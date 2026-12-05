@@ -204,7 +204,8 @@ impl LumencastServer {
         movie in `path`, looping; tune it with run_command `video <id> speed|loop`), or an effect that follows \
         people: \"silhouette\" (`preset` liquid, echoes, neon, ripples, reveal or particles; tune it with \
         run_command `silhouette <id> ...`), \"follow-spot\", \"footsteps\" or \"drawing\" (a drawable wall; \
-        tune them with run_command `fx <id> ...`). Scenes use the surface's colours and speed (set_look). Camera access is granted by the user in the editor; until then a camera \
+        tune them with run_command `fx <id> ...`; `fx <id> draw-camera <name>` makes one camera's hands the \
+        only ones that draw on that projector, `fx <id> draw-when touching|held`). Scenes use the surface's colours and speed (set_look). Camera access is granted by the user in the editor; until then a camera \
         surface shows a dim test card.")]
     async fn set_source(&self, Parameters(p): Parameters<tools::SetSource>) -> Result<CallToolResult, ErrorData> {
         self.exec(tools::set_source(&p)).await
@@ -245,7 +246,9 @@ impl LumencastServer {
     #[tool(description = "Align a camera's picture to a projector's image (for the people mask and for people \
         effects placed \"aligned\"). action \"start\": the projector shows dots one at a time and the editor finds \
         them in the camera picture (about 10 s; needs the running editor; check the result with get_project or \
-        list). \"solve\": solve from points already measured. \"clear\": forget it. camera: name or \"default\".")]
+        list). \"touch\": touch the dots: the projector shows `targets` (4 or 9) numbered targets and a person \
+        touches each with a hand, holding still for a second (any camera angle; exact for hands on the wall). \
+        \"solve\": solve from points already measured. \"clear\": forget it. camera: name or \"default\".")]
     async fn align_camera(
         &self,
         Parameters(p): Parameters<crate::tools_mask::AlignCamera>,

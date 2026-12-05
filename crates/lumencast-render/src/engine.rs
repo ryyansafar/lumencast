@@ -18,6 +18,7 @@ use crate::guides::{GuidePass, Guides};
 use crate::media::LiveInputs;
 use crate::people_mask::{PeopleMaskPass, PeopleMasks};
 use crate::playground::Playground;
+use crate::shadow_outline::{ShadowOutlinePass, ShadowOutlines};
 
 pub struct Engine {
     pub outputs: HashMap<u32, RenderTarget>,
@@ -34,8 +35,12 @@ pub struct Engine {
     /// "Don't light people" masks per projector for the next frames, set by the host (empty:
     /// none). Drawn over the finished output, before the guides.
     pub people_masks: PeopleMasks,
+    /// Shadow outlines per projector for the next frames, set by the host (empty: none). Drawn
+    /// after the people masks, before the guides.
+    pub shadow_outlines: ShadowOutlines,
     guide_pass: GuidePass,
     mask_pass: PeopleMaskPass,
+    outline_pass: ShadowOutlinePass,
     frame: u32,
 }
 
@@ -49,8 +54,10 @@ impl Engine {
             guides: Guides::new(),
             crossfades: Crossfades::new(),
             people_masks: PeopleMasks::new(),
+            shadow_outlines: ShadowOutlines::new(),
             guide_pass: GuidePass::new(device),
             mask_pass: PeopleMaskPass::new(device),
+            outline_pass: ShadowOutlinePass::new(device),
             frame: 0,
         }
     }
@@ -122,13 +129,7 @@ impl Engine {
             let out = &self.outputs[&p.id];
             self.compositor.render(device, queue, &mut enc, p, out, &info);
         }
-        let masks = &self.people_masks;
-        self.mask_pass.retain(|id| masks.contains_key(&id));
-        for p in project.projectors.iter().filter(|p| !p.blackout) {
-            if let Some(m) = masks.get(&p.id) {
-                self.mask_pass.draw(device, queue, &mut enc, p.id, &self.outputs[&p.id], m);
-            }
-        }
+        self.people_layers(device, queue, &mut enc, project, time);
         let guides = &self.guides;
         let wanted = |id: u32| {
             let lit = project.projector(id).is_some_and(|p| !p.blackout);
@@ -143,5 +144,37 @@ impl Engine {
         }
         queue.submit(Some(enc.finish()));
         model_status
+    }
+
+    /// "Don't light people" and the shadow outlines over the composited outputs (never into a
+    /// blacked-out projector).
+    fn people_layers(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        project: &Project,
+        time: f32,
+    ) {
+        let masks = &self.people_masks;
+        self.mask_pass.retain(|id| masks.contains_key(&id));
+        let outlines = &self.shadow_outlines;
+        self.outline_pass.retain(|id| outlines.contains_key(&id));
+        let lit: Vec<u32> = project.projectors.iter().filter(|p| !p.blackout).map(|p| p.id).collect();
+        let mut drawn = Vec::new();
+        for id in &lit {
+            if let Some(o) = outlines.get(id).filter(|o| self.outline_pass.prepare(device, *id, o)) {
+                self.outline_pass.capture(device, enc, *id, &self.outputs[id], o);
+                drawn.push(*id);
+            }
+        }
+        for id in &lit {
+            if let Some(m) = masks.get(id) {
+                self.mask_pass.draw(device, queue, enc, *id, &self.outputs[id], m);
+            }
+        }
+        for id in drawn {
+            self.outline_pass.draw(device, queue, enc, id, &self.outputs[&id], &outlines[&id], time);
+        }
     }
 }

@@ -145,15 +145,10 @@ fn style(style: OutlineStyle) -> ShadowOutline {
 }
 
 fn render(project: &Project, s: &Scene, with_mask: bool, time: f32) -> Option<(Vec<u8>, [u32; 2])> {
-    render_with(project, Some(s), with_mask, time)
-}
-
-fn render_with(project: &Project, s: Option<&Scene>, with_mask: bool, time: f32) -> Option<(Vec<u8>, [u32; 2])> {
     let (_i, _a, device, queue) = snapshot::headless_device().ok()?;
     let mut engine = Engine::new(&device);
     engine.set_blocking_loads(true);
     let pid = project.projectors[0].id;
-    let Some(s) = s else { return None };
     if s.outline.settings.enabled {
         engine.shadow_outlines.insert(pid, s.outline.clone());
     }

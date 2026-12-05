@@ -8,6 +8,7 @@ mod autosave;
 mod bars;
 mod bottombar;
 mod cameras;
+mod cameras_panel;
 mod canvas;
 mod canvas_handles;
 mod canvas_paint;
@@ -40,6 +41,7 @@ mod native_menu;
 mod output;
 mod output_popover;
 mod outputs_strip;
+mod people;
 mod people_live;
 mod people_ui;
 mod phone;
@@ -83,6 +85,8 @@ mod ui_harness;
 mod ui_masks;
 #[cfg(test)]
 mod ui_menus;
+#[cfg(test)]
+mod ui_people;
 #[cfg(test)]
 mod ui_selection;
 #[cfg(test)]

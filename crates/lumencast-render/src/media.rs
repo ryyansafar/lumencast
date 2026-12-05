@@ -43,6 +43,8 @@ pub struct LiveInputs {
     pub movement: HashMap<u32, f32>,
     /// Surface id -> the newest picture of the camera the surface shows.
     pub frames: HashMap<u32, VideoFrame>,
+    /// The people every camera sees and the people in the room, for the people effects.
+    pub people: lumencast_core::PeopleFrame,
 }
 
 impl LiveInputs {

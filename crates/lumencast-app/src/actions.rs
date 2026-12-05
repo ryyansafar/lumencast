@@ -121,6 +121,8 @@ pub enum Action {
     CueUpdate(bool),
     /// Show or hide the Cues panel.
     ToggleCuesPanel,
+    /// Show or hide the Cameras panel (live camera pictures and what the people tracking sees).
+    ToggleCamerasPanel,
 }
 
 /// The overlay's groups, in the order it lists them.
@@ -476,6 +478,10 @@ pub static REGISTRY: &[Entry] = &[
         .menu(M::View, 0),
     Entry::new("view.advanced", "Advanced", G::Global, S::Global, &[]).does(Action::ToggleAdvanced).menu(M::View, 1),
     Entry::new("view.cues", "Cues Panel", G::Global, S::Global, &[]).does(Action::ToggleCuesPanel).menu(M::View, 1),
+    Entry::new("view.cameras", "Cameras Panel", G::Global, S::Global, &[])
+        .does(Action::ToggleCamerasPanel)
+        .menu(M::View, 1)
+        .show(),
     Entry::new("view.zoom_fit", "Zoom to Fit", G::Global, S::Global, &[cmd(Key::Num0)])
         .does(Action::ZoomToFit)
         .menu(M::View, 2),

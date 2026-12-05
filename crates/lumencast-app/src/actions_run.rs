@@ -179,6 +179,9 @@ impl App {
             Action::CueRecord(selected) => {
                 st.record_cue(selected);
             }
+            Action::ToggleCamerasPanel => {
+                self.ui.cameras.open = !self.ui.cameras.open;
+            }
             Action::ToggleCuesPanel => {
                 st.cues.panel_open = !st.cues.panel_open;
                 st.cues.panel_shown = true;

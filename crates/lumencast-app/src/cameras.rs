@@ -39,6 +39,8 @@ pub struct Cameras {
     now: f64,
     /// No real cameras at all (tests and screenshots).
     offline: bool,
+    /// Cameras to run besides the project's (the ones the Cameras panel shows).
+    pub extra: Vec<Option<String>>,
 }
 
 impl Default for Cameras {
@@ -51,6 +53,7 @@ impl Default for Cameras {
             answer: Arc::default(),
             now: 0.0,
             offline: false,
+            extra: Vec::new(),
         }
     }
 }
@@ -104,7 +107,12 @@ impl Cameras {
             self.permission = lumencast_camera::permission();
             self.checked_at = Some(now);
         }
-        let wanted = project.cameras_in_use();
+        let mut wanted = project.cameras_in_use();
+        for c in self.extra.iter().filter(|c| lumencast_core::people_setup::is_hub_camera(c.as_deref())) {
+            if !wanted.contains(c) {
+                wanted.push(c.clone());
+            }
+        }
         if wanted.is_empty() && self.hub.is_none() {
             return LiveInputs::default();
         }
@@ -118,6 +126,12 @@ impl Cameras {
             Some(VideoFrame { source, counter: f.counter, width: f.width, height: f.height, rgba: f.rgba.clone() })
         };
         LiveInputs::collect(project, frame, |device, sensitivity| hub.get(device).map_or(0.0, |c| c.level(sensitivity)))
+    }
+
+    /// The newest picture of a running camera (`None` = the first camera found).
+    pub fn picture(&self, device: Option<&str>) -> Option<crate::people::Picture> {
+        let f = self.hub.as_ref()?.get(device)?.latest_frame()?;
+        Some(crate::people::Picture { width: f.width, height: f.height, rgba: f.rgba.clone(), counter: f.counter })
     }
 
     /// Asks for camera access (shows the OS prompt the first time). Call only from a user action.

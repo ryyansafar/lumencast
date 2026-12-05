@@ -66,6 +66,7 @@ pub struct MenuState {
     pub outputs: Vec<(u32, String)>,
     /// The Cues panel is open.
     pub cues_panel: bool,
+    pub cameras_panel: bool,
     /// A cue is picked in the Cues panel (or has gone): Update has a cue to update.
     pub cue_picked: bool,
 }
@@ -102,6 +103,7 @@ impl MenuState {
             recent: app.prefs.recent_list().iter().map(|p| crate::project_io::file_name(p)).collect(),
             outputs: st.project.projectors.iter().map(|p| (p.id, format!("P{}  {}", p.id, p.name))).collect(),
             cues_panel: st.cues.panel_open,
+            cameras_panel: app.ui.cameras.open,
             cue_picked: st.cues.selected.or(st.cues.player.current).is_some_and(|id| st.project.cues.get(id).is_some()),
         }
     }
@@ -197,6 +199,7 @@ pub fn checked(action: Action, s: &MenuState) -> Option<bool> {
         Action::GuideSize(size) => s.guide_size == size,
         Action::View(i) => s.view == Some(i),
         Action::ToggleCuesPanel => s.cues_panel,
+        Action::ToggleCamerasPanel => s.cameras_panel,
         _ => return None,
     })
 }

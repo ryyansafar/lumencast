@@ -140,6 +140,8 @@ pub struct Remote {
     pub phone_error: Option<String>,
     /// The last trigger refused, for Settings.
     pub refused: Option<String>,
+    /// The project listens for sensors (people from radars, phones and tools) on the bus.
+    pub people_sensors: bool,
 }
 
 impl Remote {
@@ -149,7 +151,7 @@ impl Remote {
             prefs.phone_pin = new_pin();
             prefs.save(data_dir);
         }
-        let want_bus = prefs.remote_cues || prefs.phone_remote;
+        let want_bus = prefs.remote_cues || prefs.phone_remote || self.people_sensors;
         if want_bus != self.bus.is_some() {
             self.bus = want_bus.then(|| SensorBus::start(BusConfig::default()));
         }
@@ -170,6 +172,14 @@ impl Remote {
         if let Some(p) = &self.phone {
             p.set_pin(&prefs.phone_pin);
         }
+    }
+
+    /// The people the sensors on the bus report (empty when the bus is off).
+    pub fn sensor_people(&self) -> Vec<lumencast_sensors::PeopleFrame> {
+        if !self.people_sensors {
+            return Vec::new();
+        }
+        self.bus.as_ref().map(|b| b.snapshot().people).unwrap_or_default()
     }
 
     /// Triggers received since the last frame, from the bus and MIDI. Learned MIDI keys are

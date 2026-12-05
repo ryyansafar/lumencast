@@ -150,6 +150,7 @@ fn offline_session_edits_and_saves_the_project() {
         "list_displays",
         "select_surfaces",
         "list_cues",
+        "list_people",
         "cue_go",
         "cue_back",
         "cue_jump",

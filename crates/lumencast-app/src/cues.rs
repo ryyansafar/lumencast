@@ -344,7 +344,10 @@ impl EditorState {
         }
         let mut p = self.project.clone();
         let layers = self.cues.player.apply_frame(&mut p, self.cues.now);
-        for l in layers.iter().filter(|l| matches!(l.incoming.source.kind, lumencast_core::SourceKind::Camera { .. })) {
+        for l in layers.iter().filter(|l| {
+            matches!(l.incoming.source.kind, lumencast_core::SourceKind::Camera { .. })
+                || l.incoming.source.kind.follows_people()
+        }) {
             if let Some(s) = p.surface_mut(l.surface) {
                 Look { opacity: s.opacity, ..l.incoming.clone() }.apply(s);
             }

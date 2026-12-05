@@ -15,6 +15,7 @@ pub mod error;
 pub mod homography;
 pub mod people;
 pub mod people_setup;
+pub mod people_sim;
 pub mod project;
 pub mod sample;
 pub mod scene;

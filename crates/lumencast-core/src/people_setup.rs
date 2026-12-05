@@ -149,14 +149,14 @@ pub struct VirtualCamera {
 }
 
 impl Default for VirtualCamera {
-    /// A webcam on the projector's table, 4 m from the wall, looking at it.
+    /// A webcam high on a stand at the back of the room, 5.6 m from the wall, looking at it.
     fn default() -> Self {
         Self {
             name: "Cam 1".into(),
-            position: Vec3::new(1.5, 1.3, 4.2),
+            position: Vec3::new(2.0, 2.2, 5.6),
             yaw_deg: 0.0,
-            pitch_deg: -10.0,
-            hfov_deg: 70.0,
+            pitch_deg: -14.0,
+            hfov_deg: 75.0,
             width: 640,
             height: 360,
         }

@@ -64,6 +64,8 @@ pub const SKELETON: [(usize, usize); 16] = [
     (LEFT_EAR, LEFT_SHOULDER),
 ];
 
+/// Height of the ankle keypoints above the floor (metres).
+pub const ANKLE_HEIGHT: f32 = 0.08;
 /// Head height assumed when a camera cannot measure it (metres).
 pub const DEFAULT_HEAD_HEIGHT: f32 = 1.6;
 /// Feet closer to the main wall than this (metres) can touch it: their hands go on the wall.
@@ -309,7 +311,15 @@ pub struct RoomEstimate {
 /// (from the head keypoint, or the top of the silhouette), and the wrists. `None` when the
 /// camera is not calibrated or the feet are not on the floor in its view.
 pub fn person_in_room(cal: &CameraCalibration, p: &Person2D) -> Option<RoomEstimate> {
-    let feet = cal.floor_point(calibrated_uv(cal, p.feet_point())).filter(|f| f.is_finite())?;
+    let ankles = p.seen(LEFT_ANKLE).is_some() || p.seen(RIGHT_ANKLE).is_some();
+    let feet = if ankles {
+        // Ankle keypoints sit a few centimetres above the floor: meet the ray there.
+        let at = camera_ray(cal, p.feet_point())?.intersect_plane(Vec3::Y, ANKLE_HEIGHT)?;
+        Some(Vec3::new(at.x, 0.0, at.z))
+    } else {
+        cal.floor_point(calibrated_uv(cal, p.feet_point()))
+    }
+    .filter(|f| f.is_finite())?;
     let measured = cal.point_above(feet, calibrated_uv(cal, p.head())).filter(|h| (0.3..=2.7).contains(&h.y));
     let head = measured.unwrap_or(feet + Vec3::Y * DEFAULT_HEAD_HEIGHT);
     let shoulders = Vec3::new(feet.x, (head.y - 0.3).max(0.5), feet.z);
@@ -632,8 +642,8 @@ mod tests {
 
     fn standing(feet: Vec3, head: f32) -> Vec<(usize, Vec3)> {
         vec![
-            (LEFT_ANKLE, feet + Vec3::new(-0.1, 0.0, 0.0)),
-            (RIGHT_ANKLE, feet + Vec3::new(0.1, 0.0, 0.0)),
+            (LEFT_ANKLE, feet + Vec3::new(-0.1, ANKLE_HEIGHT, 0.0)),
+            (RIGHT_ANKLE, feet + Vec3::new(0.1, ANKLE_HEIGHT, 0.0)),
             (LEFT_EAR, feet + Vec3::new(-0.08, head, 0.0)),
             (RIGHT_EAR, feet + Vec3::new(0.08, head, 0.0)),
         ]
@@ -703,8 +713,8 @@ mod tests {
         let hand = Vec3::new(2.05, 2.1, 1.4);
         let pts = |cal: &CameraCalibration| {
             let mut v = vec![
-                (LEFT_ANKLE, feet + Vec3::new(-0.1, 0.12, 0.0)),
-                (RIGHT_ANKLE, feet + Vec3::new(0.1, 0.12, 0.0)),
+                (LEFT_ANKLE, feet + Vec3::new(-0.1, ANKLE_HEIGHT, 0.0)),
+                (RIGHT_ANKLE, feet + Vec3::new(0.1, ANKLE_HEIGHT, 0.0)),
                 (LEFT_EAR, head - Vec3::X * 0.08),
                 (RIGHT_EAR, head + Vec3::X * 0.08),
                 (RIGHT_WRIST, hand),

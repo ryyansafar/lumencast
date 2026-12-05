@@ -288,6 +288,17 @@ impl LumencastServer {
     }
 
     #[tool(
+        description = "List the people the cameras see right now (needs the running editor): per camera the people \
+        in its picture (normalised 0..1 positions, pose or blob), and the people in the room in metres (feet x along \
+        the wall, z out of it, head height, which source saw them, the primary viewer, SIM for simulated people). \
+        Turn tracking on with run_command `tracking [camera] on`, simulated people with `simulate on 3 walk`.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_people(&self) -> Result<CallToolResult, ErrorData> {
+        self.exec(Ok("people".into())).await
+    }
+
+    #[tool(
         description = "List the cue list: number, name, fade and follow times, whether a cue fades to black and how \
         many surfaces it sets; in a running show `>` marks the current cue. Cues are prepared looks the show steps \
         through; they never change surface shapes.",

@@ -238,6 +238,13 @@ impl App {
                             self.st.status = format!("Agent: {short}");
                         }
                         let help = verb == "help" || verb == "?";
+                        let reply = if verb == "status" {
+                            let f = self.people.frame();
+                            let sim = if f.cameras.iter().any(|c| c.simulated) { " (simulated)" } else { "" };
+                            format!("{reply}; {} people seen by {} camera(s){sim}", f.count(), f.cameras.len())
+                        } else {
+                            reply
+                        };
                         req.reply(if help { format!("{reply}\n{HOST_HELP}\n{EDITOR_HELP}") } else { reply })
                     }
                     Err(e) => req.reply(format!("error: {e}")),

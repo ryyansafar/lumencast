@@ -34,8 +34,14 @@ pub const LOST_AFTER_S: f64 = 0.6;
 pub const FADE_S: f32 = 1.0;
 /// How long it takes to come back, seconds.
 pub const RISE_S: f32 = 0.2;
-/// The mask may cover at most this share of the projector image.
+/// A mask that jumps past this share of the projector image within [`SUDDEN_S`] (from under
+/// half of it) is paused: the camera sees the projection, or the light changed. Someone walking
+/// up to the lens grows the mask gradually and is still masked.
 pub const COVERAGE_CAP: f32 = 0.6;
+/// What "suddenly" means for [`COVERAGE_CAP`], seconds.
+pub const SUDDEN_S: f64 = 0.5;
+/// A mask covering this much is paused however it got there.
+pub const COVERAGE_HARD_CAP: f32 = 0.9;
 /// ... and works again once it covers less than this.
 pub const COVERAGE_RESUME: f32 = 0.5;
 /// The leading edge is pushed at most this far ahead, in grid cells.
@@ -102,6 +108,8 @@ pub struct MaskProcessor {
     last_new: Option<f64>,
     last_tick: Option<f64>,
     too_much: bool,
+    /// (time, coverage) of the masks of the last [`SUDDEN_S`].
+    recent: VecDeque<(f64, f32)>,
     /// Grid cells that land on the projector image (all when unknown).
     inside: Vec<bool>,
     inside_key: u64,
@@ -151,11 +159,6 @@ impl MaskProcessor {
             }
         }
         let lost = self.last_new.is_none_or(|t| now - t > LOST_AFTER_S);
-        if self.out.coverage > COVERAGE_CAP {
-            self.too_much = true;
-        } else if self.out.coverage < COVERAGE_RESUME {
-            self.too_much = false;
-        }
         self.out.health = match (self.last_new.is_some(), lost, self.too_much) {
             (false, _, _) => MaskHealth::Waiting,
             (true, true, _) => MaskHealth::CameraLost,
@@ -240,8 +243,21 @@ impl MaskProcessor {
         let covered = out.iter().zip(&inside).filter(|(a, i)| **i && **a >= 128).count();
         self.counter += 1;
         self.out.mask = Mask { width: size.0, height: size.1, alpha: Arc::new(out), counter: self.counter };
-        self.out.coverage = covered as f32 / cells as f32;
+        let coverage = covered as f32 / cells as f32;
+        self.out.coverage = coverage;
         self.out.lead_cells = lead_cells;
+        // Sudden jumps past the cap pause it (gradual growth does not); below the resume level
+        // it works again.
+        let was_low = self.recent.iter().any(|(_, c)| *c < COVERAGE_CAP * 0.5);
+        if coverage > COVERAGE_HARD_CAP || (coverage > COVERAGE_CAP && was_low) {
+            self.too_much = true;
+        } else if coverage < COVERAGE_RESUME {
+            self.too_much = false;
+        }
+        self.recent.push_back((now, coverage));
+        while self.recent.front().is_some_and(|(t, _)| now - *t > SUDDEN_S) {
+            self.recent.pop_front();
+        }
     }
 }
 

@@ -147,6 +147,7 @@ fn a_mask_covering_most_of_the_image_is_capped_not_blacked_out() {
     assert!(f.coverage > COVERAGE_CAP);
     assert_eq!(f.envelope, 0.0, "faded out: the show stays lit");
     assert!(MaskHealth::TooMuch.warning().unwrap().contains("paused"));
+    assert!(f.coverage > COVERAGE_HARD_CAP, "everything: paused however it got there");
     // Back to normal.
     for _ in 0..20 {
         t += 1.0 / 30.0;
@@ -178,4 +179,26 @@ fn big_masks_are_averaged_down_to_the_grid() {
     assert_eq!(a[319], 0.0);
     let mid = a[160];
     assert!((0.0..=1.0).contains(&mid));
+}
+
+#[test]
+fn someone_walking_up_to_the_lens_stays_masked() {
+    let mut p = MaskProcessor::new();
+    let (w, h) = MaskProcessor::grid_for(320, 180);
+    let zero = MaskParams { grow_cells: 0.0, feather_cells: 0.0 };
+    // Over three seconds the body grows from 10% to 75% of the picture.
+    for i in 0..=90u32 {
+        let share = 0.1 + 0.65 * i as f32 / 90.0;
+        let edge = (share * w as f32) as u32;
+        p.update(f64::from(i) / 30.0, Some(&mask(w, h, u64::from(i) + 1, move |x, _| x < edge)), zero);
+    }
+    let f = p.frame();
+    assert!(f.coverage > COVERAGE_CAP && f.coverage < COVERAGE_HARD_CAP, "{}", f.coverage);
+    assert_eq!(f.health, MaskHealth::Working, "growing gradually is a person, not a glitch");
+    assert!(f.envelope > 0.99);
+    // A jump from there to 75% within a moment, from a low start, would have paused it.
+    let mut q = MaskProcessor::new();
+    q.update(0.0, Some(&mask(w, h, 1, |x, _| x < 20)), zero);
+    q.update(0.1, Some(&mask(w, h, 2, move |x, _| x < w * 3 / 4)), zero);
+    assert_eq!(q.frame().health, MaskHealth::TooMuch);
 }

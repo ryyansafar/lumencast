@@ -31,6 +31,8 @@ pub struct LiveMask {
     last_counter: Option<u64>,
     /// CPU time of the last processing step, milliseconds.
     pub cost_ms: f32,
+    /// The camera's models, as the Cameras panel says it (`silhouette 9 ms`).
+    pub models: String,
 }
 
 impl LiveMask {
@@ -43,6 +45,7 @@ impl LiveMask {
             rate: RateMeter::new(Instant::now()),
             last_counter: None,
             cost_ms: 0.0,
+            models: String::new(),
         }
     }
 
@@ -72,8 +75,9 @@ impl LiveMask {
             (_, MaskHealth::CameraLost) => "camera lost",
             (_, MaskHealth::TooMuch) => "paused (covers too much)",
         };
+        let source = if self.models.is_empty() { String::new() } else { format!(" [{}]", self.models) };
         format!(
-            "people mask P{id} {state} ({}, {:.0} masks/s, {:.2} ms, covers {:.0}%, strength {:.2})",
+            "people mask P{id} {state} ({}{source}, {:.0} masks/s, {:.2} ms, covers {:.0}%, strength {:.2})",
             self.camera_label,
             self.rate.rate(now),
             self.cost_ms,
@@ -144,7 +148,8 @@ pub fn paint_warped(
 /// Where the people stand, metres out from the wall (for a mapping from calibrations).
 fn people_depth(frame: &PeopleFrame) -> Option<f32> {
     let z: Vec<f32> = frame.room.iter().map(|p| p.feet.z).filter(|z| z.is_finite()).collect();
-    (!z.is_empty()).then(|| z.iter().sum::<f32>() / z.len() as f32)
+    // In 5 cm steps, so the mapping (and what is derived from it) only changes when they move.
+    (!z.is_empty()).then(|| (z.iter().sum::<f32>() / z.len() as f32 / 0.05).round() * 0.05)
 }
 
 /// The camera → projector mapping for `cam` on projector `id`. A virtual camera in the
@@ -189,7 +194,7 @@ impl PeopleMaskRuntime {
             live.camera = cam.map(|c| c.key.clone());
             live.camera_label = cam.map_or_else(
                 || crate::cameras_panel::camera_label(&settings.camera),
-                |c| if c.simulated { format!("{} (SIM)", c.label.trim_end_matches(" (SIM)")) } else { c.label.clone() },
+                |c| if c.simulated { crate::cameras_panel::camera_label(&c.key) } else { c.label.clone() },
             );
             live.mapping = cam.and_then(|c| mapping_for(project, frame, id, c));
             let (Some(cam), Some(map)) = (cam, live.mapping.as_ref()) else {

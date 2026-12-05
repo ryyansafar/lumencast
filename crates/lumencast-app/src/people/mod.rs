@@ -212,10 +212,22 @@ impl PeopleHub {
         let time = self.frozen_time.unwrap_or_else(|| self.started.elapsed().as_secs_f64());
         let sim = &project.people.sim;
         let simulating = sim.enabled && (!show_locked || sim.allow_in_show);
-        let keys = people_cameras(project, &self.panel);
+        // While simulating, "the first camera found" is the first virtual camera.
+        let default_alias: Option<String> = simulating.then(|| sim.cameras.first().map(|c| c.key())).flatten();
+        let mut keys = people_cameras(project, &self.panel);
+        if let Some(alias) = default_alias.clone().filter(|_| sim.through_models && keys.contains(&None)) {
+            if !keys.contains(&Some(alias.clone())) {
+                keys.push(Some(alias));
+            }
+        }
+        let wants = |configured: &Option<String>, key: &Option<String>| {
+            configured == key || (configured.is_none() && key.is_some() && *key == default_alias)
+        };
         let masks_wanted = |key: &Option<String>| {
-            project.surfaces().any(|s| matches!(&s.source.kind, SourceKind::Silhouette(fx) if fx.view.camera == *key))
-                || project.people.masks.iter().any(|m| m.enabled && m.camera == *key)
+            project
+                .surfaces()
+                .any(|s| matches!(&s.source.kind, SourceKind::Silhouette(fx) if wants(&fx.view.camera, key)))
+                || project.people.masks.iter().any(|m| m.enabled && wants(&m.camera, key))
         };
         // Pictures from the hub and from movie files.
         self.videos.retain(|k, _| keys.iter().any(|c| c.as_deref() == Some(k.as_str())));
@@ -299,7 +311,7 @@ impl PeopleHub {
         // While simulating, "the first camera found" is the simulation's first virtual camera,
         // so every effect (and people mask) on the default camera follows the simulated people;
         // a real camera chosen by name keeps its own picture.
-        let default_camera = simulating.then(|| sim.cameras.first().map(|c| c.key())).flatten();
+        let default_camera = default_alias;
         self.frame = PeopleFrame { time, cameras, room, primary_viewer: self.merger.primary_id(), default_camera };
         &self.frame
     }

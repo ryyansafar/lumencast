@@ -314,6 +314,9 @@ impl App {
         self.engine.people_masks = self.pmask.update(&project, frame, now);
         live.people = frame.clone();
         self.engine.live = live;
+        for m in self.pmask.masks.values_mut() {
+            m.models = m.camera.as_ref().and_then(|k| self.people.workers(k)).map(|w| w.status()).unwrap_or_default();
+        }
         let root = self.st.path.as_deref().and_then(Path::parent);
         if self.engine.compositor.media.root.as_deref() != root {
             self.engine.set_media_root(root.map(Path::to_path_buf));

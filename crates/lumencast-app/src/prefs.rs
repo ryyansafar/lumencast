@@ -1,5 +1,6 @@
 //! Per-machine preferences (not per project): Advanced on or off, the recent projects, whether
-//! the first-light path was finished, agent access, the projector guide size and Reduce motion.
+//! the first-light path was finished, agent access, the projector guide size, Reduce motion and
+//! the cue remotes (OSC / WebSocket cues, the phone remote and its PIN, MIDI keys).
 //! Stored as `prefs.ron` in the data folder.
 
 use std::path::{Path, PathBuf};
@@ -60,6 +61,14 @@ pub struct Prefs {
     pub reduce_motion: bool,
     /// Projects opened or saved before `recent`, newest first (File > Open Recent).
     pub recent_files: Vec<PathBuf>,
+    /// Settings ▸ Remote control: act on OSC and WebSocket cue messages (no PIN).
+    pub remote_cues: bool,
+    /// Settings ▸ Remote control: the phone remote page on port 9102 (PIN, local network only).
+    pub phone_remote: bool,
+    /// The phone remote's PIN (four digits, made on first use).
+    pub phone_pin: String,
+    /// Settings ▸ MIDI: the input device and what its keys do.
+    pub midi: crate::midi::MidiPrefs,
 }
 
 /// The app's data folder: `LUMENCAST_DATA_DIR` if set, else the OS data folder + `Lumencast`.

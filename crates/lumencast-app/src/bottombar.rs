@@ -1,5 +1,6 @@
 //! The bottom bar (design spec §4.8): the last event on the left, the command field in the
-//! reserved middle slot (Advanced), the camera chip and the agent chip on the right. Fixed 32 px.
+//! reserved middle slot (Advanced), the current cue, the camera chip and the agent chip on the
+//! right. Fixed 32 px.
 
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Stroke, UiBuilder, Vec2};
 
@@ -72,10 +73,19 @@ impl App {
             painter.galley(Pos2::new(chip.left() + GAP_8, cy - galley.size().y / 2.0), galley, color);
         }
 
-        let middle = Rect::from_min_max(
+        let mut middle = Rect::from_min_max(
             Pos2::new(left.right() + GAP_16, rect.top() + 4.0),
             Pos2::new(camera.left() - GAP_16, rect.bottom() - 4.0),
         );
+        let show = self.st.view == View::Show;
+        if let Some(cue) = self.st.cue_chip().or_else(|| (!show).then(|| "Cues".to_string())) {
+            let chip = crate::cues_show::cue_chip(ui.painter(), middle, &cue);
+            middle.max.x = chip.left() - GAP_8;
+            let resp = ui.interact(chip, egui::Id::unique("cue-chip"), egui::Sense::click());
+            if !show && resp.on_hover_text("Show or hide the Cues panel").clicked() {
+                self.run_action(ui.ctx(), crate::actions::Action::ToggleCuesPanel);
+            }
+        }
         if self.st.advanced && self.st.view != View::Show && middle.width() > 120.0 {
             ui.scope_builder(
                 UiBuilder::new().max_rect(middle).layout(egui::Layout::left_to_right(egui::Align::Center)),

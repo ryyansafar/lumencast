@@ -1,0 +1,155 @@
+//! Tests of the video and people commands, their validation and serde back-compat.
+
+use crate::command_people::{PeopleCmd, NEEDS_EDITOR};
+use crate::effects::{Backdrop, Palette, SilhouetteStyle, SpotAt, VideoLoop};
+use crate::people_setup::SimMotion;
+use crate::source::ReactInput;
+use crate::{Command, CoreError, Project, SourceKind};
+
+fn run(p: &mut Project, line: &str) -> Result<String, CoreError> {
+    Command::parse(line)?.apply(p)
+}
+
+fn first(p: &Project) -> u32 {
+    p.projectors[0].surfaces[0].id
+}
+
+#[test]
+fn video_sources_parse_check_and_set_speed_and_loop() {
+    let mut p = Project::default();
+    let id = first(&p);
+    run(&mut p, &format!("source {id} video clips/My Waves.mp4")).unwrap();
+    let kind = &p.surface(id).unwrap().source.kind;
+    assert_eq!(*kind, SourceKind::Video { path: "clips/My Waves.mp4".into(), loop_mode: VideoLoop::Loop, speed: 1.0 });
+    run(&mut p, &format!("video {id} speed 2.5")).unwrap();
+    run(&mut p, &format!("video {id} loop pingpong")).unwrap();
+    assert!(matches!(
+        p.surface(id).unwrap().source.kind,
+        SourceKind::Video { speed, loop_mode: VideoLoop::PingPong, .. } if speed == 2.5
+    ));
+    assert!(run(&mut p, &format!("video {id} speed 9")).is_err(), "4x at most");
+    assert!(run(&mut p, &format!("source {id} video poster.png")).unwrap_err().to_string().contains("MP4"));
+    assert_eq!(p.surface(id).unwrap().source.describe(), "Video My Waves.mp4");
+    assert!(p.validate().is_ok());
+}
+
+#[test]
+fn live_commands_never_mutate_and_need_an_editor() {
+    let mut p = Project::default();
+    for line in [
+        "people",
+        "learn-background",
+        "learn-background FaceTime HD Camera",
+        "clear 1",
+        "play 1",
+        "pause S1",
+        "seek 1 3.5",
+        "video 1 restart",
+    ] {
+        let c = Command::parse(line).unwrap();
+        assert!(c.is_live() && !c.mutates(), "{line}");
+        assert_eq!(c.apply(&mut p), Err(CoreError::Invalid(NEEDS_EDITOR.into())), "{line}");
+    }
+    assert_eq!(
+        Command::parse("learn-background Desk cam").unwrap(),
+        Command::People(PeopleCmd::LearnBackground { camera: Some("Desk cam".into()) })
+    );
+}
+
+#[test]
+fn silhouette_settings_are_parsed_ranged_and_applied() {
+    let mut p = Project::default();
+    let id = first(&p);
+    assert!(run(&mut p, &format!("silhouette {id} glow 0.5")).is_err(), "not a silhouette yet");
+    run(&mut p, &format!("source {id} silhouette neon")).unwrap();
+    for line in [
+        format!("silhouette {id} style ripples"),
+        format!("silhouette {id} palette lava"),
+        format!("silhouette {id} wave-speed 0.8"),
+        format!("silhouette {id} echo on"),
+        format!("silhouette {id} outline on"),
+        format!("silhouette {id} lines 3"),
+        format!("silhouette {id} trail 2.5"),
+        format!("silhouette {id} threshold 0.3"),
+        format!("silhouette {id} backdrop video clips/aurora.mp4"),
+    ] {
+        run(&mut p, &line).unwrap_or_else(|e| panic!("{line}: {e}"));
+    }
+    let SourceKind::Silhouette(fx) = &p.surface(id).unwrap().source.kind else { panic!() };
+    assert_eq!((fx.style, fx.palette, fx.lines), (SilhouetteStyle::Ripples, Palette::Lava, 3));
+    assert!(fx.echo && fx.outline && fx.wave_speed == 0.8 && fx.trail == 2.5 && fx.threshold == 0.3);
+    assert_eq!(fx.backdrop, Backdrop::Video { path: "clips/aurora.mp4".into() });
+    assert!(run(&mut p, &format!("silhouette {id} glow 1.5")).is_err());
+    assert!(run(&mut p, &format!("silhouette {id} threshold 0.99")).is_err());
+    assert!(run(&mut p, &format!("silhouette {id} lines 4")).is_err());
+    assert!(run(&mut p, &format!("silhouette {id} wobble 0.5")).unwrap_err().to_string().contains("unknown"));
+    assert!(run(&mut p, &format!("source {id} silhouette disco")).is_err());
+}
+
+#[test]
+fn fx_settings_follow_the_source_and_keep_the_project_valid() {
+    let mut p = Project::default();
+    let id = first(&p);
+    run(&mut p, &format!("source {id} follow-spot")).unwrap();
+    run(&mut p, &format!("fx {id} size 0.8")).unwrap();
+    run(&mut p, &format!("fx {id} at head")).unwrap();
+    run(&mut p, &format!("fx {id} camera Desk cam")).unwrap();
+    run(&mut p, &format!("fx {id} mirror off")).unwrap();
+    run(&mut p, &format!("fx {id} crop 0.1 0 0.9 1")).unwrap();
+    let SourceKind::FollowSpot(fx) = &p.surface(id).unwrap().source.kind else { panic!() };
+    assert_eq!((fx.size, fx.at), (0.8, SpotAt::Head));
+    assert_eq!(fx.view.camera.as_deref(), Some("Desk cam"));
+    assert!(!fx.view.mirror && fx.view.crop == [0.1, 0.0, 0.9, 1.0]);
+    assert!(run(&mut p, &format!("fx {id} spacing 0.5")).unwrap_err().to_string().contains("no 'spacing'"));
+    let before = p.clone();
+    assert!(run(&mut p, &format!("fx {id} crop 0.5 0 0.52 1")).is_err(), "too thin a crop");
+    assert_eq!(p, before, "a refused setting leaves the surface alone");
+    run(&mut p, &format!("source {id} footsteps")).unwrap();
+    run(&mut p, &format!("fx {id} spacing 0.4")).unwrap();
+    run(&mut p, &format!("source {id} drawing")).unwrap();
+    run(&mut p, &format!("fx {id} brush 0.1")).unwrap();
+    run(&mut p, &format!("fx {id} fade 0")).unwrap();
+    run(&mut p, &format!("fx {id} camera Desk cam")).unwrap();
+    assert!(p.validate().is_ok());
+    assert_eq!(p.cameras_in_use(), vec![Some("Desk cam".to_string())], "people sources run their camera");
+}
+
+#[test]
+fn tracking_simulation_react_input_and_follow_viewer() {
+    let mut p = Project::default();
+    let id = first(&p);
+    run(&mut p, "tracking FaceTime HD Camera on").unwrap();
+    run(&mut p, "pose off").unwrap();
+    assert!(p.people.camera(Some("FaceTime HD Camera")).tracking);
+    assert!(!p.people.camera(None).pose);
+    run(&mut p, "simulate on 4 wave").unwrap();
+    assert!(p.people.sim.enabled && p.people.sim.people == 4 && p.people.sim.motion == SimMotion::Wave);
+    assert!(run(&mut p, "simulate on 9").is_err());
+    assert!(run(&mut p, &format!("react-input {id} people")).is_err(), "React is off");
+    run(&mut p, &format!("react {id} on")).unwrap();
+    run(&mut p, &format!("react-input {id} nearest")).unwrap();
+    assert_eq!(p.surface(id).unwrap().react.as_ref().unwrap().input, ReactInput::Nearest);
+    let reply = run(&mut p, &format!("follow-viewer {id} on")).unwrap();
+    assert!(reply.contains("calibrate"), "{reply}");
+    assert!(p.surface(id).unwrap().world.follow_viewer);
+    assert!(p.validate().is_ok());
+}
+
+#[test]
+fn older_files_and_new_sources_round_trip() {
+    let mut p = Project::default();
+    let id = first(&p);
+    let text = ron::to_string(&p).unwrap();
+    assert!(!text.contains("people"), "an untouched people setup is not written");
+    for line in [format!("source {id} silhouette echoes"), "simulate on 2".into()] {
+        run(&mut p, &line).unwrap();
+    }
+    let back: Project = ron::from_str(&ron::to_string(&p).unwrap()).unwrap();
+    assert_eq!(back, p);
+    // A React block from before React inputs existed reads as movement.
+    let react: crate::React = ron::from_str("(target: Brightness, sensitivity: 0.5, rest: 0.2, device: None)").unwrap();
+    assert_eq!(react.input, ReactInput::Movement);
+    // A Silhouette written with only a style gets the defaults for everything else.
+    let kind: SourceKind = ron::from_str("Silhouette((style: Neon))").unwrap();
+    assert!(matches!(kind, SourceKind::Silhouette(fx) if fx.style == SilhouetteStyle::Neon && fx.view.mirror));
+}

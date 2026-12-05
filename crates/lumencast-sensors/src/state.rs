@@ -17,6 +17,8 @@ pub const MAX_DEVICES: usize = 256;
 /// [`crate::SensorBus::take_events`]; the oldest go first when nobody takes them.
 const MAX_TOUCHES: usize = 256;
 const MAX_EVENTS: usize = 1024;
+/// Cue triggers kept for [`crate::SensorBus::take_cues`].
+const MAX_CUES: usize = 64;
 
 /// The people one source sees, in room metres, as of its newest message.
 #[derive(Clone, Debug, PartialEq)]
@@ -51,6 +53,16 @@ pub struct ValueReading {
 pub struct TouchEvent {
     pub device: String,
     pub touch: Touch,
+    pub received: Instant,
+}
+
+/// A cue trigger as received. The host decides what to accept (PIN, network).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CueEvent {
+    pub device: String,
+    /// Who sent it.
+    pub origin: Origin,
+    pub cue: crate::protocol::CueMsg,
     pub received: Instant,
 }
 
@@ -127,6 +139,7 @@ pub(crate) struct State {
     poses: BTreeMap<String, PoseFrame>,
     values: BTreeMap<(String, String), ValueReading>,
     touches: VecDeque<TouchEvent>,
+    cues: VecDeque<CueEvent>,
     events: VecDeque<Event>,
     refused_devices: u64,
 }
@@ -144,6 +157,7 @@ impl State {
             poses: BTreeMap::new(),
             values: BTreeMap::new(),
             touches: VecDeque::new(),
+            cues: VecDeque::new(),
             events: VecDeque::new(),
             refused_devices: 0,
         }
@@ -264,12 +278,26 @@ impl State {
                 let reading = ValueReading { device: name.to_string(), value, received: now };
                 self.values.insert((name.to_string(), v.name.clone()), reading);
             }
+            Message::Cue(c) => {
+                d.preview = format!("cue {:?}", c.action).to_lowercase();
+                let event = CueEvent { device: name.to_string(), origin, cue: c.clone(), received: now };
+                push_bounded(&mut self.cues, event, MAX_CUES);
+            }
         }
+        // Logs never see a PIN.
+        let message = match message {
+            Message::Cue(c) => Message::Cue(crate::protocol::CueMsg { pin: None, ..c }),
+            m => m,
+        };
         push_bounded(&mut self.events, Event { device: name.to_string(), origin, received: now, message }, MAX_EVENTS);
     }
 
     pub fn take_touches(&mut self) -> Vec<TouchEvent> {
         self.touches.drain(..).collect()
+    }
+
+    pub fn take_cues(&mut self) -> Vec<CueEvent> {
+        self.cues.drain(..).collect()
     }
 
     pub fn take_events(&mut self) -> Vec<Event> {
@@ -466,5 +494,32 @@ mod tests {
             s.ingest(origin(1), br#"{"type":"touch","u":0.5,"v":0.5}"#, ms(t0, 2000));
         }
         assert_eq!(s.take_touches().len(), MAX_TOUCHES);
+    }
+
+    #[test]
+    fn cue_triggers_queue_up_and_logs_never_see_the_pin() {
+        use crate::protocol::CueAction;
+        let mut s = state();
+        let t0 = Instant::now();
+        s.ingest(origin(1), br#"{"type":"cue","action":"go"}"#, t0);
+        s.ingest(origin(2), br#"{"type":"cue","action":"jump","number":2.5,"pin":"1234","device":"phone"}"#, t0);
+        s.ingest(origin(2), br#"{"type":"cue","action":"blackout","on":true}"#, t0);
+        s.ingest(origin(2), br#"{"type":"cue","action":"jump"}"#, t0);
+        s.ingest(origin(2), br#"{"type":"cue","action":"blackout"}"#, t0);
+        s.ingest(origin(2), br#"{"type":"cue","action":"go","pin":"12ab"}"#, t0);
+        s.ingest(origin(2), br#"{"type":"cue","action":"dance"}"#, t0);
+        let cues = s.take_cues();
+        assert_eq!(cues.len(), 3, "three valid triggers");
+        assert_eq!(cues[0].cue.action, CueAction::Go);
+        assert_eq!(
+            (cues[1].cue.number, cues[1].cue.pin.as_deref(), cues[1].device.as_str()),
+            (Some(2.5), Some("1234"), "phone")
+        );
+        assert_eq!(cues[2].cue.on, Some(true));
+        assert_eq!(cues[1].origin, origin(2));
+        assert!(s.take_cues().is_empty());
+        let events = s.take_events();
+        assert!(events.iter().all(|e| !matches!(&e.message, Message::Cue(c) if c.pin.is_some())), "{events:?}");
+        assert_eq!(s.snapshot(t0).device("phone").unwrap().bad_messages, 4, "invalid triggers are counted");
     }
 }

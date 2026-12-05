@@ -157,6 +157,11 @@ impl App {
             SourceKind::Image { .. } => icons::IMAGE,
             SourceKind::Camera { .. } => icons::CAMERA,
             SourceKind::Scene { .. } => "",
+            SourceKind::Video { .. } => icons::MONITOR,
+            SourceKind::Silhouette(_)
+            | SourceKind::FollowSpot(_)
+            | SourceKind::Footsteps(_)
+            | SourceKind::Drawing(_) => icons::WAVEFORM,
         };
         let shape = if matches!(s.shape, Shape::Quad { .. }) { "" } else { icons::POLYGON };
         ui.painter().text(

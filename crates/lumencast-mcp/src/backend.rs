@@ -248,6 +248,9 @@ mod tests {
         assert!(b.run("help").unwrap().contains("get-project"));
         assert!(b.run("guides on").unwrap_err().contains("only exist in the editor"));
         assert!(b.snapshot(Shot::Room, true).unwrap_err().contains("running editor"));
+        assert!(b.run("cue-record 1 Opening").unwrap().contains("Cue 1 'Opening'"));
+        assert!(b.run("cues").unwrap().contains("Opening"));
+        assert!(b.run("go").unwrap_err().contains("running show"), "playback needs a running show");
         std::fs::remove_file(path).ok();
     }
 

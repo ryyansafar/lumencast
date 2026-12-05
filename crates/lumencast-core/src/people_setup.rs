@@ -65,7 +65,14 @@ pub struct CameraSetup {
 
 impl Default for CameraSetup {
     fn default() -> Self {
-        Self { camera: None, tracking: true, mode: TrackMode::Background, pose: true, segmentation: true, mirror: false }
+        Self {
+            camera: None,
+            tracking: true,
+            mode: TrackMode::Background,
+            pose: true,
+            segmentation: true,
+            mirror: false,
+        }
     }
 }
 

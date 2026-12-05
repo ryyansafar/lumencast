@@ -125,6 +125,17 @@ With the Adjust tool:
 | `⌘L` | `Ctrl+L` | Unlock the show |
 | Press and hold "Hold to unlock" | same | Unlock and go back to the Map view (0.8 s) |
 
+## Cues
+
+| macOS | Windows / Linux | Action |
+|---|---|---|
+| `Space` | same | GO: the next cue |
+| `⇧Space` | `Shift+Space` | Back: the cue before |
+| Type a cue number, then Enter (Show view) | same | Jump to that cue (Backspace removes a digit, Esc cancels) |
+| Click a cue in the Cues list | same | Fire it on the outputs (LIVE; with Blind it is only picked) |
+| Drag a cue in the Cues list | same | Reorder it (it is renumbered to fit) |
+| Shift-click Record or Update | same | Use only the selected surfaces |
+
 ## Output windows
 
 | macOS | Windows / Linux | Action |
@@ -154,8 +165,8 @@ On macOS the menus are in the menu bar at the top of the screen; on Windows and 
 | File | New `⌘N`, Open… `⌘O`, Open Recent ▸, Open Sample ▸, Save `⌘S`, Save As… `⇧⌘S`, Revert to Saved, Backups…, Import Image…, Export Snapshot…, Close Window `⌘W` | New `Ctrl+N`, Open… `Ctrl+O`, Open Recent ▸, Open Sample ▸, Save `Ctrl+S`, Save As… `Ctrl+Shift+S`, Revert to Saved, Backups…, Import Image…, Export Snapshot…, Close Window `Ctrl+W`, Exit `Ctrl+Q` |
 | Edit | Undo `⌘Z`, Redo `⇧⌘Z`, Cut `⌘X`, Copy `⌘C`, Paste `⌘V`, Duplicate `⌘D`, Delete `Delete`, Select All `⌘A`, Deselect `⇧⌘A`, Invert Selection `⇧⌘I`, Select Same Source, Copy Look `⌥⌘C`, Paste Look `⌥⌘V` | Undo `Ctrl+Z`, Redo `Ctrl+Shift+Z`, Cut `Ctrl+X`, Copy `Ctrl+C`, Paste `Ctrl+V`, Duplicate `Ctrl+D`, Delete `Delete`, Select All `Ctrl+A`, Deselect `Ctrl+Shift+A`, Invert Selection `Ctrl+Shift+I`, Select Same Source, Copy Look `Ctrl+Alt+C`, Paste Look `Ctrl+Alt+V`, Settings… `Ctrl+,` |
 | Surface | Adjust tool `V`, New Rectangle `R`, Draw Shape `P`, New Mask `M`, Rename, Hide / Show `H`, Lock / Unlock `L`, Make Mask / Make Content, Bring Forward `]`, Send Backward `[`, Bring to Front `⇧]`, Send to Back `⇧[`, Fit to Raster, Convert to Polygon | Adjust tool `V`, New Rectangle `R`, Draw Shape `P`, New Mask `M`, Rename, Hide / Show `H`, Lock / Unlock `L`, Make Mask / Make Content, Bring Forward `]`, Send Backward `[`, Bring to Front `Shift+]`, Send to Back `Shift+[`, Fit to Raster, Convert to Polygon |
-| View | Map `1`, Room `2`, Show (locks the show) `3`, Unlock the show `⌘L`, Advanced, Guides on Projector `G`, Guide Size ▸, Reduce Motion, Zoom to Fit `⌘0`, Enter Full Screen `⌃⌘F` | Map `1`, Room `2`, Show (locks the show) `3`, Unlock the show `Ctrl+L`, Advanced, Guides on Projector `G`, Guide Size ▸, Reduce Motion, Zoom to Fit `Ctrl+0`, Enter Full Screen `F11` |
-| Output | Add Projector, Identify, Blackout on / off `⌘B`, Revert Calibration…, Displays… | Add Projector, Identify, Blackout on / off `Ctrl+B`, Revert Calibration…, Displays… |
+| View | Map `1`, Room `2`, Show (locks the show) `3`, Unlock the show `⌘L`, Advanced, Cues Panel, Guides on Projector `G`, Guide Size ▸, Reduce Motion, Zoom to Fit `⌘0`, Enter Full Screen `⌃⌘F` | Map `1`, Room `2`, Show (locks the show) `3`, Unlock the show `Ctrl+L`, Advanced, Cues Panel, Guides on Projector `G`, Guide Size ▸, Reduce Motion, Zoom to Fit `Ctrl+0`, Enter Full Screen `F11` |
+| Output | Add Projector, Identify, Blackout on / off `⌘B`, Revert Calibration…, Displays…, GO: the next cue `Space`, Back: the cue before `⇧Space`, Release Follow Timers, Record Cue, Record Cue from Selected Surfaces, Update Cue | Add Projector, Identify, Blackout on / off `Ctrl+B`, Revert Calibration…, Displays…, GO: the next cue `Space`, Back: the cue before `Shift+Space`, Release Follow Timers, Record Cue, Record Cue from Selected Surfaces, Update Cue |
 | Window | Minimize `⌘M`, Zoom, Output windows ▸ | Minimize `Ctrl+M`, Zoom, Output windows ▸ |
 | Help | Keyboard Shortcuts `⌘?`, User Guide, Report a Problem | Keyboard Shortcuts, User Guide, Report a Problem, About Lumencast |
 <!-- shortcuts:end -->

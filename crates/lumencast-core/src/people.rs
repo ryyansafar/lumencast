@@ -420,7 +420,8 @@ fn fuse_group(obs: &[Observation], g: &[usize]) -> Fused {
     let triangulated = closest_point(&head_rays).filter(|h| h.distance(single_head) < 0.8 && h.y > 0.2);
     let hands = [0, 1].map(|side| {
         let rays: Vec<Ray> = members.iter().filter_map(|o| o.hand_rays[side]).collect();
-        let singles: Vec<(Vec3, f32)> = members.iter().filter_map(|o| Some((o.estimate.hands[side]?, o.weight))).collect();
+        let singles: Vec<(Vec3, f32)> =
+            members.iter().filter_map(|o| Some((o.estimate.hands[side]?, o.weight))).collect();
         let single = (!singles.is_empty()).then(|| {
             let w: f32 = singles.iter().map(|s| s.1).sum::<f32>().max(1e-6);
             singles.iter().map(|(p, sw)| *p * *sw).sum::<Vec3>() / w
@@ -729,7 +730,10 @@ mod tests {
         let cal = camera();
         let one = Observation::of(0, &cal, &seen_by(&cal, &standing(Vec3::new(1.0, 0.0, 2.0), 1.6))).unwrap();
         let two = Observation::of(0, &cal, &seen_by(&cal, &standing(Vec3::new(1.3, 0.0, 2.0), 1.6))).unwrap();
-        let far = Observation { camera: 1, ..Observation::of(0, &cal, &seen_by(&cal, &standing(Vec3::new(3.0, 0.0, 3.0), 1.7))).unwrap() };
+        let far = Observation {
+            camera: 1,
+            ..Observation::of(0, &cal, &seen_by(&cal, &standing(Vec3::new(3.0, 0.0, 3.0), 1.7))).unwrap()
+        };
         let fused = fuse(&[one, two, far]);
         assert_eq!(fused.len(), 3, "{fused:?}");
         assert!(closest_point(&[one.head_ray.unwrap()]).is_none(), "one ray is not enough");

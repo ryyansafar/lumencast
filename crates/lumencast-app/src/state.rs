@@ -68,6 +68,8 @@ pub struct EditorState {
     /// Draw the surface being edited onto the projector outputs (Map and Room only). Editor
     /// state only: never saved, on for every new editor.
     pub guides: bool,
+    /// Cue playback and the Cues panel (runtime only; see `cues.rs`).
+    pub cues: crate::cues::CueState,
     in_gesture: bool,
     undo: Vec<Step>,
     redo: Vec<Step>,
@@ -91,6 +93,7 @@ impl EditorState {
             status: "Ready".into(),
             blackout: false,
             guides: true,
+            cues: Default::default(),
             in_gesture: false,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -165,14 +168,10 @@ impl EditorState {
         })
     }
 
-    /// The project as the outputs should show it: with the global blackout applied.
+    /// The project as the outputs should show it: with the cues' looks and the global
+    /// blackout applied.
     pub fn output_project(&self) -> Cow<'_, Project> {
-        if !self.blackout {
-            return Cow::Borrowed(&self.project);
-        }
-        let mut p = self.project.clone();
-        p.projectors.iter_mut().for_each(|p| p.blackout = true);
-        Cow::Owned(p)
+        self.output_frame().0
     }
 
     /// True if the bottom bar's status text reports a failure (shown in red).

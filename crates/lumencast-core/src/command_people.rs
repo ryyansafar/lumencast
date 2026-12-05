@@ -1,0 +1,533 @@
+//! The commands of the Video source and the sources that follow people, plus the people
+//! commands themselves:
+//! - saved settings: `video`, `silhouette`, `fx`, `react-input`, `follow-viewer`, `tracking`,
+//!   `simulate`;
+//! - live commands a running editor answers (`people`, `learn-background`, `clear`, `play`,
+//!   `pause`, `restart`, `seek`): they change what the outputs show, never the project.
+
+use crate::command::{num, ranged, strip_quotes, Command};
+use crate::command_source::{camera_name, rest_of_line};
+use crate::effects::{
+    check_video_path, Backdrop, FxSpace, Palette, SilhouetteFx, SilhouetteStyle, SpotAt, VideoLoop, ViewFit,
+    SILHOUETTE_PARAMS, THRESHOLD_RANGE, TRAIL_RANGE, VIDEO_SPEED_RANGE,
+};
+use crate::error::CoreError;
+use crate::people_setup::{SimMotion, MAX_SIM_PEOPLE};
+use crate::project::Project;
+use crate::source::{check_image_path, ReactInput, SourceKind};
+use crate::surface::Surface;
+
+/// The reply of hosts that cannot answer a live command (`lumencast-cli` offline, plain `apply`).
+pub const NEEDS_EDITOR: &str = "this needs a running editor (lumencast) watching the cameras";
+
+/// One people or video command (see the module docs).
+#[derive(Clone, Debug, PartialEq)]
+pub enum PeopleCmd {
+    VideoSpeed {
+        id: u32,
+        speed: f32,
+    },
+    VideoLoop {
+        id: u32,
+        mode: VideoLoop,
+    },
+    Silhouette {
+        id: u32,
+        setting: SilSetting,
+    },
+    Fx {
+        id: u32,
+        setting: FxSetting,
+    },
+    ReactInput {
+        id: u32,
+        input: ReactInput,
+    },
+    FollowViewer {
+        id: u32,
+        on: bool,
+    },
+    /// Tracking for a camera (`None`: the first camera found).
+    Tracking {
+        camera: Option<String>,
+        on: bool,
+    },
+    /// Pose keypoints for a camera.
+    Pose {
+        camera: Option<String>,
+        on: bool,
+    },
+    Simulate {
+        on: bool,
+        people: Option<u32>,
+        motion: Option<SimMotion>,
+    },
+    /// Live: list the people seen.
+    People,
+    /// Live: learn the empty room now.
+    LearnBackground {
+        camera: Option<String>,
+    },
+    /// Live: wipe a Drawable wall.
+    Clear {
+        id: u32,
+    },
+    /// Live: video transport.
+    Play {
+        id: u32,
+    },
+    Pause {
+        id: u32,
+    },
+    Restart {
+        id: u32,
+    },
+    Seek {
+        id: u32,
+        seconds: f32,
+    },
+}
+
+/// A Silhouette setting.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SilSetting {
+    Style(SilhouetteStyle),
+    Palette(Palette),
+    /// One of [`SILHOUETTE_PARAMS`] (0..1, the threshold 0.05..0.95).
+    Param(String, f32),
+    /// echo, outline, cutout or distort.
+    Flag(String, bool),
+    Lines(u32),
+    Trail(f32),
+    Backdrop(Backdrop),
+}
+
+/// A setting of any people source (camera view) or of Follow spot, Footsteps or Drawable wall.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FxSetting {
+    /// size, softness, intensity, spacing, fade, brush, reach or hold.
+    Param(String, f32),
+    At(SpotAt),
+    Camera(Option<String>),
+    Mirror(bool),
+    Flip(bool),
+    Crop([f32; 4]),
+    Fit(ViewFit),
+    Space(FxSpace),
+}
+
+impl PeopleCmd {
+    /// Answered by a running editor; never changes the project.
+    pub fn is_live(&self) -> bool {
+        matches!(
+            self,
+            PeopleCmd::People
+                | PeopleCmd::LearnBackground { .. }
+                | PeopleCmd::Clear { .. }
+                | PeopleCmd::Play { .. }
+                | PeopleCmd::Pause { .. }
+                | PeopleCmd::Restart { .. }
+                | PeopleCmd::Seek { .. }
+        )
+    }
+
+    /// The surface the command is about, if any.
+    pub fn surface(&self) -> Option<u32> {
+        match self {
+            PeopleCmd::VideoSpeed { id, .. }
+            | PeopleCmd::VideoLoop { id, .. }
+            | PeopleCmd::Silhouette { id, .. }
+            | PeopleCmd::Fx { id, .. }
+            | PeopleCmd::ReactInput { id, .. }
+            | PeopleCmd::FollowViewer { id, .. }
+            | PeopleCmd::Clear { id }
+            | PeopleCmd::Play { id }
+            | PeopleCmd::Pause { id }
+            | PeopleCmd::Restart { id }
+            | PeopleCmd::Seek { id, .. } => Some(*id),
+            _ => None,
+        }
+    }
+}
+
+fn on_off(word: Option<&&str>) -> Result<bool, CoreError> {
+    match word.map(|w| w.to_ascii_lowercase()) {
+        Some(w) if ["on", "1", "true", "yes"].contains(&w.as_str()) => Ok(true),
+        Some(w) if ["off", "0", "false", "no"].contains(&w.as_str()) => Ok(false),
+        _ => Err(CoreError::Parse("expected on or off".into())),
+    }
+}
+
+fn sid(words: &[&str], i: usize) -> Result<u32, CoreError> {
+    let w = words.get(i).ok_or_else(|| CoreError::Parse("missing surface id".into()))?;
+    w.strip_prefix(['s', 'S'])
+        .unwrap_or(w)
+        .parse()
+        .map_err(|_| CoreError::Parse(format!("'{w}' is not a valid surface id")))
+}
+
+/// `source <surface> video|silhouette|follow-spot|footsteps|drawing ...`, or `None` when the
+/// kind is not one of these.
+pub(crate) fn parse_source_kind(line: &str, kind: &str, words: &[&str]) -> Option<Result<SourceKind, CoreError>> {
+    Some(match kind {
+        "video" | "movie" => {
+            let path = strip_quotes(rest_of_line(line, 3)).to_string();
+            check_video_path(&path).map(|()| SourceKind::video(path)).map_err(CoreError::Invalid)
+        }
+        "silhouette" | "silhouettes" => match words.get(3) {
+            None => Ok(SourceKind::Silhouette(SilhouetteFx::default())),
+            Some(w) => SilhouetteStyle::parse(w)
+                .map(|s| SourceKind::Silhouette(SilhouetteFx::with_style(s)))
+                .ok_or_else(|| CoreError::Parse(format!("unknown silhouette style '{w}' ({})", style_names()))),
+        },
+        "follow-spot" | "followspot" | "spot" | "spotlight" => Ok(SourceKind::FollowSpot(Default::default())),
+        "footsteps" | "footprints" | "steps" => Ok(SourceKind::Footsteps(Default::default())),
+        "drawing" | "drawable" | "draw" | "drawable-wall" => Ok(SourceKind::Drawing(Default::default())),
+        _ => return None,
+    })
+}
+
+fn style_names() -> String {
+    SilhouetteStyle::ALL.iter().map(|s| s.key()).collect::<Vec<_>>().join(", ")
+}
+
+/// Parses a people command, or returns `None` when `verb` is not one.
+pub(crate) fn parse_people(verb: &str, line: &str, words: &[&str]) -> Option<Result<Command, CoreError>> {
+    let cmd = match verb {
+        "video" => parse_video(words),
+        "silhouette" => parse_silhouette(line, words),
+        "fx" => parse_fx(line, words),
+        "react-input" => sid(words, 1).and_then(|id| {
+            let w = words.get(2).ok_or_else(|| CoreError::Parse("expected movement, people or nearest".into()))?;
+            let input = ReactInput::parse(w).ok_or_else(|| {
+                CoreError::Parse(format!("unknown react input '{w}' (use movement, people or nearest)"))
+            })?;
+            Ok(PeopleCmd::ReactInput { id, input })
+        }),
+        "follow-viewer" => sid(words, 1).and_then(|id| Ok(PeopleCmd::FollowViewer { id, on: on_off(words.get(2))? })),
+        "tracking" | "pose" => parse_camera_switch(verb, words),
+        "simulate" | "sim" => parse_simulate(words),
+        "people" => Ok(PeopleCmd::People),
+        "learn-background" | "learn" => Ok(PeopleCmd::LearnBackground { camera: camera_name(rest_of_line(line, 1)) }),
+        "clear" => sid(words, 1).map(|id| PeopleCmd::Clear { id }),
+        "play" => sid(words, 1).map(|id| PeopleCmd::Play { id }),
+        "pause" => sid(words, 1).map(|id| PeopleCmd::Pause { id }),
+        "restart" => sid(words, 1).map(|id| PeopleCmd::Restart { id }),
+        "seek" => sid(words, 1)
+            .and_then(|id| Ok(PeopleCmd::Seek { id, seconds: ranged(words, 2, "seconds", 0.0, 86_400.0)? })),
+        _ => return None,
+    };
+    Some(cmd.map(Command::People))
+}
+
+fn parse_video(words: &[&str]) -> Result<PeopleCmd, CoreError> {
+    let id = sid(words, 1)?;
+    match words.get(2).map(|w| w.to_ascii_lowercase()).as_deref() {
+        Some("speed") => {
+            let (lo, hi) = VIDEO_SPEED_RANGE;
+            Ok(PeopleCmd::VideoSpeed { id, speed: ranged(words, 3, "video speed", lo, hi)? })
+        }
+        Some("loop") => {
+            let w = words.get(3).ok_or_else(|| CoreError::Parse("expected loop, once or pingpong".into()))?;
+            let mode = VideoLoop::parse(w)
+                .ok_or_else(|| CoreError::Parse(format!("unknown loop mode '{w}' (use loop, once or pingpong)")))?;
+            Ok(PeopleCmd::VideoLoop { id, mode })
+        }
+        Some("play") => Ok(PeopleCmd::Play { id }),
+        Some("pause") => Ok(PeopleCmd::Pause { id }),
+        Some("restart") => Ok(PeopleCmd::Restart { id }),
+        Some("seek") => Ok(PeopleCmd::Seek { id, seconds: ranged(words, 3, "seconds", 0.0, 86_400.0)? }),
+        _ => Err(CoreError::Parse(format!(
+            "use 'video {id} speed <0.1..4>', 'video {id} loop loop|once|pingpong', play, pause, restart or seek <s>"
+        ))),
+    }
+}
+
+fn parse_silhouette(line: &str, words: &[&str]) -> Result<PeopleCmd, CoreError> {
+    let id = sid(words, 1)?;
+    let key = words.get(2).map(|w| w.to_ascii_lowercase()).unwrap_or_default();
+    let setting = match key.as_str() {
+        "style" => {
+            let w = words.get(3).ok_or_else(|| CoreError::Parse(format!("missing style ({})", style_names())))?;
+            SilSetting::Style(
+                SilhouetteStyle::parse(w)
+                    .ok_or_else(|| CoreError::Parse(format!("unknown silhouette style '{w}' ({})", style_names())))?,
+            )
+        }
+        "palette" => {
+            let w = words.get(3).ok_or_else(|| CoreError::Parse("missing palette".into()))?;
+            let names: Vec<&str> = Palette::ALL.iter().map(|p| p.label()).collect();
+            SilSetting::Palette(
+                Palette::parse(w)
+                    .ok_or_else(|| CoreError::Parse(format!("unknown palette '{w}' ({})", names.join(", "))))?,
+            )
+        }
+        "echo" | "outline" | "cutout" | "distort" => SilSetting::Flag(key.clone(), on_off(words.get(3))?),
+        "lines" => {
+            let n: u32 = num(words, 3, "number of lines")?;
+            if !(1..=3).contains(&n) {
+                return Err(CoreError::Invalid(format!("lines must be 1, 2 or 3, got {n}")));
+            }
+            SilSetting::Lines(n)
+        }
+        "trail" => SilSetting::Trail(ranged(words, 3, "trail (s)", TRAIL_RANGE.0, TRAIL_RANGE.1)?),
+        "backdrop" => SilSetting::Backdrop(match words.get(3).map(|w| w.to_ascii_lowercase()).as_deref() {
+            Some("pattern") | None => Backdrop::Pattern,
+            Some("image") => {
+                let path = strip_quotes(rest_of_line(line, 4)).to_string();
+                check_image_path(&path).map_err(CoreError::Invalid)?;
+                Backdrop::Image { path }
+            }
+            Some("video") => {
+                let path = strip_quotes(rest_of_line(line, 4)).to_string();
+                check_video_path(&path).map_err(CoreError::Invalid)?;
+                Backdrop::Video { path }
+            }
+            Some(w) => return Err(CoreError::Parse(format!("unknown backdrop '{w}' (use pattern, image <file> or video <file>)"))),
+        }),
+        name if SilhouetteFx::default().param_mut(name).is_some() => {
+            let (lo, hi) = if name == "threshold" { THRESHOLD_RANGE } else { (0.0, 1.0) };
+            SilSetting::Param(name.to_string(), ranged(words, 3, name, lo, hi)?)
+        }
+        "" => return Err(CoreError::Parse("expected style, palette, echo, outline, ... and a value".into())),
+        other => {
+            return Err(CoreError::Parse(format!(
+                "unknown silhouette setting '{other}' (use style, palette, echo, outline, cutout, distort, lines, trail, backdrop or {})",
+                SILHOUETTE_PARAMS.join(", ")
+            )))
+        }
+    };
+    Ok(PeopleCmd::Silhouette { id, setting })
+}
+
+/// The 0..1-or-metres settings of Follow spot, Footsteps and Drawable wall, with their ranges.
+fn fx_range(name: &str) -> Option<(f32, f32)> {
+    use crate::effects::*;
+    Some(match name {
+        "size" => (0.1, 2.0),
+        "softness" | "intensity" => (0.0, 1.0),
+        "spacing" => STEP_SPACING_RANGE,
+        "fade" => (0.0, 120.0),
+        "brush" => BRUSH_RANGE,
+        "reach" => REACH_RANGE,
+        "hold" => HOLD_RANGE,
+        _ => return None,
+    })
+}
+
+fn parse_fx(line: &str, words: &[&str]) -> Result<PeopleCmd, CoreError> {
+    let id = sid(words, 1)?;
+    let key = words.get(2).map(|w| w.to_ascii_lowercase()).unwrap_or_default();
+    let setting = match key.as_str() {
+        "at" => {
+            let w = words.get(3).ok_or_else(|| CoreError::Parse("expected body, feet or head".into()))?;
+            FxSetting::At(SpotAt::parse(w).ok_or_else(|| CoreError::Parse(format!("unknown spot place '{w}' (body, feet or head)")))?)
+        }
+        "camera" => FxSetting::Camera(camera_name(rest_of_line(line, 3))),
+        "mirror" => FxSetting::Mirror(on_off(words.get(3))?),
+        "flip" => FxSetting::Flip(on_off(words.get(3))?),
+        "crop" => {
+            let c = |i: usize, what: &str| ranged(words, i, what, 0.0, 1.0);
+            FxSetting::Crop([c(3, "crop x0")?, c(4, "crop y0")?, c(5, "crop x1")?, c(6, "crop y1")?])
+        }
+        "fit" => FxSetting::Fit(match words.get(3).map(|w| w.to_ascii_lowercase()).as_deref() {
+            Some("fill") => ViewFit::Fill,
+            Some("stretch") => ViewFit::Stretch,
+            _ => return Err(CoreError::Parse("expected fill or stretch".into())),
+        }),
+        "space" | "mode" => {
+            let w = words.get(3).ok_or_else(|| CoreError::Parse("expected auto, picture or room".into()))?;
+            FxSetting::Space(FxSpace::parse(w).ok_or_else(|| CoreError::Parse(format!("unknown space '{w}' (auto, picture or room)")))?)
+        }
+        name => match fx_range(name) {
+            Some((lo, hi)) => FxSetting::Param(name.to_string(), ranged(words, 3, name, lo, hi)?),
+            None => {
+                return Err(CoreError::Parse(format!(
+                    "unknown setting '{name}' (use camera, mirror, flip, crop, fit, space, size, softness, intensity, at, spacing, fade, brush, reach or hold)"
+                )))
+            }
+        },
+    };
+    Ok(PeopleCmd::Fx { id, setting })
+}
+
+fn parse_camera_switch(verb: &str, words: &[&str]) -> Result<PeopleCmd, CoreError> {
+    let usage = || CoreError::Parse(format!("use '{verb} [camera] on|off'"));
+    let (last, rest) = words[1..].split_last().ok_or_else(usage)?;
+    let on = on_off(Some(last))?;
+    let camera = camera_name(&rest.join(" "));
+    Ok(if verb == "pose" { PeopleCmd::Pose { camera, on } } else { PeopleCmd::Tracking { camera, on } })
+}
+
+fn parse_simulate(words: &[&str]) -> Result<PeopleCmd, CoreError> {
+    let on = on_off(words.get(1))?;
+    let mut people = None;
+    let mut motion = None;
+    for w in words.iter().skip(2) {
+        if let Ok(n) = w.parse::<u32>() {
+            if !(1..=MAX_SIM_PEOPLE).contains(&n) {
+                return Err(CoreError::Invalid(format!("the simulation runs 1 to {MAX_SIM_PEOPLE} people, got {n}")));
+            }
+            people = Some(n);
+        } else {
+            motion = Some(SimMotion::parse(w).ok_or_else(|| {
+                CoreError::Parse(format!("unknown motion '{w}' (mixed, walk, stand, wave, touch, crouch, jump, turn)"))
+            })?);
+        }
+    }
+    Ok(PeopleCmd::Simulate { on, people, motion })
+}
+
+fn not_people(id: u32) -> CoreError {
+    CoreError::Invalid(format!(
+        "surface {id} does not follow people; use 'source {id} silhouette' (or follow-spot, footsteps, drawing) first"
+    ))
+}
+
+fn apply_silhouette(fx: &mut SilhouetteFx, setting: &SilSetting) {
+    match setting {
+        SilSetting::Style(s) => fx.style = *s,
+        SilSetting::Palette(p) => fx.palette = *p,
+        SilSetting::Param(name, v) => {
+            if let Some(slot) = fx.param_mut(name) {
+                *slot = *v;
+            }
+        }
+        SilSetting::Flag(name, on) => match name.as_str() {
+            "echo" => fx.echo = *on,
+            "outline" => fx.outline = *on,
+            "cutout" => fx.cutout = *on,
+            _ => fx.distort = *on,
+        },
+        SilSetting::Lines(n) => fx.lines = *n,
+        SilSetting::Trail(t) => fx.trail = *t,
+        SilSetting::Backdrop(b) => fx.backdrop = b.clone(),
+    }
+}
+
+fn apply_fx(kind: &mut SourceKind, id: u32, setting: &FxSetting) -> Result<(), CoreError> {
+    let view = kind.camera_view_mut().ok_or_else(|| not_people(id))?;
+    match setting {
+        FxSetting::Camera(c) => view.camera = c.clone(),
+        FxSetting::Mirror(on) => view.mirror = *on,
+        FxSetting::Flip(on) => view.flip = *on,
+        FxSetting::Crop(c) => view.crop = *c,
+        FxSetting::Fit(f) => view.fit = *f,
+        FxSetting::Space(s) => view.space = *s,
+        FxSetting::At(at) => match kind {
+            SourceKind::FollowSpot(fx) => fx.at = *at,
+            _ => return Err(CoreError::Invalid(format!("'at' is a Follow spot setting; surface {id} is not one"))),
+        },
+        FxSetting::Param(name, v) => {
+            let slot = match (kind, name.as_str()) {
+                (SourceKind::FollowSpot(fx), "size") => &mut fx.size,
+                (SourceKind::FollowSpot(fx), "softness") => &mut fx.softness,
+                (SourceKind::FollowSpot(fx), "intensity") => &mut fx.intensity,
+                (SourceKind::Footsteps(fx), "spacing") => &mut fx.spacing,
+                (SourceKind::Footsteps(fx), "fade") => &mut fx.fade,
+                (SourceKind::Footsteps(fx), "size") => &mut fx.size,
+                (SourceKind::Drawing(fx), "brush") => &mut fx.brush,
+                (SourceKind::Drawing(fx), "fade") => &mut fx.fade,
+                (SourceKind::Drawing(fx), "reach") => &mut fx.reach,
+                (SourceKind::Drawing(fx), "hold") => &mut fx.hold,
+                (k, n) => return Err(CoreError::Invalid(format!("{} has no '{n}' setting", k.label()))),
+            };
+            *slot = *v;
+        }
+    }
+    Ok(())
+}
+
+fn apply_to_surface(cmd: &PeopleCmd, s: &mut Surface, id: u32) -> Result<(), CoreError> {
+    match cmd {
+        PeopleCmd::VideoSpeed { speed: v, .. } => match &mut s.source.kind {
+            SourceKind::Video { speed, .. } => *speed = *v,
+            _ => {
+                return Err(CoreError::Invalid(format!(
+                    "surface {id} does not show a video; use 'source {id} video <file>' first"
+                )))
+            }
+        },
+        PeopleCmd::VideoLoop { mode, .. } => match &mut s.source.kind {
+            SourceKind::Video { loop_mode, .. } => *loop_mode = *mode,
+            _ => {
+                return Err(CoreError::Invalid(format!(
+                    "surface {id} does not show a video; use 'source {id} video <file>' first"
+                )))
+            }
+        },
+        PeopleCmd::Silhouette { setting, .. } => match &mut s.source.kind {
+            SourceKind::Silhouette(fx) => apply_silhouette(fx, setting),
+            _ => {
+                return Err(CoreError::Invalid(format!(
+                    "surface {id} is not a Silhouette; use 'source {id} silhouette' first"
+                )))
+            }
+        },
+        PeopleCmd::Fx { setting, .. } => apply_fx(&mut s.source.kind, id, setting)?,
+        PeopleCmd::ReactInput { input, .. } => crate::command_source::react_mut(s, id)?.input = *input,
+        PeopleCmd::FollowViewer { on, .. } => s.world.follow_viewer = *on,
+        _ => unreachable!("not a surface command"),
+    }
+    let check = s.source.kind.check(&format!("surface {id}"));
+    check.map_err(CoreError::Invalid)
+}
+
+/// Applies a people command to the project (live commands need a running editor).
+pub(crate) fn apply_people(cmd: &PeopleCmd, project: &mut Project) -> Result<String, CoreError> {
+    if cmd.is_live() {
+        return Err(CoreError::Invalid(NEEDS_EDITOR.into()));
+    }
+    match cmd {
+        PeopleCmd::Tracking { camera, on } => {
+            project.people.camera_mut(camera.as_deref()).tracking = *on;
+            Ok(format!(
+                "tracking {} on {}",
+                if *on { "on" } else { "off" },
+                camera.as_deref().unwrap_or("the first camera")
+            ))
+        }
+        PeopleCmd::Pose { camera, on } => {
+            project.people.camera_mut(camera.as_deref()).pose = *on;
+            Ok(format!(
+                "pose {} on {}",
+                if *on { "on" } else { "off" },
+                camera.as_deref().unwrap_or("the first camera")
+            ))
+        }
+        PeopleCmd::Simulate { on, people, motion } => {
+            let sim = &mut project.people.sim;
+            sim.enabled = *on;
+            if let Some(n) = people {
+                sim.people = *n;
+            }
+            if let Some(m) = motion {
+                sim.motion = *m;
+            }
+            if sim.cameras.is_empty() {
+                sim.cameras.push(Default::default());
+            }
+            Ok(if *on {
+                format!("simulating {} people ({})", sim.people, sim.motion.label().to_ascii_lowercase())
+            } else {
+                "simulation off".into()
+            })
+        }
+        _ => {
+            let id = cmd.surface().expect("surface command");
+            let before = project.surface(id).ok_or(CoreError::NoSurface(id))?.clone();
+            let s = project.surface_mut(id).ok_or(CoreError::NoSurface(id))?;
+            if let Err(e) = apply_to_surface(cmd, s, id) {
+                *s = before;
+                return Err(e);
+            }
+            let note = match cmd {
+                PeopleCmd::FollowViewer { on: true, .. } if project.space.cameras.is_empty() => {
+                    " (calibrate a camera to follow viewers; the fixed viewer is used until then)"
+                }
+                _ => "",
+            };
+            Ok(format!("ok surface {id}{note}"))
+        }
+    }
+}

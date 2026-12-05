@@ -219,11 +219,43 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
   color2 <surface> <r> <g> <b> secondary colour, 0..1 each
   speed <surface> <0..10>      animation speed (0 = frozen, 1 = normal)
   scale <surface> <0.05..10>   pattern size (1 = normal)
-  source <surface> pattern|image <file>|camera [name]|scene <scene>
+  source <surface> pattern|image <file>|video <file>|camera [name]|scene <scene>
                                what a surface shows: its pattern, a PNG or JPEG file
-                               (relative to the project's folder), a live camera
-                               (no name = the first camera found) or a trompe-l'oeil
-                               scene: window, tunnel, cubes, room or bricks
+                               (relative to the project's folder), an MP4 or MOV
+                               movie, a live camera (no name = the first camera
+                               found) or a trompe-l'oeil scene: window, tunnel,
+                               cubes, room or bricks
+  source <surface> silhouette [style]|follow-spot|footsteps|drawing
+                               effects that follow people; silhouette styles:
+                               liquid, echoes, neon, ripples, reveal, particles
+  video <surface> speed <0.1..4> | loop loop|once|pingpong
+  play|pause|restart <surface>, seek <surface> <seconds>
+                               video transport (live, not saved)
+  silhouette <surface> style|palette <name> | <setting> <0..1> | echo|outline|
+                     cutout|distort on|off | lines 1..3 | trail <0.3..3 s> |
+                     backdrop pattern|image <file>|video <file>
+                               settings: flow-speed flow-scale motion hue echo-fade
+                               thickness glow cycle wave-speed damping strength
+                               edge-glow amount size drift feather threshold
+  fx <surface> camera <name>|default | mirror|flip on|off | crop x0 y0 x1 y1 |
+               fit fill|stretch | space auto|picture|room | size|softness|
+               intensity|spacing|fade|brush|reach|hold <value> | at body|feet|head
+                               camera view and Follow spot / Footsteps / Drawable
+                               wall settings
+  clear <surface>              wipe a Drawable wall (live)
+  people                       list the people the cameras see (live)
+  learn-background [camera]    learn the empty room now (live)
+  tracking [camera] on|off     follow people in that camera's picture
+  pose [camera] on|off         body keypoints (heads, hands, feet) for that camera
+  simulate on|off [1..6] [motion]
+                               simulated people in the 3D room, seen by virtual
+                               cameras (mixed, walk, stand, wave, touch, crouch,
+                               jump, turn)
+  react-input <surface> movement|people|nearest
+                               what drives React: movement, people count or how
+                               close the nearest person is
+  follow-viewer <surface> on|off
+                               a scene follows the primary viewer's head
   scene <surface> depth|punch|light <value>
                                depth 0..1 (how deep the illusion goes), punch 0..1
                                (extra contrast for cheap projectors), light 0..360
@@ -255,6 +287,15 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                is accepted and shows in a virtual window for now)
   resolution <projector> <w> <h>  projector image size in pixels (64..8192)
   blackout on|off [projector]  black out every projector (or just one)
+  go                           the next cue (the first one before any has gone)
+  back                         the cue before the current one
+  cue <number>                 jump to that cue, e.g. cue 2.5
+  release                      stop the follow timers until the next go
+  cues                         list the cues (> marks the current one in a running show)
+  cue-record [number] [name]   record a cue from every surface's current look
+                               (no number: after the last cue)
+  cue-update <number>          record every surface's current look into that cue
+  cue-fade <number> <seconds>  how long that cue's fade takes (0..30, 0 = a cut)
   help                         this text
 
 agent commands:

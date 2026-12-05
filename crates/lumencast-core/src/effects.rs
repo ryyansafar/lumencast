@@ -145,7 +145,14 @@ pub struct CameraView {
 
 impl Default for CameraView {
     fn default() -> Self {
-        Self { camera: None, mirror: true, flip: false, crop: [0.0, 0.0, 1.0, 1.0], fit: ViewFit::Fill, space: FxSpace::Auto }
+        Self {
+            camera: None,
+            mirror: true,
+            flip: false,
+            crop: [0.0, 0.0, 1.0, 1.0],
+            fit: ViewFit::Fill,
+            space: FxSpace::Auto,
+        }
     }
 }
 
@@ -221,9 +228,12 @@ impl FxMapping {
             .filter(|c| c.pose.is_some())
             .and_then(|cal| Some((surface_room(project, surface.id)?, cal)));
         match room.and_then(|(r, cal)| Some((r, r.camera_homography(cal)?))) {
-            Some((r, to_camera)) => {
-                Self { to_camera, from_camera: to_camera.inverse(), room: Some(r), size: r.size().max(Vec2::splat(0.1)) }
-            }
+            Some((r, to_camera)) => Self {
+                to_camera,
+                from_camera: to_camera.inverse(),
+                room: Some(r),
+                size: r.size().max(Vec2::splat(0.1)),
+            },
             None => picture,
         }
     }
@@ -327,8 +337,15 @@ pub enum Palette {
 }
 
 impl Palette {
-    pub const ALL: [Palette; 7] =
-        [Palette::Neon, Palette::Aurora, Palette::Lava, Palette::Ocean, Palette::Rainbow, Palette::Mono, Palette::Surface];
+    pub const ALL: [Palette; 7] = [
+        Palette::Neon,
+        Palette::Aurora,
+        Palette::Lava,
+        Palette::Ocean,
+        Palette::Rainbow,
+        Palette::Mono,
+        Palette::Surface,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -561,7 +578,9 @@ impl SilhouetteFx {
             return Err(format!("{what} lines must be 1, 2 or 3, got {}", self.lines));
         }
         match &self.backdrop {
-            Backdrop::Image { path } => crate::source::check_image_path(path).map_err(|e| format!("{what} backdrop: {e}")),
+            Backdrop::Image { path } => {
+                crate::source::check_image_path(path).map_err(|e| format!("{what} backdrop: {e}"))
+            }
             Backdrop::Video { path } => check_video_path(path).map_err(|e| format!("{what} backdrop: {e}")),
             Backdrop::Pattern => Ok(()),
         }
@@ -573,7 +592,9 @@ impl SilhouetteFx {
             SilhouetteStyle::Liquid => &[("Speed", "flow-speed"), ("Scale", "flow-scale"), ("Motion boost", "motion")],
             SilhouetteStyle::Echoes => &[("Hue shift", "hue"), ("Fade", "echo-fade")],
             SilhouetteStyle::Neon => &[("Thickness", "thickness"), ("Glow", "glow"), ("Colour cycle", "cycle")],
-            SilhouetteStyle::Ripples => &[("Wave speed", "wave-speed"), ("Damping", "damping"), ("Strength", "strength")],
+            SilhouetteStyle::Ripples => {
+                &[("Wave speed", "wave-speed"), ("Damping", "damping"), ("Strength", "strength")]
+            }
             SilhouetteStyle::Reveal => &[("Edge glow", "edge-glow")],
             SilhouetteStyle::Particles => &[("Amount", "amount"), ("Size", "size"), ("Drift", "drift")],
         }
@@ -1068,7 +1089,8 @@ mod tests {
         let square = CameraView { mirror: false, ..CameraView::default() }.to_camera(1.0, 16.0 / 9.0);
         let left = map_point(&square, Vec2::ZERO).unwrap();
         assert!((left.x - (1.0 - 9.0 / 16.0) / 2.0).abs() < 1e-5 && left.y.abs() < 1e-6, "centre band: {left}");
-        let crop = CameraView { crop: [0.5, 0.0, 1.0, 1.0], fit: ViewFit::Stretch, flip: true, ..CameraView::default() };
+        let crop =
+            CameraView { crop: [0.5, 0.0, 1.0, 1.0], fit: ViewFit::Stretch, flip: true, ..CameraView::default() };
         let m = crop.to_camera(2.0, 16.0 / 9.0);
         assert!(map_point(&m, Vec2::new(0.0, 0.0)).unwrap().distance(Vec2::new(1.0, 1.0)) < 1e-6);
         assert!(CameraView { crop: [0.5, 0.0, 0.52, 1.0], ..CameraView::default() }.check("S1").is_err());

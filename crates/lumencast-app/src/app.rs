@@ -210,6 +210,8 @@ pub struct App {
     /// The pasteboard's change count when last read, and whether it held Lumencast surfaces.
     #[cfg(target_os = "macos")]
     pub(crate) pasteboard: (isize, bool),
+    /// Cue triggers from OSC, WebSocket, the phone remote and MIDI.
+    pub(crate) remote: crate::remote::Remote,
 }
 
 impl App {
@@ -267,6 +269,7 @@ impl App {
             native: None,
             #[cfg(target_os = "macos")]
             pasteboard: (-1, false),
+            remote: Default::default(),
         };
         app.note_file();
         app.files.recovery = autosave::find_recovery(app.st.path.as_deref(), &app.data_dir);
@@ -280,7 +283,7 @@ impl App {
     /// Hands camera pictures and movement to the renderer and points relative image paths at
     /// the project's folder. Call once per frame before rendering.
     fn feed_engine(&mut self, now: f64) {
-        self.engine.live = self.cameras.update(&self.st.project, now);
+        self.engine.live = self.cameras.update(&self.st.camera_project(), now);
         let root = self.st.path.as_deref().and_then(Path::parent);
         if self.engine.compositor.media.root.as_deref() != root {
             self.engine.set_media_root(root.map(Path::to_path_buf));
@@ -310,11 +313,12 @@ impl App {
         }
     }
 
-    /// Renders every projector output (with the global blackout applied).
+    /// Renders every projector output (with the cues' looks and fades and the global blackout).
     pub(crate) fn render_outputs(&mut self, with_room: bool) {
         let time = self.start.elapsed().as_secs_f32();
         let began = Instant::now();
-        let project = self.st.output_project();
+        let (project, layers) = self.st.output_frame();
+        self.engine.crossfades = lumencast_render::crossfades(&project, &layers);
         if let Some(status) = self.engine.render(&self.rs.device, &self.rs.queue, &project, time, with_room) {
             self.room_status = status.unwrap_or_else(|e| format!("Model error: {e}"));
         }
@@ -362,14 +366,19 @@ impl eframe::App for App {
             self.render_outputs(false);
             return;
         }
+        // Looks played by cues go into the project only while unlocked, before the lock's
+        // guard is taken (so the first frame after unlocking keeps the show's looks).
+        self.st.begin_cue_frame();
         // While locked, nothing in this frame may change the project (blackout aside): any
         // change found at the end of the frame is put back.
         let guard = self.st.locked().then(|| self.st.project.clone());
         self.menu_commands(&ctx);
         self.keys(&ctx);
+        self.cue_frame(&ctx, now);
         self.feed_engine(now);
 
-        let r = Regions::new(ui.max_rect());
+        let mut r = Regions::new(ui.max_rect());
+        let cue_dock = (self.st.view != View::Show && self.st.cues.panel_open).then(|| crate::cues_panel::dock(&mut r));
         self.top_bar(ui, r.top, now);
         if self.st.view == View::Show {
             self.show_view(ui, r.show, now);
@@ -379,6 +388,9 @@ impl eframe::App for App {
             self.hint_row(ui, r.hint);
             self.stage(ui, r.stage);
             self.bar_under_strip(ui, r.bar);
+            if let Some(dock) = cue_dock {
+                self.cues_dock(ui, dock);
+            }
         }
         self.bottom_bar(ui, r.bottom, now);
         if self.st.blackout {

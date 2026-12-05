@@ -193,7 +193,9 @@ impl App {
             engine.playground.target.resize(&gpu.device, ROOM_SNAPSHOT_SIZE);
         }
         let time = self.start.elapsed().as_secs_f32();
-        if let Some(Err(e)) = engine.render(&gpu.device, &gpu.queue, &self.session.project, time, room) {
+        let (project, layers) = self.session.output();
+        engine.crossfades = lumencast_render::crossfades(&project, &layers);
+        if let Some(Err(e)) = engine.render(&gpu.device, &gpu.queue, &project, time, room) {
             log::warn!("room model: {e}");
         }
         let rt = match target {
@@ -218,7 +220,9 @@ impl App {
         let (Some(gpu), Some(engine)) = (&self.gpu, &mut self.engine) else { return };
         if !self.frame_fresh {
             let time = self.start.elapsed().as_secs_f32();
-            if let Some(Err(e)) = engine.render(&gpu.device, &gpu.queue, &self.session.project, time, false) {
+            let (project, layers) = self.session.output();
+            engine.crossfades = lumencast_render::crossfades(&project, &layers);
+            if let Some(Err(e)) = engine.render(&gpu.device, &gpu.queue, &project, time, false) {
                 log::warn!("{e}");
             }
             self.frame_fresh = true;

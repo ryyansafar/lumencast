@@ -7,6 +7,8 @@
 //! shows a dim test card. The surface shader then warps the content onto the output with alpha
 //! blending. Masks come last, whatever the list order, as pure black. The surface pass uses 4x
 //! MSAA (resolved into the output) so slanted surface edges are smooth, not stair-stepped.
+//! A surface in a cue crossfade also renders its incoming look and is drawn mixing both (see
+//! [`crate::crossfade`]).
 
 use std::collections::HashMap;
 
@@ -14,6 +16,7 @@ use bytemuck::{Pod, Zeroable};
 use lumencast_core::surface::SCALE_MIN;
 use lumencast_core::{Pattern, Projector, ReactTarget, SourceKind, Surface};
 
+use crate::crossfade::{CrossfadePass, CrossfadeUniform, Crossfades};
 use crate::geometry::{output_to_content, triangulate};
 use crate::gpu::{self, DepthMode, PipelineDesc, RenderTarget, COLOR_FORMAT};
 use crate::media::{ImageStatus, LiveInputs, Media};
@@ -58,6 +61,8 @@ pub struct FrameInfo<'a> {
     pub time: f32,
     pub frame: u32,
     pub live: &'a LiveInputs,
+    /// Surfaces in a cue crossfade, with their incoming look.
+    pub crossfades: &'a Crossfades,
 }
 
 /// GPU resources owned by one surface; created on first use, dropped when the surface goes.
@@ -69,6 +74,8 @@ struct SurfaceGpu {
     surf_bind: wgpu::BindGroup,
     /// What `surf_bind` samples: `None` = the content texture, `Some(id)` = media texture `id`.
     bound: Option<u64>,
+    /// The texture `surf_bind` samples (for crossfades, which sample it too).
+    sample_view: wgpu::TextureView,
     media_uniform: wgpu::Buffer,
     /// Copies media texture `.0` into the content texture (the preview).
     media_bind: Option<(u64, wgpu::BindGroup)>,
@@ -83,16 +90,33 @@ struct SurfaceGpu {
     last_time: Option<f32>,
 }
 
-pub struct Compositor {
+/// The second set of GPU resources of a surface in a crossfade (its incoming look).
+struct LayerGpu {
+    gpu: SurfaceGpu,
+    uniform: wgpu::Buffer,
+    bind: Option<wgpu::BindGroup>,
+    /// The mix of the last frame it was drawn in.
+    mix: f32,
+}
+
+/// The passes that fill a surface's content texture.
+struct Passes {
     gen_pipeline: wgpu::RenderPipeline,
     gen_layout: wgpu::BindGroupLayout,
     scene_pass: ScenePass,
-    surf_pipeline: wgpu::RenderPipeline,
     surf_layout: wgpu::BindGroupLayout,
     media_pipeline: wgpu::RenderPipeline,
     media_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+}
+
+pub struct Compositor {
+    passes: Passes,
+    surf_pipeline: wgpu::RenderPipeline,
+    crossfade: CrossfadePass,
     surfaces: HashMap<u32, SurfaceGpu>,
+    /// Incoming looks of surfaces in a crossfade.
+    layers: HashMap<u32, LayerGpu>,
     /// MSAA sample count of the surface pass: [`MSAA_SAMPLES`], or 1 without support.
     samples: u32,
     /// Per projector: the multisampled texture the surface pass draws into, and its size.
@@ -154,7 +178,7 @@ impl Compositor {
                 module: &surf_module,
                 entries: ["vs_main", "fs_main"],
                 layout: &surf_layout,
-                buffers: &[Some(vertex_layout)],
+                buffers: &[Some(vertex_layout.clone())],
                 topology: wgpu::PrimitiveTopology::TriangleList,
                 depth: DepthMode::None,
                 format: COLOR_FORMAT,
@@ -164,15 +188,19 @@ impl Compositor {
             },
         );
         Self {
-            gen_pipeline,
-            gen_layout,
-            scene_pass: ScenePass::new(device),
+            passes: Passes {
+                gen_pipeline,
+                gen_layout,
+                scene_pass: ScenePass::new(device),
+                surf_layout,
+                media_pipeline,
+                media_layout,
+                sampler: gpu::linear_sampler(device),
+            },
             surf_pipeline,
-            surf_layout,
-            media_pipeline,
-            media_layout,
-            sampler: gpu::linear_sampler(device),
+            crossfade: CrossfadePass::new(device, vertex_layout, samples),
             surfaces: HashMap::new(),
+            layers: HashMap::new(),
             samples,
             msaa: HashMap::new(),
             media: Media::default(),
@@ -182,37 +210,6 @@ impl Compositor {
     /// MSAA samples per pixel used for surface edges (1 when the GPU has no support).
     pub fn samples(&self) -> u32 {
         self.samples
-    }
-
-    fn make_surface_gpu(&self, device: &wgpu::Device) -> SurfaceGpu {
-        let content = RenderTarget::new(device, CONTENT_SIZE, false);
-        let gen_uniform = gpu::uniform_buffer::<GenUniform>(device);
-        let gen_bind = gpu::bind_group(device, &self.gen_layout, &gen_uniform, None);
-        let surf_uniform = gpu::uniform_buffer::<SurfaceUniform>(device);
-        let surf_bind = gpu::bind_group(device, &self.surf_layout, &surf_uniform, Some((&content.view, &self.sampler)));
-        let vertices = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("surface vertices"),
-            size: (MAX_VERTS * 8) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let (scene_uniform, scene_bind) = self.scene_pass.uniforms(device);
-        SurfaceGpu {
-            content,
-            gen_uniform,
-            gen_bind,
-            surf_uniform,
-            surf_bind,
-            bound: None,
-            media_uniform: gpu::uniform_buffer::<MediaUniform>(device),
-            media_bind: None,
-            vertices,
-            vertex_count: 0,
-            scene_uniform,
-            scene_bind,
-            phase: 0.0,
-            last_time: None,
-        }
     }
 
     /// Content texture of a surface (for previews), if it has been rendered at least once. For
@@ -229,6 +226,25 @@ impl Compositor {
     /// Drops GPU resources of surfaces that no longer exist.
     pub fn retain(&mut self, alive: impl Fn(u32) -> bool) {
         self.surfaces.retain(|id, _| alive(*id));
+        self.layers.retain(|id, _| alive(*id));
+    }
+
+    /// Surfaces drawn with a second (incoming) look right now.
+    pub fn layer_count(&self) -> usize {
+        self.layers.len()
+    }
+
+    /// Ends the crossfades that are over: a surface whose fade finished (it was mostly the
+    /// incoming look) keeps the incoming look's resources, so its animation clock goes on; a
+    /// fade that was called off drops them. Call before rendering a frame.
+    pub fn retire_layers(&mut self, crossfades: &Crossfades) {
+        let done: Vec<u32> = self.layers.keys().copied().filter(|id| !crossfades.contains_key(id)).collect();
+        for id in done {
+            let Some(layer) = self.layers.remove(&id) else { continue };
+            if layer.mix >= 0.5 && self.surfaces.contains_key(&id) {
+                self.surfaces.insert(id, layer.gpu);
+            }
+        }
     }
 
     /// Drops the multisampled textures of projectors that no longer exist.
@@ -248,78 +264,52 @@ impl Compositor {
         info: &FrameInfo,
     ) {
         // Content in list order, then the masks (pure black, so their opacity does not count).
+        // A surface fading in from hidden is drawn too.
+        let shown = |s: &Surface| s.enabled && (s.is_mask() || s.opacity > 0.0);
+        let incoming = |s: &Surface| info.crossfades.get(&s.id).filter(|_| !s.is_mask());
         let visible: Vec<&Surface> = if projector.blackout {
             Vec::new()
         } else {
-            projector.draw_order().filter(|s| s.enabled && (s.is_mask() || s.opacity > 0.0)).collect()
+            projector.draw_order().filter(|s| shown(s) || incoming(s).is_some_and(|x| shown(&x.surface))).collect()
         };
+        let aspect = projector.aspect();
 
         for s in &visible {
             if !self.surfaces.contains_key(&s.id) {
-                let gpu = self.make_surface_gpu(device);
+                let gpu = self.passes.make_surface_gpu(device);
                 self.surfaces.insert(s.id, gpu);
             }
+            let g = self.surfaces.get_mut(&s.id).expect("inserted above");
             if s.is_mask() {
-                let g = self.surfaces.get_mut(&s.id).expect("inserted above");
                 write_surface(queue, g, s, 0.0, false);
                 continue;
             }
-            let picture = match &s.source.kind {
-                SourceKind::Pattern | SourceKind::Scene { .. } => None,
-                SourceKind::Image { path } => self.media.image(device, queue, path).map(|t| (t.id, t.view.clone())),
-                SourceKind::Camera { .. } => info.live.frames.get(&s.id).map(|f| {
-                    let t = self.media.camera(device, queue, f);
-                    (t.id, t.view.clone())
-                }),
+            let (brightness, mirror) =
+                self.passes.draw_content(device, queue, enc, &mut self.media, g, s, aspect, info);
+            write_surface(queue, g, s, brightness, mirror);
+            let Some(xf) = incoming(s) else { continue };
+            let layer = self.layers.entry(s.id).or_insert_with(|| LayerGpu {
+                gpu: self.passes.make_surface_gpu(device),
+                uniform: gpu::uniform_buffer::<CrossfadeUniform>(device),
+                bind: None,
+                mix: 0.0,
+            });
+            let b = &xf.surface;
+            let (b_brightness, b_mirror) =
+                self.passes.draw_content(device, queue, enc, &mut self.media, &mut layer.gpu, b, aspect, info);
+            let alpha = |s: &Surface| if s.enabled { s.opacity.clamp(0.0, 1.0) } else { 0.0 };
+            let flag = |m: bool| f32::from(u8::from(m));
+            let u = CrossfadeUniform {
+                inv_h: output_to_content(&s.shape).map_or([[0.0; 4]; 4], |h| h.to_gpu()),
+                a: [alpha(s), brightness.clamp(0.0, 1.0), flag(mirror), 0.0],
+                b: [alpha(b), b_brightness.clamp(0.0, 1.0), flag(b_mirror), 0.0],
+                mix: [xf.mix, 0.0, 0.0, 0.0],
             };
-            // While a new image loads, keep showing whatever picture the surface had.
-            let keep = picture.is_none()
-                && matches!(&s.source.kind, SourceKind::Image { path } if self.media.is_loading(path));
-            let g = self.surfaces.get_mut(&s.id).expect("inserted above");
-            let looks = Looks::of(s, info.live);
-            let mirror = picture.is_some() && matches!(s.source.kind, SourceKind::Camera { mirror: true, .. });
-            match &picture {
-                Some((id, view)) => {
-                    if g.bound != Some(*id) {
-                        let source = Some((view, &self.sampler));
-                        g.surf_bind = gpu::bind_group(device, &self.surf_layout, &g.surf_uniform, source);
-                        g.bound = Some(*id);
-                    }
-                    if g.media_bind.as_ref().map(|b| b.0) != Some(*id) {
-                        let source = Some((view, &self.sampler));
-                        g.media_bind =
-                            Some((*id, gpu::bind_group(device, &self.media_layout, &g.media_uniform, source)));
-                    }
-                    let params = [f32::from(u8::from(mirror)), 0.0, 0.0, 0.0];
-                    queue.write_buffer(&g.media_uniform, 0, bytemuck::bytes_of(&MediaUniform { params }));
-                    let bind = &g.media_bind.as_ref().expect("set above").1;
-                    let mut pass = gpu::begin_pass(enc, &g.content.view, None, Some(wgpu::Color::BLACK));
-                    pass.set_pipeline(&self.media_pipeline);
-                    pass.set_bind_group(0, bind, &[]);
-                    pass.draw(0..3, 0..1);
-                }
-                None if keep && g.bound.is_some() => {}
-                None => {
-                    if g.bound.is_some() {
-                        let source = Some((&g.content.view, &self.sampler));
-                        g.surf_bind = gpu::bind_group(device, &self.surf_layout, &g.surf_uniform, source);
-                        g.bound = None;
-                    }
-                    if let Some(scene) = looks.scene {
-                        let time = advance(g, info.time, looks.speed);
-                        let u = SceneUniform::new(s, projector.aspect(), scene, time, info.frame, CONTENT_SIZE);
-                        queue.write_buffer(&g.scene_uniform, 0, bytemuck::bytes_of(&u));
-                        self.scene_pass.draw(enc, &g.content.view, &g.scene_bind, scene.preset);
-                    } else {
-                        write_generator(queue, g, s, &looks, info);
-                        let mut pass = gpu::begin_pass(enc, &g.content.view, None, Some(wgpu::Color::BLACK));
-                        pass.set_pipeline(&self.gen_pipeline);
-                        pass.set_bind_group(0, &g.gen_bind, &[]);
-                        pass.draw(0..3, 0..1);
-                    }
-                }
-            }
-            write_surface(queue, g, s, looks.brightness, mirror);
+            queue.write_buffer(&layer.uniform, 0, bytemuck::bytes_of(&u));
+            let sampler = &self.passes.sampler;
+            layer.bind =
+                Some(self.crossfade.bind(device, &layer.uniform, &g.sample_view, &layer.gpu.sample_view, sampler));
+            layer.mix = xf.mix;
         }
 
         if self.samples > 1 && self.msaa.get(&projector.id).is_none_or(|(size, _)| *size != output.size) {
@@ -330,16 +320,132 @@ impl Compositor {
             Some((_, msaa)) => gpu::begin_resolve_pass(enc, msaa, &output.view, wgpu::Color::BLACK),
             None => gpu::begin_pass(enc, &output.view, None, Some(wgpu::Color::BLACK)),
         };
-        pass.set_pipeline(&self.surf_pipeline);
+        let mut mixing = None;
         for s in &visible {
             let g = &self.surfaces[&s.id];
             if g.vertex_count == 0 {
                 continue;
             }
-            pass.set_bind_group(0, &g.surf_bind, &[]);
+            let layer = incoming(s).and_then(|_| self.layers.get(&s.id)).and_then(|l| l.bind.as_ref());
+            if mixing != Some(layer.is_some()) {
+                pass.set_pipeline(if layer.is_some() { &self.crossfade.pipeline } else { &self.surf_pipeline });
+                mixing = Some(layer.is_some());
+            }
+            pass.set_bind_group(0, layer.unwrap_or(&g.surf_bind), &[]);
             pass.set_vertex_buffer(0, g.vertices.slice(..));
             pass.draw(0..g.vertex_count, 0..1);
         }
+    }
+}
+
+impl Passes {
+    fn make_surface_gpu(&self, device: &wgpu::Device) -> SurfaceGpu {
+        let content = RenderTarget::new(device, CONTENT_SIZE, false);
+        let gen_uniform = gpu::uniform_buffer::<GenUniform>(device);
+        let gen_bind = gpu::bind_group(device, &self.gen_layout, &gen_uniform, None);
+        let surf_uniform = gpu::uniform_buffer::<SurfaceUniform>(device);
+        let surf_bind = gpu::bind_group(device, &self.surf_layout, &surf_uniform, Some((&content.view, &self.sampler)));
+        let vertices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("surface vertices"),
+            size: (MAX_VERTS * 8) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let (scene_uniform, scene_bind) = self.scene_pass.uniforms(device);
+        let sample_view = content.view.clone();
+        SurfaceGpu {
+            content,
+            gen_uniform,
+            gen_bind,
+            surf_uniform,
+            surf_bind,
+            bound: None,
+            sample_view,
+            media_uniform: gpu::uniform_buffer::<MediaUniform>(device),
+            media_bind: None,
+            vertices,
+            vertex_count: 0,
+            scene_uniform,
+            scene_bind,
+            phase: 0.0,
+            last_time: None,
+        }
+    }
+
+    /// Fills `g`'s content texture with what `s` shows (or binds its picture) and returns the
+    /// brightness after React and whether the picture is mirrored.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_content(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        media: &mut Media,
+        g: &mut SurfaceGpu,
+        s: &Surface,
+        aspect: f32,
+        info: &FrameInfo,
+    ) -> (f32, bool) {
+        let picture = match &s.source.kind {
+            SourceKind::Pattern | SourceKind::Scene { .. } => None,
+            SourceKind::Video { .. }
+            | SourceKind::Silhouette(_)
+            | SourceKind::FollowSpot(_)
+            | SourceKind::Footsteps(_)
+            | SourceKind::Drawing(_) => None,
+            SourceKind::Image { path } => media.image(device, queue, path).map(|t| (t.id, t.view.clone())),
+            SourceKind::Camera { .. } => info.live.frames.get(&s.id).map(|f| {
+                let t = media.camera(device, queue, f);
+                (t.id, t.view.clone())
+            }),
+        };
+        // While a new image loads, keep showing whatever picture the surface had.
+        let keep = picture.is_none() && matches!(&s.source.kind, SourceKind::Image { path } if media.is_loading(path));
+        let looks = Looks::of(s, info.live);
+        let mirror = picture.is_some() && matches!(s.source.kind, SourceKind::Camera { mirror: true, .. });
+        match &picture {
+            Some((id, view)) => {
+                if g.bound != Some(*id) {
+                    let source = Some((view, &self.sampler));
+                    g.surf_bind = gpu::bind_group(device, &self.surf_layout, &g.surf_uniform, source);
+                    g.bound = Some(*id);
+                    g.sample_view = view.clone();
+                }
+                if g.media_bind.as_ref().map(|b| b.0) != Some(*id) {
+                    let source = Some((view, &self.sampler));
+                    g.media_bind = Some((*id, gpu::bind_group(device, &self.media_layout, &g.media_uniform, source)));
+                }
+                let params = [f32::from(u8::from(mirror)), 0.0, 0.0, 0.0];
+                queue.write_buffer(&g.media_uniform, 0, bytemuck::bytes_of(&MediaUniform { params }));
+                let bind = &g.media_bind.as_ref().expect("set above").1;
+                let mut pass = gpu::begin_pass(enc, &g.content.view, None, Some(wgpu::Color::BLACK));
+                pass.set_pipeline(&self.media_pipeline);
+                pass.set_bind_group(0, bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            None if keep && g.bound.is_some() => {}
+            None => {
+                if g.bound.is_some() {
+                    let source = Some((&g.content.view, &self.sampler));
+                    g.surf_bind = gpu::bind_group(device, &self.surf_layout, &g.surf_uniform, source);
+                    g.bound = None;
+                    g.sample_view = g.content.view.clone();
+                }
+                if let Some(scene) = looks.scene {
+                    let time = advance(g, info.time, looks.speed);
+                    let u = SceneUniform::new(s, aspect, scene, time, info.frame, CONTENT_SIZE);
+                    queue.write_buffer(&g.scene_uniform, 0, bytemuck::bytes_of(&u));
+                    self.scene_pass.draw(enc, &g.content.view, &g.scene_bind, scene.preset);
+                } else {
+                    write_generator(queue, g, s, &looks, info);
+                    let mut pass = gpu::begin_pass(enc, &g.content.view, None, Some(wgpu::Color::BLACK));
+                    pass.set_pipeline(&self.gen_pipeline);
+                    pass.set_bind_group(0, &g.gen_bind, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+            }
+        }
+        (looks.brightness, mirror)
     }
 }
 

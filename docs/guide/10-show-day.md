@@ -2,7 +2,7 @@
 
 Everything that keeps a show safe: the locked Show view, Blackout, autosave, backups, recovery, a printable checklist, and what to do when something goes wrong.
 
-Contents: [Show view](#the-show-view-lock) · [Blackout](#blackout) · [Autosave, backups, recovery](#autosave-backups-and-recovery) · [Revert calibration](#revert-calibration) · [Health](#health) · [Checklist](#pre-show-checklist) · [Runbook](#something-went-wrong-runbook)
+Contents: [Show view](#the-show-view-lock) · [Cues in the show](#cues-in-the-show) · [Blackout](#blackout) · [Autosave, backups, recovery](#autosave-backups-and-recovery) · [Revert calibration](#revert-calibration) · [Health](#health) · [Checklist](#pre-show-checklist) · [Runbook](#something-went-wrong-runbook)
 
 ## The Show view (lock)
 
@@ -14,13 +14,23 @@ Show is a locked screen for the performance. Nothing can be changed by accident,
 
 **What is locked:** editing of any kind, Delete, drawing, Undo and Redo, **Open…**, **New**, **Backups…**, drag and drop, the command field, and the **Settings…** window. Pressing **Esc** on a projector's output does nothing, and its window cannot be closed. Trying a locked action shows "The show is locked. Hold Unlock (or press ⌘L) to make changes." in the bottom bar. If you close the editor window, Lumencast asks **Stop the show and quit?** with **Keep running** and **Quit**.
 
-**What still works:** **Blackout** (button, **B**, **⌘B**), looking at the thumbnails, and saving with **⌘S**. Saving is safe while locked: it writes only the project file and changes nothing on the projectors. **Settings…** is disabled.
+**What still works:** **Blackout** (button, **B**, **⌘B**), the cues (**GO** with **Space**, **Back** with **⇧Space**, typing a cue number and **Enter**), looking at the thumbnails, and saving with **⌘S**. Saving is safe while locked: it writes only the project file and changes nothing on the projectors. **Settings…** is disabled.
 
 **Leave:** hold **Hold to unlock** for about a second (a ring fills), or press **⌘L**. You return to the Map view. ⌘L also works while one of the projector windows has the keyboard.
 
 ![The locked Show view](../../design/screenshots/10_show_locked.png)
 
-Other programs that control Lumencast (the command line's `send`, MCP) can only read, take snapshots and use Blackout while the show is locked. The bottom bar says "Agents: read-only". See [Agents and MCP](12-ai-agents-mcp.md).
+Other programs that control Lumencast (the command line's `send`, MCP) can only read, take snapshots, use Blackout and play cues (`go`, `back`, `cue 2`, `release`) while the show is locked. The bottom bar says "Agents: read-only". See [Agents and MCP](12-ai-agents-mcp.md).
+
+## Cues in the show
+
+With cues in the project ([Cues](14-cues.md)), the Show view has a cue column right of the thumbnails: the current cue's number, name and notes, the fade's progress, a follow countdown, the next cue, and big **GO** and **Back** buttons.
+
+- **Space** (or **GO**): the next cue. **⇧Space** (or **Back**): the cue before.
+- Type a cue number and press **Enter** to jump; **Backspace** removes a digit, **Esc** cancels. Backspace never fires a cue.
+- Blackout (B, ⌘B) works on top of any cue, instantly.
+- Remote GO: OSC, WebSocket, a MIDI controller or the phone remote, set up in **Settings** before you lock ([Cues](14-cues.md#osc-and-websocket)).
+- The show never changes the project. When you unlock, the looks the show reached are written in as one undo step, so the outputs stay as they are.
 
 ## Blackout
 
@@ -79,6 +89,7 @@ Print this page or copy this list.
 - [ ] Each projector shows `· matches display` in its output popover.
 - [ ] Run the whole show from the **app bundle** on the show computer (macOS) and accept the camera prompt there.
 - [ ] Pictures used by surfaces are in the project's folder, and Look shows no "can't be found".
+- [ ] Cues recorded in show order, each with a name, a fade time and notes for the operator. Run the whole list once with **GO** in the Show view.
 - [ ] A copy of the whole project folder is on a USB stick and a second computer.
 
 **At the venue**
@@ -90,11 +101,13 @@ Print this page or copy this list.
 - [ ] Re-check each surface's corners against the wall with **Guides on projector** on. Turn guides off (**G**) to see the result.
 - [ ] Walk in front of the camera; the meter and the wall react as expected.
 - [ ] Press **BLACKOUT** and press it again. Test **B** with the main window in front.
+- [ ] If you use a remote: the MIDI controller says "connected" in **Settings ▸ MIDI** and its GO key works; the phone remote's dot is green and GO works from the phone. Turn off the remotes you do not use.
+- [ ] Jump back to the first cue (type its number, Enter), or fire it from the Cues panel.
 - [ ] **Save** (⌘S) and check the button reads **Saved**.
 
 **Just before the doors open**
 
-- [ ] Press **Show**. Check each thumbnail says `LIVE` (or the state you expect).
+- [ ] Press **Show**. Check each thumbnail says `LIVE` (or the state you expect), and the cue column shows the cue you want to start on and the right **NEXT**.
 - [ ] Know where the Blackout key is and who presses it.
 - [ ] Keep a second window or sheet with this runbook open.
 
@@ -132,6 +145,17 @@ Stay calm. If the picture is wrong or embarrassing, press **B** first. You can b
 ### The picture is on the wrong display
 
 Unlock, open the chip and under **Send to** choose the right display. If the projector picture covers your laptop instead, press **Esc** twice within 2 seconds on it (unlocked): the first Esc only leaves full screen, the second moves it to a preview window. See [Troubleshooting](troubleshooting.md#output-on-the-wrong-screen).
+
+### The wrong cue went
+
+- Press **⇧Space** (Back) to return to the cue before, or type the right cue's number and press **Enter**. Each fades with its own fade time.
+- If a follow timer keeps moving on, choose **Output ▸ Release Follow Timers** (it works in Show); the next GO starts the timers again.
+- If the look itself is wrong, press **B**, unlock, fix the looks, **Update** the cue, and lock again.
+
+### A remote stopped working
+
+- MIDI: Settings shows "… was unplugged; waiting for it to come back". Replug it; it reconnects within two seconds. Meanwhile use **Space**.
+- Phone: the dot at the top of the page turns amber. Check the phone is on the same Wi-Fi; the page reconnects by itself. Meanwhile use **Space**.
 
 ### Corners are off after a knock
 

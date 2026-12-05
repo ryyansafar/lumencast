@@ -22,7 +22,7 @@ If both the camera and the projector are fully calibrated against the room ([Cal
 2. Click the projector's chip in the Outputs strip. Under **People**, click **Align webcam to projector…** (with a virtual or other camera chosen it says **Align camera to projector…**).
 3. The projector goes black and shows 9 dots, one at a time (about 10 seconds). Keep people out of the picture meanwhile. The window shows the camera picture with every dot found: `Dot 4 of 9 · found 4`.
 4. It ends with, for example, `Aligned with 9 of 9 dots: 1.2 px error (good)`. Under 3 px is good, up to 8 px usable; more than that, try again. If dots are missed (`Found only 3 of 9 dots`), point the camera at the projection, dim the room and press **Retry**.
-5. If the dots are never found (a very bright room, a camera that keeps changing its exposure), click **Click 4 corners instead**: the projector shows four numbered targets; click each in the camera picture.
+5. If the dots are never found (a very bright room, a camera that keeps changing its exposure), click **Click 4 corners instead**: the projector shows four numbered targets; click each in the camera picture. Or click **Touch the dots**: the projector shows numbered targets and someone touches each with a hand, holding still for a second (see [Draw on the wall](16-draw-on-the-wall.md#touch-the-dots)); it works from any camera angle.
 6. Switch on **Don't light people**. Walk into the light: the projector should go black on you, with a margin.
 7. Check **Health**: it says nothing about the people mask when all is well.
 

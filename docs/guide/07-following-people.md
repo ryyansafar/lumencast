@@ -40,7 +40,7 @@ All four are in Look under **People**; every setting is listed in [Looks](05-loo
 - **Silhouette**: six styles (Liquid colour, Rainbow echoes, Neon outline, Ripples, Reveal / cut-out, Particles) with palettes, plus an optional echo trail and outline over any style. Reveal shows the surface's pattern, an image or a video only inside (or outside) the people.
 - **Follow spot**: a soft light circle on every person.
 - **Footsteps**: prints every so many centimetres walked, pointing the way the person walks, left and right in turn, fading.
-- **Drawable wall**: hold a hand still over the surface for 0.3 s and it paints until the hand leaves the surface. With a calibrated camera, a hand within 12 cm of the wall paints. **Clear drawing** (or `clear 1`) wipes it.
+- **Drawable wall**: hold a hand still over the surface for 0.3 s and it paints until the hand leaves the surface. With a calibrated camera, a hand within 12 cm of the wall paints. **Clear drawing** (or `clear 1`) wipes it. For a drawing workshop choose a **Drawing camera** (often one close to the wall) and **Touch the dots** to align it: then only that camera's hands draw, exactly under the fingertips from any angle, several people at once, with a cursor ring for every hand. See [Draw on the wall](16-draw-on-the-wall.md).
 
 | **Rainbow echoes** | **Follow spot** | **Footsteps** |
 |---|---|---|

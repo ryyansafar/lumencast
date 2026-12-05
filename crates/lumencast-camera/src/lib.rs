@@ -6,7 +6,9 @@
 //! consecutive pictures into a 0..1 movement level. Capture uses `nokhwa` (AVFoundation on macOS,
 //! Media Foundation on Windows, V4L2 on Linux). Network cameras (MJPEG over HTTP from an
 //! ESP32-CAM or a phone app, or a still-picture address) work the same way: pass an
-//! `http://` address instead of a camera name, or a [`CameraSpec`]. No GPU or UI code here.
+//! `http://` address instead of a camera name, or a [`CameraSpec`]. Phones sending pictures to
+//! the editor's phone camera page are cameras called `phone:<name>` ([`phone`]). No GPU or UI
+//! code here.
 
 mod capture;
 mod convert;
@@ -16,6 +18,7 @@ mod mjpeg;
 pub mod motion;
 mod network;
 mod permission;
+pub mod phone;
 pub mod tags;
 
 use std::sync::Arc;
@@ -25,6 +28,7 @@ pub use capture::{choose_format, pick_device, Camera, RETRY, WANTED};
 pub use hub::{describe, CameraHub};
 pub use network::{is_url, CameraSpec, NetOptions};
 pub use permission::{open_privacy_settings, permission, request_permission, Permission};
+pub use phone::{phone_key, phone_name, phone_senders, push_phone_frame, PhoneSender, PHONE_CAMERA, PHONE_STALE};
 
 /// What a camera is doing, for the editor and health checks.
 #[derive(Clone, Debug, Default, PartialEq)]

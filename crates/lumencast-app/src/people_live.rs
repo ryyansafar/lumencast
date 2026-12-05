@@ -23,7 +23,18 @@ impl App {
                     ))
                 }
             }
-            PeopleCmd::Clear { id } => Err(format!("surface {id} is not a Drawable wall")),
+            PeopleCmd::Clear { id } => {
+                let is_drawing = self
+                    .st
+                    .project
+                    .surface(*id)
+                    .is_some_and(|s| matches!(s.source.kind, lumencast_core::SourceKind::Drawing(_)));
+                if !is_drawing {
+                    return Err(format!("surface {id} is not a Drawable wall"));
+                }
+                self.engine.compositor.clear_drawing(*id);
+                Ok(format!("cleared the drawing on surface {id}"))
+            }
             _ => Err("not a live command".into()),
         }
     }

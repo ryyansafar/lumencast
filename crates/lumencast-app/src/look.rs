@@ -216,7 +216,7 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, preview: Option<egui::Textu
         }
         "Camera" => source_ui::camera_controls(ui, &mut s, env),
         "Scene" => scene_ui::controls(ui, &mut s, aspect, &mixed),
-        "People" => crate::people_ui::controls(ui, &mut s, env),
+        "People" => crate::people_ui::controls(ui, &mut s, env, project_dir),
         _ => {
             widgets::labelled(ui, "Pattern", |ui| {
                 let shown = if mixed.contains(&"Pattern") { "Mixed" } else { s.source.pattern.label() };

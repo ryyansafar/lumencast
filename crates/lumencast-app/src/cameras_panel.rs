@@ -129,14 +129,16 @@ impl App {
                         );
                     }
                     if let Some(big) = self.ui.cameras.big.clone().filter(|b| keys.contains(b)) {
-                        self.camera_tile(ui, &big, 2.0 * TILE_W + GAP_8);
+                        ui.push_id("big", |ui| self.camera_tile(ui, &big, 2.0 * TILE_W + GAP_8));
                         ui.add_space(GAP_8);
                     }
                     ui.horizontal_wrapped(|ui| {
                         for key in &keys {
-                            ui.vertical(|ui| {
-                                ui.set_width(TILE_W);
-                                self.camera_tile(ui, key, TILE_W);
+                            ui.push_id(("tile", key), |ui| {
+                                ui.vertical(|ui| {
+                                    ui.set_width(TILE_W);
+                                    self.camera_tile(ui, key, TILE_W);
+                                });
                             });
                         }
                     });

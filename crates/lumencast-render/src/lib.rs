@@ -11,6 +11,7 @@ mod guide_pass;
 mod guide_shapes;
 pub mod guides;
 pub mod media;
+pub mod people_fx;
 pub mod playground;
 pub mod projector_model;
 pub mod raycast;

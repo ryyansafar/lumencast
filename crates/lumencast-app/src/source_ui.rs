@@ -21,11 +21,25 @@ pub struct SourceEnv<'a> {
     pub video: Option<lumencast_render::VideoStatus>,
     /// Play, pause or seek asked for this frame (live, carried out by the caller).
     pub transport: Option<crate::video_ui::Transport>,
+    /// A live people action asked for this frame (carried out by the caller).
+    pub people_action: Option<crate::people_ui::PeopleAction>,
+    /// The cameras people can be watched with (besides the connected webcams).
+    pub people_cameras: Vec<Option<String>>,
+    /// One line about how the selected people source sees people right now.
+    pub people_status: Option<String>,
 }
 
 impl<'a> SourceEnv<'a> {
     pub fn new(cameras: &'a mut Cameras) -> Self {
-        Self { cameras, image: None, video: None, transport: None }
+        Self {
+            cameras,
+            image: None,
+            video: None,
+            transport: None,
+            people_action: None,
+            people_cameras: Vec::new(),
+            people_status: None,
+        }
     }
 }
 

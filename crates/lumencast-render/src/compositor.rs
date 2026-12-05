@@ -63,6 +63,8 @@ pub struct FrameInfo<'a> {
     pub live: &'a LiveInputs,
     /// Surfaces in a cue crossfade, with their incoming look.
     pub crossfades: &'a Crossfades,
+    /// The whole project (people effects place surfaces in the room).
+    pub project: &'a lumencast_core::Project,
 }
 
 /// GPU resources owned by one surface; created on first use, dropped when the surface goes.
@@ -88,6 +90,8 @@ struct SurfaceGpu {
     /// the same.
     phase: f64,
     last_time: Option<f32>,
+    /// What a people source keeps between frames.
+    fx: Option<Box<crate::people_fx::FxState>>,
 }
 
 /// The second set of GPU resources of a surface in a crossfade (its incoming look).
@@ -108,6 +112,7 @@ struct Passes {
     media_pipeline: wgpu::RenderPipeline,
     media_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    people: crate::people_fx::PeoplePass,
 }
 
 pub struct Compositor {
@@ -196,6 +201,7 @@ impl Compositor {
                 media_pipeline,
                 media_layout,
                 sampler: gpu::linear_sampler(device),
+                people: crate::people_fx::PeoplePass::new(device),
             },
             surf_pipeline,
             crossfade: CrossfadePass::new(device, vertex_layout, samples),
@@ -210,6 +216,11 @@ impl Compositor {
     /// MSAA samples per pixel used for surface edges (1 when the GPU has no support).
     pub fn samples(&self) -> u32 {
         self.samples
+    }
+
+    /// The content render target of a surface (to save what a Drawable wall shows).
+    pub fn content(&self, id: u32) -> Option<&RenderTarget> {
+        self.surfaces.get(&id).map(|s| &s.content)
     }
 
     /// Content texture of a surface (for previews), if it has been rendered at least once. For
@@ -245,6 +256,23 @@ impl Compositor {
                 self.surfaces.insert(id, layer.gpu);
             }
         }
+    }
+
+    /// Wipes the strokes of a Drawable wall. False if the surface has none.
+    pub fn clear_drawing(&mut self, id: u32) -> bool {
+        let mut cleared = false;
+        for g in [self.surfaces.get_mut(&id), self.layers.get_mut(&id).map(|l| &mut l.gpu)].into_iter().flatten() {
+            if let Some(fx) = g.fx.as_mut() {
+                fx.drawing.clear();
+                cleared = true;
+            }
+        }
+        cleared
+    }
+
+    /// The strokes painted on a Drawable wall this session (content coordinates).
+    pub fn drawing_strokes(&self, id: u32) -> Vec<lumencast_core::effects::Stroke> {
+        self.surfaces.get(&id).and_then(|g| g.fx.as_ref()).map(|fx| fx.drawing.strokes().to_vec()).unwrap_or_default()
     }
 
     /// Drops the multisampled textures of projectors that no longer exist.
@@ -369,6 +397,7 @@ impl Passes {
             scene_bind,
             phase: 0.0,
             last_time: None,
+            fx: None,
         }
     }
 
@@ -386,6 +415,11 @@ impl Passes {
         aspect: f32,
         info: &FrameInfo,
     ) -> (f32, bool) {
+        if s.source.kind.follows_people() {
+            let looks = Looks::of(s, info.live);
+            self.draw_people(device, queue, enc, media, g, s, info);
+            return (looks.brightness, false);
+        }
         let picture = match &s.source.kind {
             SourceKind::Pattern | SourceKind::Scene { .. } => None,
             SourceKind::Video { path, loop_mode, speed } => {
@@ -455,6 +489,68 @@ impl Passes {
             }
         }
         (looks.brightness, mirror)
+    }
+}
+
+impl Passes {
+    /// Draws a people source into `g`'s content texture (with its backdrop, if it has one).
+    #[allow(clippy::too_many_arguments)]
+    fn draw_people(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        media: &mut Media,
+        g: &mut SurfaceGpu,
+        s: &Surface,
+        info: &FrameInfo,
+    ) {
+        use lumencast_core::effects::{Backdrop, VideoLoop};
+        if g.bound.is_some() {
+            let source = Some((&g.content.view, &self.sampler));
+            g.surf_bind = gpu::bind_group(device, &self.surf_layout, &g.surf_uniform, source);
+            g.bound = None;
+            g.sample_view = g.content.view.clone();
+        }
+        let backdrop = match &s.source.kind {
+            SourceKind::Silhouette(fx) => match &fx.backdrop {
+                Backdrop::Image { path } => media.image(device, queue, path).map(|t| t.view.clone()),
+                Backdrop::Video { path } => {
+                    media.video(device, queue, path, VideoLoop::Loop, 1.0, info.time).map(|t| t.view.clone())
+                }
+                Backdrop::Pattern => None,
+            },
+            _ => None,
+        };
+        let st = g.fx.get_or_insert_with(|| Box::new(self.people.state(device)));
+        if crate::people_fx::FxState::wants_pattern_backdrop(s) {
+            let target = st.backdrop.get_or_insert_with(|| RenderTarget::new(device, CONTENT_SIZE, false));
+            let src = &s.source;
+            let gen = GenUniform {
+                time: info.time * src.speed,
+                frame: info.frame,
+                resolution: [CONTENT_SIZE[0] as f32, CONTENT_SIZE[1] as f32],
+                color_a: [src.color_a[0], src.color_a[1], src.color_a[2], 1.0],
+                color_b: [src.color_b[0], src.color_b[1], src.color_b[2], 1.0],
+                mode: src.pattern.shader_index(),
+                speed: 1.0,
+                scale: src.scale,
+                gain: 1.0,
+            };
+            queue.write_buffer(&g.gen_uniform, 0, bytemuck::bytes_of(&gen));
+            let mut pass = gpu::begin_pass(enc, &target.view, None, Some(wgpu::Color::BLACK));
+            pass.set_pipeline(&self.gen_pipeline);
+            pass.set_bind_group(0, &g.gen_bind, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        let input = crate::people_fx::FxInput {
+            project: info.project,
+            people: &info.live.people,
+            time: f64::from(info.time),
+            brightness: 1.0,
+            backdrop: backdrop.as_ref(),
+        };
+        self.people.draw(device, queue, enc, st, s, &input, &g.content.view);
     }
 }
 

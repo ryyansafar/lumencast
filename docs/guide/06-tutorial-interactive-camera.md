@@ -6,7 +6,7 @@ You need: the wall from [Tutorial: your first wall](02-tutorial-first-wall.md) (
 
 Contents: [1 Turn it on](#1-turn-on-react-to-movement) · [2 Choose what changes](#2-choose-what-movement-changes) · [3 Tune](#3-tune-sensitivity-and-rest-level) · [4 Place the camera](#4-place-the-camera) · [5 Latency](#5-latency) · [6 Magic mirror](#6-a-live-camera-magic-mirror) · [Limits](#what-this-does-not-do)
 
-How it works: Lumencast shrinks each camera picture to a tiny grey thumbnail and measures how much it changed since the last one. That one number, from 0 (nothing moves) to 1 (a lot moves), is the **movement level**. It rises fast and falls more slowly, so effects feel smooth, and it ignores the steady graininess of a cheap webcam, so a still room reads as zero. It does not track individual people. For that, see [Following people](07-following-people.md).
+How it works: Lumencast shrinks each camera picture to a tiny grey thumbnail and measures how much it changed since the last one. That one number, from 0 (nothing moves) to 1 (a lot moves), is the **movement level**. It rises fast and falls more slowly, so effects feel smooth, and it ignores the steady graininess of a cheap webcam, so a still room reads as zero. It does not track individual people. For that, see [Following people](07-following-people.md), now in the app.
 
 ## 1. Turn on React to movement
 
@@ -66,7 +66,7 @@ Remember step 4 of placement: a camera that sees its own mirror makes an endless
 
 ## What this does not do
 
-- It does not know where a person is, how many there are, or who is who. That is the planned [Following people](07-following-people.md) feature.
+- React to movement does not know where a person is. For effects that follow each person (silhouettes, follow spots, footprints, a drawable wall) see [Following people](07-following-people.md); `react-input 1 people` or `react-input 1 nearest` makes React follow the number of people or the nearest one.
 - It does not read gestures.
 - It only runs while the editor is open. `lumencast-cli render` shows a camera surface as a dim test card and holds a reacting surface at its rest level; the live player (`lumencast-cli run`) supports cameras.
 

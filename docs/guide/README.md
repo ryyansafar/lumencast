@@ -1,6 +1,6 @@
 # Lumencast user guide
 
-Lumencast is a free, open-source projection mapping app for macOS, Windows and Linux. You draw shapes (called surfaces) over the picture a projector sends to a wall or an object, drag their corners until the light fits the real thing, and choose what each surface shows: a pattern, an image, or a live webcam picture. A surface can also react to movement the camera sees.
+Lumencast is a free, open-source projection mapping app for macOS, Windows and Linux. You draw shapes (called surfaces) over the picture a projector sends to a wall or an object, drag their corners until the light fits the real thing, and choose what each surface shows: a pattern, an image, a video, a live webcam picture, or effects that follow the people a camera sees. A surface can also react to movement the camera sees.
 
 This guide is for people with a projector, a laptop and a show to put on: VJs, students, theatre and installation makers. It assumes you have never mapped before.
 
@@ -14,16 +14,16 @@ Every page marks features like this:
 | **Coming before the show** | Planned for the 15 Dec 2026 show. Not in the app yet. The wording of labels may change. |
 | **Later** | On the roadmap, not planned for the show. |
 
-**Coming before the show:** effects that follow people, with camera calibration.
+**Coming before the show:** camera calibration against the room (people effects work without it in camera-picture mode).
 
-**Later:** video playback, Spout / Syphon / NDI, OSC, installers.
+**Later:** Spout / Syphon / NDI, installers.
 
 ## Start here
 
 Pick the line that matches you.
 
 - **I have a projector and want a wall mapped today.** Read [Install and first run](01-install-and-first-run.md), then do the [tutorial: your first wall](02-tutorial-first-wall.md).
-- **I want the wall to react to the audience.** Do the first-wall tutorial, then [Tutorial: react to the audience with the camera](06-tutorial-interactive-camera.md). Then read [Following people](07-following-people.md) to see what is coming.
+- **I want the wall to react to the audience.** Do the first-wall tutorial, then [Tutorial: react to the audience with the camera](06-tutorial-interactive-camera.md). Then read [Following people](07-following-people.md) for silhouettes, follow spots, footprints and the drawable wall.
 - **I want depth illusions (a hole in the wall, a window into space).** Read [Trompe-l'œil](08-trompe-loeil.md).
 - **I have no projector.** Open Lumencast, choose "This screen", and practise in a preview window or the [3D practice room](09-3d-practice-room.md).
 - **It is show day.** Go straight to [Show day](10-show-day.md). Print its checklist.
@@ -39,9 +39,9 @@ Pick the line that matches you.
 | [02 Tutorial: your first wall](02-tutorial-first-wall.md) | From nothing to a mapped wall in about ten minutes. |
 | [03 Projectors and outputs](03-projectors-and-outputs.md) | The outputs strip, Live and Missing states, preview windows, several projectors, resolution, unplugged displays, AirPlay versus a cable. |
 | [04 Surfaces](04-surfaces.md) | Rectangle, Draw shape, Mask, editing points and edges, the transform box, nudging, what the projector shows while you work (guide highlights, Guide size), selection and menus, duplicate, hide, lock, rename, order. |
-| [05 Looks](05-looks.md) | What a surface shows: patterns, images, the camera, brightness. |
+| [05 Looks](05-looks.md) | What a surface shows: patterns, images, videos, the camera, scenes, people effects, brightness. |
 | [06 Tutorial: react to the audience](06-tutorial-interactive-camera.md) | React to movement, sensitivity, rest level, camera placement, a live "magic mirror". |
-| [07 Following people](07-following-people.md) | The tracking engine and the planned workflow. Coming. |
+| [07 Following people](07-following-people.md) | The Cameras panel, Silhouette, Follow spot, Footsteps, Drawable wall, simulated people and testing with one webcam. |
 | [08 Trompe-l'œil](08-trompe-loeil.md) | Scene sources, the viewer and wall size, presets, masks and checking the sweet spot in the room. |
 | [09 The 3D practice room](09-3d-practice-room.md) | Rehearse without a projector, place virtual projectors, edit in 3D. |
 | [10 Show day](10-show-day.md) | The locked Show view, Blackout, autosave, backups, recovery, checklist and runbook. |

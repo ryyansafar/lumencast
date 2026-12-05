@@ -77,6 +77,6 @@ The people-following engine is still **coming before the show** and is not conne
 - **Real geometry.** Wrong wall size gives wrong depth, rarely something that looks broken.
 - **Brightness.** Test on the real projector, in the real room light.
 - **Several viewers.** There is one sweet spot. Choose illusions that fail softly.
-- **Video content from other tools** (for example from a 3D program, rendered from the sweet spot) needs video playback, which is **Later**.
+- **Video content from other tools** (for example from a 3D program, rendered from the sweet spot) can be played with the [Video source](05-looks.md#video).
 
 Next: [The 3D practice room](09-3d-practice-room.md).

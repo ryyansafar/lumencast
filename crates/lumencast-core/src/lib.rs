@@ -22,6 +22,7 @@ pub mod effects;
 pub mod error;
 pub mod hand_tip;
 pub mod homography;
+pub mod light_model;
 pub mod people;
 pub mod people_events;
 pub mod people_mask;
@@ -29,6 +30,9 @@ pub mod people_mask_fx;
 pub mod people_setup;
 pub mod people_sim;
 pub mod project;
+pub mod projection_subtract;
+#[cfg(test)]
+pub(crate) mod projection_testkit;
 pub mod sample;
 pub mod scene;
 pub mod shadow_outline;

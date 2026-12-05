@@ -135,7 +135,16 @@ fn blackout_keys_and_unlock_work_in_every_view() {
     h.run_steps(1);
     assert!(h.state().st.blackout, "B blacks out");
     key(&h, Key::Num3, Modifiers::NONE);
-    h.run_steps(1);
+    h.run_steps(2);
+    assert_eq!(h.state().st.view, View::Map, "an untitled project asks before going live");
+    assert!(h.state().show.save_prompt);
+    h.get_by_label("Cancel").click();
+    h.run_steps(2);
+    assert_eq!(h.state().st.view, View::Map, "Cancel stays in the editor");
+    key(&h, Key::Num3, Modifiers::NONE);
+    h.run_steps(2);
+    h.get_by_label("Go live anyway").click();
+    h.run_steps(2);
     assert_eq!(h.state().st.view, View::Show, "3 enters Show");
     key(&h, Key::B, Modifiers::COMMAND);
     h.run_steps(1);

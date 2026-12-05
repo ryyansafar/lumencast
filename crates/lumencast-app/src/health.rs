@@ -40,6 +40,43 @@ pub struct Input<'a> {
     pub missing_cameras: Vec<(String, u32)>,
     pub unsaved_minutes: Option<u64>,
     pub autosave_error: Option<&'a str>,
+    /// The locked Show view: every output that is not on a projector is a warning there.
+    pub show: bool,
+    /// Blackout for every output (the Blackout button), and projectors blacked out on their own.
+    pub blackout: bool,
+    /// Outputs that are not on a projector: a preview window (open or closed) or the 3D room.
+    pub outputs: Vec<OutputNote>,
+    /// The project has no file yet (`Untitled`), and whether it has unsaved changes.
+    pub untitled: bool,
+    pub dirty: bool,
+}
+
+/// Where an output goes when it is not a connected projector.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputIssue {
+    /// A preview window on this screen.
+    PreviewOnly,
+    /// A preview window that was closed: the image goes nowhere.
+    PreviewClosed,
+    /// Only the 3D practice room.
+    RoomOnly,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutputNote {
+    /// `P2 Wall`.
+    pub label: String,
+    pub issue: OutputIssue,
+}
+
+/// `P2 Wall: preview window closed, not on any projector`.
+pub fn output_text(note: &OutputNote) -> String {
+    let what = match note.issue {
+        OutputIssue::PreviewOnly => "only in a preview window, not on a projector",
+        OutputIssue::PreviewClosed => "preview window closed, not on any projector",
+        OutputIssue::RoomOnly => "only in the 3D room, not on a projector",
+    };
+    format!("{}: {what}", note.label)
 }
 
 /// Mirrored displays share the same position and size.
@@ -57,6 +94,12 @@ pub fn missing_display_text(display: &str, projector: &str) -> String {
 
 pub fn items(i: &Input) -> Vec<Item> {
     let mut out = Vec::new();
+    if i.blackout {
+        out.push(item("Blackout on".into(), None));
+    }
+    for p in i.project.projectors.iter().filter(|p| p.blackout && !i.blackout) {
+        out.push(item(format!("Blackout on for P{} {}", p.id, p.name), None));
+    }
     for p in &i.project.projectors {
         if let OutputTarget::Display { name } = &p.target {
             if displays::find(i.displays, name).is_none() {
@@ -75,10 +118,17 @@ pub fn items(i: &Input) -> Vec<Item> {
             out.push(item(format!("{} is running at {:.0} fps (below its display's rate).", p.name, i.fps), None));
         }
     }
+    if i.show {
+        out.extend(i.outputs.iter().map(|o| item(output_text(o), None)));
+    }
     for (name, surface) in &i.missing_cameras {
         out.push(item(format!("Camera \"{name}\" is not available."), Some(Action::ChooseCamera(*surface))));
     }
-    if let Some(m) = i.unsaved_minutes.filter(|m| *m >= 4) {
+    if i.show && i.untitled {
+        out.push(item("Not saved: this project has no file yet (Untitled)".into(), Some(Action::Save)));
+    } else if i.show && i.dirty {
+        out.push(item("Unsaved changes (autosaved, not in the project file)".into(), Some(Action::Save)));
+    } else if let Some(m) = i.unsaved_minutes.filter(|m| *m >= 4) {
         if i.autosave_error.is_none() {
             out.push(info(format!("Not saved to the project file for {m} min (autosaved)."), Some(Action::Save)));
         }
@@ -87,6 +137,16 @@ pub fn items(i: &Input) -> Vec<Item> {
         out.push(item(format!("Autosave failed: {e}."), None));
     }
     out
+}
+
+/// The Show view's one-line health: `All good`, or every warning named:
+/// `2 warnings: Blackout on · P2 Wall: preview window closed, not on any projector`.
+pub fn show_line(items: &[Item]) -> String {
+    let warnings: Vec<&str> = items.iter().filter(|i| i.warning).map(|i| i.text.trim_end_matches('.')).collect();
+    if warnings.is_empty() {
+        return pill_text(0);
+    }
+    format!("{}: {}", pill_text(warnings.len()), warnings.join(" · "))
 }
 
 /// The pill's wording: `All good`, `1 warning`, `2 warnings`.
@@ -122,6 +182,11 @@ mod tests {
             missing_cameras: vec![("FaceTime HD".into(), 1)],
             unsaved_minutes: Some(4),
             autosave_error: Some("disk is full"),
+            show: false,
+            blackout: false,
+            outputs: vec![],
+            untitled: false,
+            dirty: false,
         };
         let texts: Vec<String> = items(&input).into_iter().map(|i| i.text).collect();
         assert_eq!(
@@ -143,5 +208,51 @@ mod tests {
         assert_eq!(pill_text(2), "2 warnings");
         assert!(mirrored(&[display("A", 0), display("B", 0)]));
         assert!(!mirrored(&[display("A", 0), display("B", 1920)]));
+    }
+
+    fn quiet(p: &Project) -> Input<'_> {
+        Input {
+            project: p,
+            displays: &[],
+            fps: 60.0,
+            slow: vec![],
+            missing_cameras: vec![],
+            unsaved_minutes: None,
+            autosave_error: None,
+            show: false,
+            blackout: false,
+            outputs: vec![],
+            untitled: false,
+            dirty: false,
+        }
+    }
+
+    #[test]
+    fn show_never_says_all_good_while_something_is_off() {
+        let p = Project::default();
+        assert_eq!(show_line(&items(&quiet(&p))), "All good");
+        let closed = OutputNote { label: "P2 Wall".into(), issue: OutputIssue::PreviewClosed };
+        let room = OutputNote { label: "P3 Floor".into(), issue: OutputIssue::RoomOnly };
+        let preview = OutputNote { label: "P1 Main".into(), issue: OutputIssue::PreviewOnly };
+        let edit = Input { blackout: true, outputs: vec![closed.clone(), room.clone()], untitled: true, ..quiet(&p) };
+        let texts: Vec<String> = items(&edit).into_iter().map(|i| i.text).collect();
+        assert_eq!(texts, ["Blackout on"], "the editor's chips already say where each output goes");
+        let show = Input { show: true, ..edit };
+        let all = items(&show);
+        assert!(all.iter().all(|i| i.warning));
+        assert_eq!(
+            show_line(&all),
+            "4 warnings: Blackout on · P2 Wall: preview window closed, not on any projector · \
+             P3 Floor: only in the 3D room, not on a projector · Not saved: this project has no file yet (Untitled)"
+        );
+        let dirty = Input { show: true, outputs: vec![preview], dirty: true, ..quiet(&p) };
+        assert_eq!(
+            show_line(&items(&dirty)),
+            "2 warnings: P1 Main: only in a preview window, not on a projector · \
+             Unsaved changes (autosaved, not in the project file)"
+        );
+        let mut one = Project::default();
+        one.projectors[0].blackout = true;
+        assert_eq!(show_line(&items(&quiet(&one))), "1 warning: Blackout on for P1 Projector 1");
     }
 }

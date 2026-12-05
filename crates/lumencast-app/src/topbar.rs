@@ -18,6 +18,9 @@ use crate::widgets;
 const LOGO: &[u8] = include_bytes!("../assets/logo-48.rgba");
 pub const BLACKOUT_SIZE: Vec2 = Vec2::new(148.0, CONTROL_H);
 const VIEW_SEGMENT: Vec2 = Vec2::new(88.0, CONTROL_H);
+/// What the top bar says instead of the Guides switch in Show (guides never show there).
+pub const GUIDES_OFF_IN_SHOW: &str = "Guides: off during the show";
+
 pub const LOCKED_REASON: &str = "The show is locked. Hold Unlock (or press ⌘L) to make changes.";
 
 /// `⌘` on macOS, `Ctrl+` elsewhere.
@@ -158,6 +161,12 @@ impl App {
                     self.run_action(ui.ctx(), action);
                 }
                 ui.add_space(GAP_4);
+                // Guides never reach the projectors in Show: no switch that could say otherwise.
+                if self.st.locked() {
+                    ui.label(RichText::new(GUIDES_OFF_IN_SHOW).color(TEXT_3))
+                        .on_hover_text("The projectors show only the show. Unlock to line things up again.");
+                    return;
+                }
                 let mut guides = self.st.guides;
                 let tip = "Show the shape you are editing on the projectors: its outline, its points and a \
                     crosshair through the point you move, so you can line it up with the real wall (G). \
@@ -181,7 +190,7 @@ impl App {
         match index {
             0 => self.st.view = View::Map,
             1 => self.st.view = View::Room,
-            _ => self.enter_show(now),
+            _ => self.request_show(now),
         }
     }
 

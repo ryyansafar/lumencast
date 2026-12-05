@@ -35,11 +35,13 @@ impl App {
         ui.painter().hline(rect.x_range(), rect.top() + 0.5, Stroke::new(STROKE_HAIRLINE, LINE));
         let cy = rect.center().y;
         let small = FontId::proportional(12.0);
+        // Show has no command field or camera chip: its health line names every warning.
+        let left_w = if self.st.view == View::Show { (rect.width() * 0.6).max(LEFT_MAX) } else { LEFT_MAX };
         let left =
-            Rect::from_min_size(Pos2::new(rect.left() + PANEL_PADDING, rect.top()), Vec2::new(LEFT_MAX, rect.height()));
+            Rect::from_min_size(Pos2::new(rect.left() + PANEL_PADDING, rect.top()), Vec2::new(left_w, rect.height()));
         let (text, color) = match (self.console.reply(now), self.st.view) {
             (Some((reply, error)), _) => (reply.to_string(), if error { DANGER } else { TEXT_2 }),
-            (None, View::Show) => (self.show_health_line(), TEXT_2),
+            (None, View::Show) => self.show_health_line(),
             (None, _) => (self.st.status.clone(), if self.st.status_is_error() { DANGER } else { TEXT_2 }),
         };
         ui.painter().with_clip_rect(left).text(
@@ -97,13 +99,17 @@ impl App {
         }
     }
 
-    /// The Show view's health text: `All good · camera FaceTime HD 30 fps`.
-    fn show_health_line(&self) -> String {
+    /// The Show view's health text and colour: `All good · camera FaceTime HD 30 fps`, or every
+    /// warning by name (amber), never `All good` while one is open.
+    fn show_health_line(&self) -> (String, egui::Color32) {
         let items = self.health_items();
-        let health = if items.is_empty() { "All good".to_string() } else { items[0].text.clone() };
-        match self.cameras.status_line(&egui::Visuals::dark()) {
+        let warn = items.iter().any(|i| i.warning);
+        let health = crate::health::show_line(&items);
+        let health = if warn { format!("{} {health}", icons::WARNING) } else { health };
+        let text = match self.cameras.status_line(&egui::Visuals::dark()) {
             Some((camera, _)) => format!("{health} · {camera}"),
             None => health,
-        }
+        };
+        (text, if warn { WARN } else { TEXT_2 })
     }
 }

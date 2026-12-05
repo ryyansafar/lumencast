@@ -106,12 +106,15 @@ If your computer **mirrors** the projector (shows the same picture on both), Lum
 
 The pill at the right of the strip says **All good** or `1 warning` / `2 warnings`; information notes do not count as warnings. Click it to see each item with at most one action:
 
+- `Blackout on` (or `Blackout on for P2 Wall`) while the outputs are black
 - `EPSON PJ is not connected. Projector 1 is showing in a preview window.` **Choose display**
 - `Your displays are mirrored. Projectors need an extended display.` **How to fix**
 - `Projector 1 is running at 41 fps (below its display's rate).`
 - `Camera "NAME" is not available.` **Choose camera**
 - `Not saved to the project file for 4 min (autosaved).` **Save** — an information note while autosave succeeds, not a warning
 - `Autosave failed: disk is full.`
+
+In the locked Show view the same checks also name every output that is not on a projector (preview window, closed preview, 3D room only) and an untitled or unsaved project, and the bottom bar lists every warning by name. See [Show day](10-show-day.md#the-show-view-lock).
 
 Health only lists what Lumencast can check. It cannot tell if your projector's keystone is off, whether the lens is in focus, or if the computer will go to sleep. Use the [checklist](10-show-day.md#pre-show-checklist).
 

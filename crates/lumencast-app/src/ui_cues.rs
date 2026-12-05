@@ -58,6 +58,7 @@ fn record_two_cues_and_run_them_in_show() {
 
     key(&h, Key::Num3, Modifiers::NONE);
     h.run_steps(2);
+    go_live_anyway(&mut h);
     assert_eq!(h.state().st.view, View::Show);
     let locked = h.state().st.project.to_ron().unwrap();
 
@@ -161,6 +162,7 @@ fn cue_snapshots() {
 
     key(&h, Key::Num3, Modifiers::NONE);
     h.run_steps(2);
+    go_live_anyway(&mut h);
     key(&h, Key::Space, Modifiers::NONE);
     h.run_steps(2);
     key(&h, Key::Space, Modifiers::NONE);

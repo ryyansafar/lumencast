@@ -431,6 +431,7 @@ impl eframe::App for App {
         self.shortcuts_overlay(&ctx);
         self.ui.toasts.show(&ctx, &mut self.st, PANEL_PADDING, r.bottom.top(), now);
         self.quit_dialog(&ctx);
+        self.save_before_show_dialog(&ctx);
         self.handle_dropped_files(&ctx);
 
         self.update_guides();

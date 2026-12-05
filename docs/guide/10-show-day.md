@@ -8,9 +8,20 @@ Contents: [Show view](#the-show-view-lock) · [Cues in the show](#cues-in-the-sh
 
 Show is a locked screen for the performance. Nothing can be changed by accident, and everything you need stays reachable.
 
-**Enter:** click **Show** in the top bar, or press **3**. There is no confirmation. On the way in, Lumencast autosaves your work and, if the project has a file, makes a backup.
+**Enter:** click **Show** in the top bar, or press **3**. If the project is still **Untitled** or has unsaved changes, Lumencast first asks **Save before going live?** with **Save** (an untitled project asks where to save it; Show starts once it is saved), **Go live anyway** and **Cancel**. On the way in, Lumencast autosaves your work and, if the project has a file, makes a backup.
 
-**What you see:** the word SHOW, "Locked", and a running time (`Running 00:12:40`). Under them is a live thumbnail of every projector with its name and state, for example `LIVE · EPSON PJ · 1920×1080`. A projector whose display is missing reads `MISSING · waiting for EPSON PJ`. With Advanced on, each thumbnail also shows its frame rate and frame time. The bottom bar shows the health, for example `All good · camera FaceTime HD Camera · 30 fps`.
+**What you see:** the word SHOW, "Locked", and a running time (`Running 00:12:40`). Under them is a live thumbnail of every projector with its name and state, for example `LIVE · EPSON PJ · 1920×1080`. A projector whose display is missing reads `MISSING · waiting for EPSON PJ`. With Advanced on, each thumbnail also shows its frame rate and frame time. Any output that is not on a projector has an amber frame and line: `PREVIEW CLOSED · This screen`, `PREVIEW · This screen` or `ROOM ONLY · 3D room`.
+
+**Health in Show** is under the running time and in the bottom bar. It reads `All good` only when nothing below is true; otherwise it names every warning, for example `2 warnings: Blackout on · P2 Wall: preview window closed, not on any projector`. In Show it lists:
+
+- **Blackout on** (or `Blackout on for P2 Wall` for one projector's own blackout);
+- every output that is missing (`EPSON PJ is not connected…`), only in a preview window, in a closed preview window, or only in the 3D room;
+- `Not saved: this project has no file yet (Untitled)` or `Unsaved changes (autosaved, not in the project file)`;
+- the editor's other checks (slow output, missing camera, autosave failure).
+
+With nothing wrong the bottom bar reads, for example, `All good · camera FaceTime HD Camera · 30 fps`.
+
+The top bar's **Guides on projector** switch is replaced by `Guides: off during the show`: guides never reach the projectors in Show.
 
 **What is locked:** editing of any kind, Delete, drawing, Undo and Redo, **Open…**, **New**, **Backups…**, drag and drop, the command field, and the **Settings…** window. Pressing **Esc** on a projector's output does nothing, and its window cannot be closed. Trying a locked action shows "The show is locked. Hold Unlock (or press ⌘L) to make changes." in the bottom bar. If you close the editor window, Lumencast asks **Stop the show and quit?** with **Keep running** and **Quit**.
 
@@ -74,7 +85,7 @@ To use this on the day, save a good calibration the evening before.
 
 ## Health
 
-The **Health** pill at the right of the outputs strip lists what Lumencast can check: missing displays, mirrored displays, a slow output, a missing camera, project-file changes not saved for 4 minutes although autosave is current, and autosave failures. The bar under the strip also warns about a missing display. See [Projectors and outputs](03-projectors-and-outputs.md#the-health-pill). The pill is not shown in the Show view, but the bottom bar shows its first item there.
+The **Health** pill at the right of the outputs strip lists what Lumencast can check: missing displays, mirrored displays, a slow output, a missing camera, project-file changes not saved for 4 minutes although autosave is current, and autosave failures. The bar under the strip also warns about a missing display. See [Projectors and outputs](03-projectors-and-outputs.md#the-health-pill). The pill is not shown in the Show view; there the Health list sits under the running time and the bottom bar names every warning, and it also counts Blackout and every output that is not on a projector (see [the Show view](#the-show-view-lock)). Blackout is a warning in the editor too.
 
 Note: while autosave succeeds, the save item is an information note, not a warning: `Not saved to the project file for N min (autosaved).` Its clock is refreshed by every successful autosave or save. A failed autosave is a warning.
 

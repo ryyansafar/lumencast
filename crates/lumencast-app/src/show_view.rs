@@ -25,6 +25,17 @@ pub struct ShowState {
     pub quit_confirm: bool,
     /// The user confirmed Quit.
     pub allow_close: bool,
+    /// Show was asked for with unsaved changes or an untitled project: `Save before going live?`.
+    pub save_prompt: bool,
+}
+
+/// Why Show asks first, or `None` when the project is saved in a file.
+pub fn save_prompt_reason(untitled: bool, dirty: bool) -> Option<&'static str> {
+    match (untitled, dirty) {
+        (true, _) => Some("This project has no file yet (Untitled). If the computer fails, only an autosave in the app's data folder is left."),
+        (false, true) => Some("You have changes that are not in the project file yet."),
+        (false, false) => None,
+    }
 }
 
 impl ShowState {
@@ -75,6 +86,7 @@ impl App {
         let elapsed = self.show.since.map_or(0.0, |s| now - s);
         let run = format!("Running {}", running(elapsed));
         p.text(Pos2::new(rect.right() - margin, top + 12.0), Align2::RIGHT_TOP, run, mono_size(SIZE_EMPHASIS), TEXT_2);
+        let health_bottom = self.show_health(ui, Pos2::new(rect.right() - margin, top + 48.0));
 
         let projectors = self.st.project.projectors.clone();
         let gap = 40.0;
@@ -84,7 +96,7 @@ impl App {
         let size = thumb_size(projectors.len(), avail);
         let row = size.x * projectors.len() as f32 + gap * projectors.len().saturating_sub(1) as f32;
         let mut x = rect.left() + margin + (avail - row.min(avail)) / 2.0;
-        let y = top + 112.0;
+        let y = (top + 112.0).max(health_bottom + GAP_16);
         if cue_w > 0.0 {
             let column = Rect::from_min_max(
                 Pos2::new(rect.right() - margin - cue_w, y),
@@ -109,11 +121,15 @@ impl App {
                 }
             }
             let state = self.chip_state_of(pr);
+            // In a show every output that is not on a projector is a warning.
             let border = match state {
                 ChipState::Live => LIVE,
-                ChipState::Missing | ChipState::Slow(_) => WARN,
+                ChipState::Missing
+                | ChipState::Slow(_)
+                | ChipState::Preview
+                | ChipState::PreviewClosed
+                | ChipState::RoomOnly => WARN,
                 ChipState::Blackout => DANGER,
-                _ => LINE_STRONG,
             };
             ui.painter().rect_stroke(
                 thumb,
@@ -128,13 +144,7 @@ impl App {
                 (ChipState::Missing, OutputTarget::Display { name }) => format!("MISSING · waiting for {name}"),
                 _ => format!("{} · {} · {}×{}", state.word().to_uppercase(), where_to(pr), pr.width, pr.height),
             };
-            p.text(
-                thumb.left_bottom() + Vec2::new(0.0, GAP_12 + 24.0),
-                Align2::LEFT_TOP,
-                line,
-                body(),
-                if border == LINE_STRONG { TEXT_2 } else { border },
-            );
+            p.text(thumb.left_bottom() + Vec2::new(0.0, GAP_12 + 24.0), Align2::LEFT_TOP, line, body(), border);
             if self.st.advanced {
                 let stats = format!("{:.1} fps · {:.1} ms", self.stats.fps, self.stats.render_ms);
                 p.text(thumb.left_bottom() + Vec2::new(0.0, GAP_12 + 46.0), Align2::LEFT_TOP, stats, mono(), TEXT_3);
@@ -143,6 +153,37 @@ impl App {
 
         let unlock = Rect::from_center_size(Pos2::new(rect.center().x, rect.bottom() - 72.0), UNLOCK);
         self.hold_to_unlock(ui, unlock);
+    }
+
+    /// Under the running time: `All good`, or each warning on its own line (amber). Returns
+    /// where the list ends.
+    fn show_health(&self, ui: &egui::Ui, at: Pos2) -> f32 {
+        let warnings: Vec<String> = self
+            .health_items()
+            .into_iter()
+            .filter(|i| i.warning)
+            .map(|i| i.text.trim_end_matches('.').into())
+            .collect();
+        let p = ui.painter();
+        if warnings.is_empty() {
+            let text = format!("{} {}", icons::CHECK_CIRCLE, crate::health::pill_text(0));
+            p.text(at, Align2::RIGHT_TOP, text, body(), TEXT_2);
+            return at.y + 20.0;
+        }
+        let head = format!("{} {}", icons::WARNING, crate::health::pill_text(warnings.len()));
+        p.text(at, Align2::RIGHT_TOP, head, emphasis(), WARN);
+        const SHOWN: usize = 4;
+        let mut y = at.y + 26.0;
+        for w in warnings.iter().take(SHOWN) {
+            p.text(Pos2::new(at.x, y), Align2::RIGHT_TOP, w, body(), WARN);
+            y += 20.0;
+        }
+        if warnings.len() > SHOWN {
+            let more = format!("and {} more (see the bottom bar)", warnings.len() - SHOWN);
+            p.text(Pos2::new(at.x, y), Align2::RIGHT_TOP, more, body(), WARN);
+            y += 20.0;
+        }
+        y
     }
 
     fn hold_to_unlock(&mut self, ui: &mut egui::Ui, rect: Rect) {
@@ -190,6 +231,56 @@ impl App {
         }
     }
 
+    /// Show from the switch, the key 3 or the View menu: asks `Save before going live?` first
+    /// when the project is untitled or has unsaved changes.
+    pub fn request_show(&mut self, now: f64) {
+        if save_prompt_reason(self.st.path.is_none(), self.st.dirty).is_some() {
+            self.ui.close_popovers();
+            self.show.save_prompt = true;
+        } else {
+            self.enter_show(now);
+        }
+    }
+
+    /// `Save before going live?`: Save / Go live anyway / Cancel.
+    pub fn save_before_show_dialog(&mut self, ctx: &egui::Context) {
+        if !self.show.save_prompt {
+            return;
+        }
+        let Some(reason) = save_prompt_reason(self.st.path.is_none(), self.st.dirty) else {
+            self.show.save_prompt = false;
+            return;
+        };
+        let now = self.now;
+        let modal = egui::Modal::new(egui::Id::unique("save-before-show")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.label(RichText::new("Save before going live?").font(emphasis()).color(TEXT_1));
+            ui.add_space(GAP_8);
+            ui.label(RichText::new(reason).color(TEXT_2));
+            ui.add_space(GAP_12);
+            ui.horizontal(|ui| {
+                if ui.add(egui::Button::new(RichText::new("Save").color(TEXT_1)).fill(ACCENT_DIM)).clicked() {
+                    self.show.save_prompt = false;
+                    self.save();
+                    // Save As can be cancelled: then stay in the editor.
+                    if save_prompt_reason(self.st.path.is_none(), self.st.dirty).is_none() {
+                        self.enter_show(now);
+                    }
+                }
+                if ui.button("Go live anyway").clicked() {
+                    self.show.save_prompt = false;
+                    self.enter_show(now);
+                }
+                if ui.button("Cancel").clicked() {
+                    self.show.save_prompt = false;
+                }
+            });
+        });
+        if modal.should_close() {
+            self.show.save_prompt = false;
+        }
+    }
+
     /// Asks before quitting during the show: `Stop the show and quit?`.
     pub fn quit_dialog(&mut self, ctx: &egui::Context) {
         if !self.show.quit_confirm {
@@ -226,5 +317,12 @@ mod tests {
         assert_eq!(thumb_size(1, 1344.0), Vec2::new(880.0, 495.0));
         assert_eq!(thumb_size(2, 1344.0), Vec2::new(560.0, 315.0));
         assert!(thumb_size(4, 1344.0).x * 4.0 + 120.0 <= 1344.0);
+    }
+
+    #[test]
+    fn going_live_asks_to_save_an_untitled_or_changed_project() {
+        assert!(save_prompt_reason(true, false).unwrap().contains("Untitled"));
+        assert!(save_prompt_reason(false, true).unwrap().contains("not in the project file"));
+        assert_eq!(save_prompt_reason(false, false), None);
     }
 }

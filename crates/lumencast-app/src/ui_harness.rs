@@ -78,6 +78,15 @@ pub fn close_output_windows(h: &mut Harness<'static, App>) {
     }
 }
 
+/// Show asks `Save before going live?` for an untitled or changed project: answer
+/// `Go live anyway` (call after pressing 3).
+pub fn go_live_anyway(h: &mut Harness<'static, App>) {
+    if h.state().show.save_prompt {
+        h.get_by_label("Go live anyway").click();
+        h.run_steps(2);
+    }
+}
+
 /// Runs one line of the command language on the harness's project.
 pub fn command(h: &mut Harness<'static, App>, line: &str) {
     let app = h.state_mut();

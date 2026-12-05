@@ -283,7 +283,23 @@ impl App {
             missing_cameras,
             unsaved_minutes,
             autosave_error: self.files.autosave_error.as_deref(),
+            show: self.st.locked(),
+            blackout: self.st.blackout,
+            outputs: self.st.project.projectors.iter().filter_map(|p| self.output_note(p)).collect(),
+            untitled: self.st.path.is_none(),
+            dirty: self.st.dirty,
         })
+    }
+
+    /// The Health note for an output that is not on a projector, if it is one.
+    fn output_note(&self, p: &Projector) -> Option<health::OutputNote> {
+        let issue = match self.chip_state_of(p) {
+            ChipState::Preview => health::OutputIssue::PreviewOnly,
+            ChipState::PreviewClosed => health::OutputIssue::PreviewClosed,
+            ChipState::RoomOnly => health::OutputIssue::RoomOnly,
+            _ => return None,
+        };
+        Some(health::OutputNote { label: format!("P{} {}", p.id, p.name), issue })
     }
 }
 

@@ -11,6 +11,7 @@ use glam::Vec2;
 use crate::command_cue::{apply_cue, parse_cue};
 use crate::command_mask::{apply_align, apply_people_mask, parse_mask};
 pub use crate::command_mask::{AlignStep, MaskChange};
+use crate::command_outline::{apply_outline, parse_outline, OutlineChange};
 use crate::command_people::{apply_people, parse_people, PeopleCmd};
 use crate::command_scene::{
     apply_scene, parse_mask_edge, parse_role, parse_scene, parse_viewer, parse_wall_size, scene_note,
@@ -120,6 +121,17 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                the camera that sees them, how far past the body the
                                mask reaches and its soft edge (projector pixels at
                                1080 lines), black or dimmed to a level
+  shadow-outline <projector> on|off
+                               draw around the shadows people cast on this
+                               projector's wall, outside their bodies (on/off also
+                               works in Show; uses the people mask's camera and
+                               Grow, with or without the mask on)
+  shadow-outline <projector> style glow|neon|contours|sparks|echo |
+              color cycle|content|<r> <g> <b> | thickness <1..80> |
+              strength <0..1> | speed <0..4> | fill on|off
+                               how it looks, its colour (cycling, from the picture
+                               or fixed), line width in projector pixels at 1080
+                               lines, and whether the shadow is filled with colour
   align-camera <projector> <camera> start|solve|clear
                                map a camera's picture onto a projector's image: start
                                projects dots one at a time and finds them (running
@@ -339,6 +351,11 @@ pub enum Command {
         projector: u32,
         change: MaskChange,
     },
+    /// "Shadow outline" on a projector (see `command_outline`).
+    ShadowOutline {
+        projector: u32,
+        change: OutlineChange,
+    },
     /// Aligning a camera's picture to a projector's image.
     AlignCamera {
         projector: u32,
@@ -446,6 +463,9 @@ impl Command {
         }
         if let Some(mask) = parse_mask(&verb, line, &words) {
             return mask;
+        }
+        if let Some(outline) = parse_outline(&verb, &words) {
+            return outline;
         }
         let cmd = match verb.as_str() {
             "list" | "ls" => Command::List,
@@ -566,6 +586,7 @@ impl Command {
                 | Command::Help
                 | Command::CueList
                 | Command::PeopleMask { change: MaskChange::Report, .. }
+                | Command::ShadowOutline { change: OutlineChange::Report, .. }
         ) && !self.is_cue_playback()
             && !self.is_live()
     }
@@ -579,9 +600,10 @@ impl Command {
     }
 
     /// Changes allowed while the show is locked besides blackout and cue playback: turning a
-    /// projector's people mask on or off (a safety switch for the show).
+    /// projector's people mask (a safety switch for the show) or shadow outline on or off.
     pub fn allowed_in_show(&self) -> bool {
         matches!(self, Command::PeopleMask { change: MaskChange::On(_) | MaskChange::Report, .. })
+            || matches!(self, Command::ShadowOutline { change: OutlineChange::On(_) | OutlineChange::Report, .. })
     }
 
     /// GO, Back, jump and Release: answered by a running show's cue player, and allowed while
@@ -599,8 +621,15 @@ impl Command {
                     project.people.masks.iter().filter(|m| m.enabled).map(|m| format!("P{}", m.projector)).collect();
                 let masks =
                     if masks.is_empty() { String::new() } else { format!(", people mask on {}", masks.join(" ")) };
+                let outlines: Vec<String> =
+                    project.people.outlines.iter().filter(|o| o.enabled).map(|o| format!("P{}", o.projector)).collect();
+                let outlines = if outlines.is_empty() {
+                    String::new()
+                } else {
+                    format!(", shadow outline on {}", outlines.join(" "))
+                };
                 Ok(format!(
-                    "{} projector(s), {} surface(s), {} blacked out{masks}",
+                    "{} projector(s), {} surface(s), {} blacked out{masks}{outlines}",
                     project.projectors.len(),
                     project.surface_count(),
                     project.projectors.iter().filter(|p| p.blackout).count()
@@ -671,6 +700,7 @@ impl Command {
             | Command::CueFade { .. } => apply_cue(self, project),
             Command::People(cmd) => apply_people(cmd, project),
             Command::PeopleMask { projector, change } => apply_people_mask(project, *projector, change),
+            Command::ShadowOutline { projector, change } => apply_outline(project, *projector, change),
             Command::AlignCamera { projector, camera, step } => apply_align(project, *projector, camera, step),
             _ => self.apply_to_surface(project),
         }
@@ -846,5 +876,6 @@ fn list(project: &Project) -> String {
     }
     out.extend(project.space.summary().into_iter().map(|line| format!("space: {line}")));
     out.extend(project.people.masks.iter().map(|m| m.describe()));
+    out.extend(project.people.outlines.iter().map(|o| o.describe()));
     out.join("\n")
 }

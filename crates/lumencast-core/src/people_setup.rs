@@ -365,6 +365,9 @@ pub struct PeopleSetup {
     /// "Don't light people" per projector.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub masks: Vec<crate::people_mask::PeopleMask>,
+    /// "Shadow outline" per projector.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub outlines: Vec<crate::shadow_outline::ShadowOutline>,
 }
 
 impl PeopleSetup {
@@ -410,6 +413,12 @@ impl PeopleSetup {
                 return Err(format!("P{} has two people masks", m.projector));
             }
         }
+        for (i, o) in self.outlines.iter().enumerate() {
+            o.check()?;
+            if self.outlines[..i].iter().any(|x| x.projector == o.projector) {
+                return Err(format!("P{} has two shadow outlines", o.projector));
+            }
+        }
         self.sim.check()
     }
 
@@ -428,6 +437,28 @@ impl PeopleSetup {
             }
         };
         &mut self.masks[i]
+    }
+
+    /// Projector `id`'s shadow outline settings, if it has any.
+    pub fn outline(&self, id: u32) -> Option<&crate::shadow_outline::ShadowOutline> {
+        self.outlines.iter().find(|o| o.projector == id)
+    }
+
+    /// Projector `id`'s shadow outline settings, added (off) if missing.
+    pub fn outline_mut(&mut self, id: u32) -> &mut crate::shadow_outline::ShadowOutline {
+        let i = match self.outlines.iter().position(|o| o.projector == id) {
+            Some(i) => i,
+            None => {
+                self.outlines.push(crate::shadow_outline::ShadowOutline::new(id));
+                self.outlines.len() - 1
+            }
+        };
+        &mut self.outlines[i]
+    }
+
+    /// True if projector `id` needs its people mask worked out: the mask or the outline is on.
+    pub fn watches_shadows(&self, id: u32) -> bool {
+        self.mask(id).is_some_and(|m| m.enabled) || self.outline(id).is_some_and(|o| o.enabled)
     }
 }
 

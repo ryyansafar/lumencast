@@ -30,6 +30,8 @@
 
 **Show lock.** The Show view. It locks the project against changes during a performance; only Blackout, cues (GO, Back, jump), looking and saving still work. See [Show day](10-show-day.md#the-show-view-lock).
 
+**Soft edges.** A surface's light fades to black towards its outline, so no border shows on the wall. Switched on per surface in Look, or for every surface on the projector chip; **Projector edge fade** does the same for a projector's whole image. See [Looks](05-looks.md#soft-edges).
+
 **Surface.** A shape on a projector's raster that shows a look. Called S1, S2 and so on. A rectangle (four corners, warped) or a drawn shape (any outline).
 
 **Sweet spot.** The one place from which a depth illusion looks correct: the position of the viewer's eye. See [Trompe-l'œil](08-trompe-loeil.md).

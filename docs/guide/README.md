@@ -42,7 +42,7 @@ Pick the line that matches you.
 | [02 Tutorial: your first wall](02-tutorial-first-wall.md) | From nothing to a mapped wall in about ten minutes. |
 | [03 Projectors and outputs](03-projectors-and-outputs.md) | The outputs strip, Live and Missing states, preview windows, several projectors, resolution, unplugged displays, AirPlay versus a cable. |
 | [04 Surfaces](04-surfaces.md) | Rectangle, Draw shape, Mask, editing points and edges, the transform box, nudging, what the projector shows while you work (guide highlights, Guide size), selection and menus, duplicate, hide, lock, rename, order. |
-| [05 Looks](05-looks.md) | What a surface shows: patterns, images, videos, the camera, scenes, people effects, brightness. |
+| [05 Looks](05-looks.md) | What a surface shows: patterns, images, videos, the camera, scenes, people effects, brightness, soft edges (no visible borders). |
 | [06 Tutorial: react to the audience](06-tutorial-interactive-camera.md) | React to movement, sensitivity, rest level, camera placement, a live "magic mirror". |
 | [07 Following people](07-following-people.md) | The Cameras panel, Silhouette, Follow spot, Footsteps, Drawable wall, simulated people and testing with one webcam. |
 | [08 Trompe-l'œil](08-trompe-loeil.md) | Scene sources, the viewer and wall size, presets, masks and checking the sweet spot in the room. |

@@ -46,10 +46,17 @@ Click a selected chip to open it. From top to bottom:
 - **Resolution**, such as `1920×1080`, with `· matches display` when it equals the display's size, and a **Change** link. Change shows `1280×720`, `1920×1080`, `1920×1200` and `3840×2160`. In Advanced it also shows a **Custom…** pair of number boxes (64 to 8192 pixels) and a **Lens shift** slider.
 - **Identify** shows the test card on this output for 5 seconds. The card shows a full grid, a centre cross, edge ticks, the projector's name and size, and a frame counter. If the preview window was closed, **Open preview window** also appears here.
 - **Black out this projector** (a switch). This is separate from the global Blackout button. It is never saved in the project.
+- **Edges**, both off until you switch them on:
+  - **Soft edges on all surfaces** turns soft edges on (or off) for every surface of this projector at once, as one undo step. Each surface's width and shape are set in its Look; see [Soft edges](05-looks.md#soft-edges).
+  - **Projector edge fade** fades the projector's whole image to black towards its border (with a **Fade width**, 0 to 400 projector pixels, default 60). It hides the faint grey frame of the image when content fills it. Guides are never faded.
+  - **Guides on projector** off, or the **Show** view, also hides the outline lines. See [Full immersion](05-looks.md#full-immersion-no-visible-borders).
+- **People**: the camera alignment and **Don't light people**; see [Keep light off people](15-keep-light-off-people.md).
 - **Revert calibration…** lists your backups; see [Show day](10-show-day.md#revert-calibration).
 - **Remove projector** (red). It removes the projector and its surfaces at once, with an **Undo** toast. It is disabled if it is the only projector.
 
 ![The output popover](../../design/screenshots/13_output_popover.png)
+
+![The Edges block: soft edges on all surfaces and the projector edge fade](../../design/screenshots/49_projector_edges.png)
 
 If you choose a real display when only one display is connected, the projector picture covers your only screen. Press **Esc** once to take it out of full screen for this session only; the saved projector target does not change and the editor shows a toast. Press **F** on the output, or open its chip and click **Back to fullscreen**, to go back. To really switch the projector to **Preview window (this screen)**, press Esc again within 2 seconds or choose that target in the chip. Closing the output window has the same two-step protection. Esc does nothing while the show is locked.
 

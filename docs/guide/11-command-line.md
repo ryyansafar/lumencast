@@ -239,6 +239,17 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
   mask <surface> feather <0..100> | grow <-50..50>
                                a mask's soft edge, and how far its edge moves out
                                (or in, below 0), in projector pixels
+  soft-edges <surface> on|off | width <0..400> | shape smooth|long |
+             edges all|top-bottom|left-right
+                               the surface fades to black towards its outline, so
+                               no border shows (width in projector pixels at 1080
+                               lines; long = a gentler fade)
+  soft-edges <projector> all on|off
+                               soft edges on (or off) for every surface of that
+                               projector, e.g. soft-edges P1 all on
+  projector-fade <projector> on|off | width <0..400>
+                               the projector's whole image fades to black towards
+                               its border (hides the faint grey frame of the image)
   people-mask <projector> on|off
                                don't light people: black (or dim) where the camera
                                sees people in front of this projector (on/off also

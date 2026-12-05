@@ -255,7 +255,15 @@ fn guides_stay_legible_on_any_background() {
         ("noise", photo),
     ];
     let point = Vec2::new(0.4137, 0.3712);
-    let label_at = Vec2::new(0.62, 0.78);
+    // The X/Y readout as the editor draws it: beside the crosshair (below right, clear of the
+    // 14 px ring), giving the crosshair's own output pixel. Reference pixels are output pixels
+    // at 1080 lines.
+    let readout_offset = Vec2::splat(22.0);
+    let label_at = point + readout_offset / Vec2::new(1920.0, 1080.0);
+    let readout = {
+        let px = (point * Vec2::new(1920.0, 1080.0)).round();
+        format!("X {}  Y {}", px.x, px.y)
+    };
     let corners = vec![Vec2::new(0.2, 0.15), Vec2::new(0.8, 0.18), Vec2::new(0.78, 0.7), Vec2::new(0.22, 0.66)];
     let guides = vec![
         Guide::Path { points: corners.clone(), closed: true, width: 2.0, color: [60, 214, 245, 255], halo: true },
@@ -263,7 +271,7 @@ fn guides_stay_legible_on_any_background() {
         Guide::Label { at: corners[0], offset: Vec2::new(14.0, -44.0), text: "TL".into(), color: [255, 59, 48, 255] },
         Guide::Crosshair { at: point },
         Guide::Ring { at: point, radius: 14.0, width: 2.0, color: CROSSHAIR, halo: true },
-        Guide::Label { at: label_at, offset: Vec2::ZERO, text: "X 1152  Y 972".into(), color: CROSSHAIR },
+        Guide::Label { at: point, offset: readout_offset, text: readout.clone(), color: CROSSHAIR },
     ];
     let shots = std::env::var("LUMENCAST_UI_SNAPSHOTS").as_deref() == Ok("1");
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design/screenshots/guides");
@@ -273,6 +281,7 @@ fn guides_stay_legible_on_any_background() {
     );
     for (name, project) in backgrounds {
         let pid = project.projectors[0].id;
+        assert_eq!(project.projectors[0].width, 1920, "the readout offset assumes a 1080p output");
         let mut engine = Engine::new(&device);
         engine.set_blocking_loads(true);
         engine.guides = Guides::from([(pid, GuideSet::new(guides.clone()))]);

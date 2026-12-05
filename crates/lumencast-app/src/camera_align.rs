@@ -5,7 +5,8 @@
 //! found in the camera picture (difference from the black frame, blob centre: the same detector
 //! as the camera calibration's projected dots), and the camera → projector homography is solved
 //! from the dots found (4 or more). **Click 4 corners** is the fallback: the projector shows four
-//! numbered targets and you click each in the camera picture.
+//! numbered targets and you click each in the camera picture. **Touch the dots** (see
+//! `camera_touch`): a person touches 4 or 9 projected targets with a hand, like a smart board.
 //!
 //! Points are kept in the picture the people tracking uses (a mirrored camera's picture flipped
 //! back), like camera calibrations. The window is in `camera_align_ui`.
@@ -41,6 +42,7 @@ pub const CORNERS: [Vec2; 4] = [Vec2::new(0.1, 0.1), Vec2::new(0.9, 0.1), Vec2::
 pub enum AlignMode {
     Dots,
     Clicks,
+    Touch,
 }
 
 /// The alignment in progress.
@@ -61,6 +63,10 @@ pub struct CameraAlign {
     pub found: Vec<AlignPoint>,
     /// Corner clicks (camera picture, as tracking sees it).
     pub clicks: Vec<Vec2>,
+    /// Touch the dots, while that mode runs.
+    pub touch: Option<crate::camera_touch::TouchMode>,
+    /// Each point's error after the last solve, projector pixels.
+    pub errors: Vec<f32>,
     /// The result or the problem: (is a problem, text).
     pub message: Option<(bool, String)>,
     pub(crate) texture: Option<(egui::TextureHandle, u64)>,
@@ -81,9 +87,22 @@ impl CameraAlign {
             seen: 0,
             found: Vec::new(),
             clicks: Vec::new(),
+            touch: None,
+            errors: Vec::new(),
             message: None,
             texture: None,
         }
+    }
+
+    /// Switches to Touch the dots with `count` targets (4 or 9); `saved` is the alignment saved
+    /// before (the cursor's first guess).
+    pub fn start_touch(&mut self, count: usize, saved: Option<glam::DMat3>) {
+        self.mode = AlignMode::Touch;
+        self.running = false;
+        self.touch = Some(crate::camera_touch::TouchMode::new(count, saved));
+        self.targets = self.touch.as_ref().map(|t| t.align.targets.clone()).unwrap_or_default();
+        self.errors.clear();
+        self.message = None;
     }
 
     /// Starts (or restarts) the dots at `now`.
@@ -96,6 +115,8 @@ impl CameraAlign {
         self.lit = false;
         self.since = now;
         self.found.clear();
+        self.touch = None;
+        self.errors.clear();
         self.message = None;
     }
 
@@ -106,6 +127,8 @@ impl CameraAlign {
         self.targets = CORNERS.to_vec();
         self.i = 0;
         self.clicks.clear();
+        self.touch = None;
+        self.errors.clear();
         self.message = None;
     }
 
@@ -122,6 +145,7 @@ impl CameraAlign {
             }
             AlignMode::Dots => format!("Found {} of {} dots", self.found.len(), self.targets.len()),
             AlignMode::Clicks => format!("Click target {} of 4 in the picture", (self.clicks.len() + 1).min(4)),
+            AlignMode::Touch => self.touch.as_ref().map_or_else(String::new, |t| t.progress()),
         }
     }
 
@@ -157,6 +181,7 @@ impl CameraAlign {
                     .collect();
                 target_guides(&targets, true)
             }
+            AlignMode::Touch => self.touch.as_ref().map_or_else(Vec::new, |t| t.guides()),
         }
     }
 
@@ -221,6 +246,31 @@ impl App {
         ))
     }
 
+    /// `align-camera <projector> <camera> touch [4|9]`, or the button: opens the alignment window
+    /// in Touch the dots.
+    pub(crate) fn start_touch_align(
+        &mut self,
+        projector: u32,
+        camera: Option<String>,
+        count: usize,
+    ) -> Result<String, String> {
+        if self.st.locked() {
+            return Err(crate::control::LOCKED_REPLY.into());
+        }
+        if self.st.project.projector(projector).is_none() {
+            return Err(format!("there is no projector {projector}"));
+        }
+        let saved = self.st.project.space.alignment(projector, camera.as_deref()).and_then(|a| a.matrix());
+        let mut w = CameraAlign::new(projector, camera.clone());
+        w.start_touch(count, saved);
+        self.space.tool = Some(SpaceTool::CameraAlign(Box::new(w)));
+        let cam = camera.as_deref().unwrap_or("default camera");
+        Ok(format!(
+            "touch the dots on P{projector} with '{cam}': the projector shows {count} numbered targets; touch each \
+             with a hand and hold still for a second"
+        ))
+    }
+
     /// The picture the alignment works on: the camera's newest (as it arrives).
     fn align_picture(&self, w: &CameraAlign) -> Option<Picture> {
         let key = w.camera.as_deref();
@@ -232,6 +282,11 @@ impl App {
     pub(crate) fn camera_align_tick(&mut self, w: &mut CameraAlign) {
         self.cameras.align = Some(w.camera.clone());
         self.pmask.paused = vec![w.projector];
+        self.people.touch_camera = (w.mode == AlignMode::Touch).then(|| w.camera.clone());
+        if w.mode == AlignMode::Touch {
+            self.touch_tick(w);
+            return;
+        }
         if !(w.running && w.mode == AlignMode::Dots) {
             return;
         }
@@ -239,6 +294,25 @@ impl App {
         let setup = self.st.project.people.camera(w.camera.as_deref());
         if let Some(points) = w.step(self.now, pic.as_ref(), |uv| setup.tracking_point(uv)) {
             self.finish_align(w, points);
+        }
+    }
+
+    /// One frame of Touch the dots: the hands the people pipeline sees on this camera.
+    fn touch_tick(&mut self, w: &mut CameraAlign) {
+        use lumencast_core::touch_align::TouchEvent;
+        let cam = self.people.frame().camera(w.camera.as_deref()).cloned();
+        let Some(t) = w.touch.as_mut() else { return };
+        match t.step(cam.as_ref(), self.now) {
+            TouchEvent::Nothing => {}
+            TouchEvent::Captured(i) => {
+                w.message = Some((false, format!("Target {} touched.", i + 1)));
+                chime();
+            }
+            TouchEvent::Refused(why) => w.message = Some((true, why)),
+            TouchEvent::Done => {
+                let points = t.align.points.clone();
+                self.finish_align(w, points);
+            }
         }
     }
 
@@ -259,7 +333,7 @@ impl App {
     fn finish_align(&mut self, w: &mut CameraAlign, points: Vec<AlignPoint>) {
         let Some(p) = self.st.project.projector(w.projector) else { return };
         let size = (p.width, p.height);
-        let total = if w.mode == AlignMode::Dots { w.targets.len() } else { 4 };
+        let total = if w.mode == AlignMode::Clicks { 4 } else { w.targets.len() };
         if points.len() < MIN_ALIGN_POINTS {
             w.message = Some((
                 true,
@@ -276,17 +350,16 @@ impl App {
         match a.solve(size) {
             Ok(err) => {
                 let n = a.points.len();
+                w.errors = a.point_errors(size);
                 self.st.checkpoint();
                 self.st.project.space.set_alignment(a);
-                let quality = if err < 3.0 {
-                    "good"
-                } else if err < 8.0 {
-                    "usable"
-                } else {
-                    "poor: try again"
+                let (quality, poor) = lumencast_core::people_mask::rating(err);
+                let what = match w.mode {
+                    AlignMode::Dots => format!("{n} of {total} dots"),
+                    AlignMode::Clicks => "4 corners".into(),
+                    AlignMode::Touch => format!("{n} touches"),
                 };
-                let what = if w.mode == AlignMode::Dots { format!("{n} of {total} dots") } else { "4 corners".into() };
-                w.message = Some((err >= 8.0, format!("Aligned with {what}: {err:.1} px error ({quality}).")));
+                w.message = Some((poor, format!("Aligned with {what}: {err:.1} px error ({quality}).")));
                 self.st.status = format!("Camera aligned to P{}", w.projector);
                 chime();
             }

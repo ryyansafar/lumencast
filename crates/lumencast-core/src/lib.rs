@@ -26,6 +26,7 @@ pub mod light_model;
 pub mod people;
 pub mod people_events;
 pub mod people_fusion;
+pub mod people_hold;
 pub mod people_mask;
 pub mod people_mask_fx;
 pub mod people_setup;

@@ -289,6 +289,7 @@ impl App {
             untitled: self.st.path.is_none(),
             dirty: self.st.dirty,
             people_masks: self.pmask.warnings(),
+            events_out: self.events_out.problem(&self.st.project.events).into_iter().collect(),
         })
     }
 

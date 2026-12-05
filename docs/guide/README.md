@@ -30,6 +30,7 @@ Pick the line that matches you.
 - **It is show day.** Go straight to [Show day](10-show-day.md). Print its checklist.
 - **My show has several moments.** Record them as [cues](14-cues.md) and step through them with GO.
 - **People walk through the projection and get dazzled.** Turn on [Don't light people](15-keep-light-off-people.md).
+- **I want the audience to control music.** Read [Events out](17-events-out-music.md): people and zones send OSC messages and MIDI notes to Ableton or TouchDesigner.
 - **I want to script it or connect another program.** Read [Command line](11-command-line.md) and [Agents and MCP](12-ai-agents-mcp.md).
 - **Something is wrong.** Open [Troubleshooting](troubleshooting.md).
 
@@ -52,6 +53,7 @@ Pick the line that matches you.
 | [13 Calibration](13-calibration.md) | Teach Lumencast the room: a MacBook-webcam walkthrough, importing and aligning a LiDAR scan, projector and camera calibration, tap mode and the live check. |
 | [14 Cues](14-cues.md) | Making cues, fades, running a show with GO, OSC / WebSocket, MIDI and the phone remote. |
 | [15 Keep light off people](15-keep-light-off-people.md) | Don't light people: a camera next to the lens, Align webcam to projector, Grow, Feather, Black or Dim, the quick webcam setup that puts people effects exactly on people. |
+| [17 Events out](17-events-out-music.md) | Send audience entrances, exits, counts and zones to music software over OSC and MIDI. |
 | [Shortcuts](shortcuts.md) | One printable keyboard and mouse reference. |
 | [Troubleshooting](troubleshooting.md) | Fixes for the problems people hit most. |
 | [Glossary](glossary.md) | Words used in this guide. |

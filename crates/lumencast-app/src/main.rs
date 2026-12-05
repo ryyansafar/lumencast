@@ -28,6 +28,8 @@ mod cues_show;
 mod dropfiles;
 mod edit;
 mod edit_shape;
+mod events_out;
+mod events_ui;
 mod first_run;
 mod guide_fx;
 mod guides;

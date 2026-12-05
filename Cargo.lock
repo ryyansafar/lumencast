@@ -3149,6 +3149,7 @@ dependencies = [
  "qrcode",
  "rfd",
  "ron",
+ "rosc",
  "rqrr",
  "serde",
  "serde_json",
@@ -3207,6 +3208,7 @@ dependencies = [
  "glam 0.30.10",
  "nalgebra",
  "ron",
+ "rosc",
  "serde",
 ]
 

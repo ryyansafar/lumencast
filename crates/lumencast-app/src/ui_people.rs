@@ -53,7 +53,7 @@ fn the_cameras_panel_shows_a_fake_camera_with_its_people() {
     assert!(frame.room.iter().all(|p| p.simulated), "and are marked as simulated");
     assert!(h.state().people.picture(&cam.key).is_some(), "the panel gets the virtual camera's picture");
     h.get_by_label("Simulate people");
-    save(&mut h, "32_cameras_panel.png");
+    save(&mut h, "39_cameras_panel.png");
 }
 
 #[test]
@@ -118,18 +118,18 @@ fn ui_snapshots_people() {
         return;
     }
     let shots = [
-        ("33_silhouette_liquid.png", "silhouette liquid", "walk", vec![]),
-        ("34_silhouette_echoes.png", "silhouette echoes", "walk", vec!["silhouette 1 palette rainbow"]),
-        ("35_follow_spot.png", "follow-spot", "stand", vec!["fx 1 size 0.6"]),
-        ("36_footsteps.png", "footsteps", "walk", vec!["fx 1 spacing 0.45", "color 1 1 0.5 0.1"]),
-        ("37_drawable_wall.png", "drawing", "touch", vec!["fx 1 brush 0.06"]),
+        ("40_silhouette_liquid.png", "silhouette liquid", "walk", vec![]),
+        ("41_silhouette_echoes.png", "silhouette echoes", "walk", vec!["silhouette 1 palette rainbow"]),
+        ("42_follow_spot.png", "follow-spot", "stand", vec!["fx 1 size 0.6"]),
+        ("43_footsteps.png", "footsteps", "walk", vec!["fx 1 spacing 0.45", "color 1 1 0.5 0.1"]),
+        ("44_drawable_wall.png", "drawing", "touch", vec!["fx 1 brush 0.06"]),
     ];
     {
         let mut h = people_harness("mixed");
         h.state_mut().st.view = crate::state::View::Room;
         command(&mut h, "simulate on 4 mixed");
         animate(&mut h, 20, 1.0 / 30.0);
-        save(&mut h, "38_room_simulated_people.png");
+        save(&mut h, "45_room_simulated_people.png");
     }
     for (name, source, motion, extra) in shots {
         let mut h = people_harness(motion);

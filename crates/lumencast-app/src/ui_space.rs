@@ -78,7 +78,7 @@ fn a_scan_is_imported_and_aligned_by_clicking_it() {
         let lowest = app.engine.playground.world_from_scan().transform_point3(room_point(Vec3::new(1.0, 0.0, 1.0)));
         assert!(lowest.y.abs() < 1e-3, "placed on the floor before aligning: {lowest}");
     }
-    snapshot(&mut h, "29_scan_imported.png");
+    snapshot(&mut h, "32_scan_imported.png");
     // Three floor clicks, then two along the bottom of the main wall (right end first), then
     // the wall's top-left and a point along its top edge.
     let clicks = [
@@ -111,7 +111,7 @@ fn a_scan_is_imported_and_aligned_by_clicking_it() {
     let wall = app.st.project.space.wall_size.expect("measured");
     assert!((wall.x - 1.3).abs() < 0.05 && (wall.y - 2.5).abs() < 0.05, "{wall}");
     assert!(app.st.can_undo());
-    snapshot(&mut h, "29_scan_aligned.png");
+    snapshot(&mut h, "33_scan_aligned.png");
     std::fs::remove_file(path).ok();
 }
 
@@ -176,8 +176,8 @@ fn the_projector_wizard_moves_the_projector_to_where_its_dots_land() {
     // The projector shows the dots on black.
     let set = app.engine.guides.get(&app.st.projector).expect("the dots are projected");
     assert!(matches!(set.guides[0], lumencast_render::guides::Guide::Fill { .. }));
-    snapshot(&mut h, "30_projector_calibration.png");
-    save_projector(&h, "30_projector_dots.png");
+    snapshot(&mut h, "34_projector_calibration.png");
+    save_projector(&h, "35_projector_dots.png");
 }
 
 /// A synthetic camera picture: a grey room with a brighter floor.
@@ -228,7 +228,7 @@ fn a_webcam_is_calibrated_from_floor_marks_and_checked() {
     let got = cal.floor_point(truth.project(feet).unwrap()).unwrap();
     assert!(got.distance(feet) < 0.01, "{got}");
     assert!(cal.pose.is_some(), "the oblique floor view gives a pose too");
-    snapshot(&mut h, "31_camera_floor_check.png");
+    snapshot(&mut h, "37_camera_floor_check.png");
 }
 
 #[test]
@@ -272,7 +272,7 @@ fn a_camera_is_calibrated_by_matching_points_to_the_room() {
     assert!(cal.error_px.unwrap() < 0.5);
     assert_eq!(cal.points.len(), 8);
     assert!(room_from_world(world_from_room(room[0])).distance(cal.points.last().unwrap().room) < 1e-5);
-    snapshot(&mut h, "32_camera_matching.png");
+    snapshot(&mut h, "38_camera_matching.png");
 }
 
 #[test]
@@ -321,5 +321,5 @@ fn projector_dots_are_measured_by_touching_them_with_a_camera_watching() {
         assert!(d.room.unwrap().distance(*want) < 0.01, "{:?} vs {want}", d.room);
     }
     assert!(cal.pose.is_some() && cal.error_px.unwrap() < 8.0, "solved: {:?}", cal.error_px);
-    snapshot(&mut h, "30_projector_tap_mode.png");
+    snapshot(&mut h, "36_projector_tap_mode.png");
 }

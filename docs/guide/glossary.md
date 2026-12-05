@@ -6,9 +6,13 @@
 
 **Corner pin.** Dragging the four corners of a flat shape so a picture fits a real surface seen at an angle. A Rectangle surface is a corner pin. The picture is warped in perspective between the corners. See also homography.
 
+**Drawing camera.** The one camera whose hands draw on a projector's Drawable walls, mapped through its alignment so paint lands under the fingertips; others cannot paint. See [Draw on the wall](16-draw-on-the-wall.md).
+
 **Guides (projector guides).** Lines the projector draws on the wall while you edit: the outline of the selected surface, a ring on each point and a crosshair through the point you are moving. Switch them with **Guides on projector** or G. Never shown in Show or during Blackout. See [Tutorial: your first wall](02-tutorial-first-wall.md#5-fit-the-corners-to-the-wall).
 
 **Homography.** The mathematical rule that maps one flat four-sided area onto another in perspective. It is what a corner pin does, and what the camera's floor calibration uses to relate the camera's picture to the floor. See [Calibration](13-calibration.md).
+
+**Touch the dots.** Aligning a camera to a projector by touching numbered projected targets with a hand and holding still, like calibrating a smart board. See [Draw on the wall](16-draw-on-the-wall.md#touch-the-dots).
 
 **LiDAR scan.** A 3D model of the venue made with an iPhone or iPad Pro's depth sensor (Polycam, Scaniverse, 3D Scanner App, RoomPlan apps), exported as GLB, OBJ or PLY in metres. Lumencast calibrates projectors and cameras against it. See [Calibration](13-calibration.md#with-a-lidar-scan).
 

@@ -47,6 +47,8 @@ const COLOR_B: usize = 11;
 const AGES: usize = 12;
 const P7: usize = 15;
 const COUNTS: usize = 16;
+/// Head slots the Drawable wall's hand cursors use (p1..p6 and the echo ages).
+const CURSOR_SLOTS: [usize; 9] = [4, 5, 6, 7, 8, 9, 12, 13, 14];
 
 fn texture(device: &wgpu::Device, size: [u32; 2], format: wgpu::TextureFormat, layers: u32) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
@@ -117,6 +119,8 @@ pub struct FxState {
     pub footsteps: Footsteps,
     pub drawing: Drawing,
     drawn_generation: u64,
+    /// Smoothed hand tips of a drawing camera.
+    tips: lumencast_core::hand_tip::TipTracker,
 }
 
 fn kind_key(kind: &SourceKind) -> u8 {
@@ -244,6 +248,7 @@ impl PeoplePass {
             footsteps: Footsteps::default(),
             drawing: Drawing::default(),
             drawn_generation: 0,
+            tips: Default::default(),
         }
     }
 
@@ -302,8 +307,15 @@ impl PeoplePass {
         let dt = st.last_time.map_or(1.0 / 60.0, |t| (input.time - t).clamp(0.0, 0.25));
         st.last_time = Some(input.time);
         let Some(view) = s.source.kind.camera_view() else { return };
-        let camera = input.people.camera(view.camera.as_deref());
-        let mapping = FxMapping::of(input.project, s, view, camera);
+        let draw = crate::people_draw::drawing_camera(input.project, s);
+        let camera = input.people.camera(draw.map_or(view.camera.as_deref(), |d| d.camera.as_deref()));
+        let mapping = match draw {
+            Some(d) => {
+                let aspect = camera.map_or(16.0 / 9.0, |c| c.aspect);
+                FxMapping::drawing(input.project, s, view, d.camera.as_deref(), aspect)
+            }
+            None => FxMapping::of(input.project, s, view, camera),
+        };
         let aspect = surface_aspect(input.project, s);
         let mut u = base_uniform(s, &mapping, input, dt as f32, aspect);
         match &s.source.kind {
@@ -319,7 +331,7 @@ impl PeoplePass {
                 self.pass(device, enc, "fs_steps", content, &st.uniform, [None; 4], None);
             }
             SourceKind::Drawing(fx) => {
-                self.drawing(device, queue, enc, st, fx, &mapping, camera, &mut u, input, content)
+                self.drawing(device, queue, enc, st, (s, fx), &mapping, camera, &mut u, input, content)
             }
             _ => {}
         }
@@ -459,15 +471,35 @@ impl PeoplePass {
         queue: &wgpu::Queue,
         enc: &mut wgpu::CommandEncoder,
         st: &mut FxState,
-        fx: &DrawingFx,
+        (s, fx): (&Surface, &DrawingFx),
         mapping: &FxMapping,
         camera: Option<&CameraPeople>,
         u: &mut FxUniform,
         input: &FxInput,
         content: &wgpu::TextureView,
     ) {
-        let hands = hand_samples(fx, mapping, camera, input.people);
+        let draw = crate::people_draw::drawing_camera(input.project, s);
+        let hands = match draw {
+            Some(d) => crate::people_draw::camera_samples(
+                d,
+                input.project,
+                s,
+                fx,
+                mapping,
+                camera,
+                input.people,
+                &mut st.tips,
+                input.time,
+            ),
+            None => hand_samples(fx, mapping, camera, input.people),
+        };
         st.drawing.update(&hands, input.time, fx.hold);
+        let cursors = match draw {
+            Some(d) if d.cursor => {
+                crate::people_draw::cursors(&hands, &st.drawing, fx.brush / mapping.size.y.max(0.05))
+            }
+            _ => Vec::new(),
+        };
         st.drawing.forget_faded(input.time, fx.fade);
         let fresh = st.generation_changed();
         let canvas = st.canvas.get_or_insert_with(|| PingPong::new(device, FX_SIZE));
@@ -486,7 +518,11 @@ impl PeoplePass {
         } else {
             (-dt * 3.0 / fx.fade).exp()
         };
-        u.head[COUNTS] = [0.0, 0.0, n as f32, decay];
+        let colour = crate::people_draw::cursor_colour(s.source.color_a, s.source.color_b) as f32;
+        u.head[COUNTS] = [cursors.len() as f32, colour, n as f32, decay];
+        for (slot, c) in CURSOR_SLOTS.iter().zip(&cursors) {
+            u.head[*slot] = *c;
+        }
         queue.write_buffer(&st.uniform, 0, bytemuck::bytes_of(u));
         self.pass(device, enc, "fs_draw", canvas.write(), &st.uniform, [None, Some(canvas.read()), None, None], None);
         canvas.flip();

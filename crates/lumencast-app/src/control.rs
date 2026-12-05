@@ -293,7 +293,10 @@ impl App {
             self.events_out.test(&self.st.project.events.clone(), self.now);
             return Ok("sent one of every events-out message".into());
         }
-        if let Command::AlignCamera { projector, camera, .. } = cmd {
+        if let Command::AlignCamera { projector, camera, step } = cmd {
+            if let lumencast_core::command::AlignStep::Touch { targets } = step {
+                return self.start_touch_align(*projector, camera.clone(), usize::from(*targets));
+            }
             return self.start_camera_align(*projector, camera.clone());
         }
         let Command::People(p) = cmd else { return Err("not a live command".into()) };

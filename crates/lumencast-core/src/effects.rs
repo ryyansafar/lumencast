@@ -255,6 +255,20 @@ impl FxMapping {
         }
     }
 
+    /// The mapping of a Drawable wall driven by its projector's drawing camera `camera`: that
+    /// camera's alignment with the projector, else its picture (never the room, so only this
+    /// camera's hands count).
+    pub fn drawing(project: &Project, surface: &Surface, view: &CameraView, camera: Option<&str>, aspect: f32) -> Self {
+        let projector_aspect =
+            project.owner_of(surface.id).and_then(|p| project.projector(p)).map_or(16.0 / 9.0, |p| p.aspect());
+        let [w, h] = surface.wall_size(projector_aspect);
+        let picture = Self::picture(view, surface.image_aspect(projector_aspect), aspect.max(0.1), Vec2::new(w, h));
+        match aligned_to_camera(project, surface, camera) {
+            Some(to_camera) => Self { to_camera, from_camera: to_camera.inverse(), aligned: true, ..picture },
+            None => picture,
+        }
+    }
+
     pub fn is_room(&self) -> bool {
         self.room.is_some()
     }
@@ -850,170 +864,7 @@ impl Footsteps {
     }
 }
 
-/// One drawn line piece (content points), new since the renderer last asked.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Segment {
-    pub a: Vec2,
-    pub b: Vec2,
-    /// 0 = colour A (left hand), 1 = colour B (right hand).
-    pub color: u8,
-    pub at: f64,
-}
-
-/// One stroke: the points of a hand while it painted.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Stroke {
-    pub points: Vec<Vec2>,
-    pub color: u8,
-    pub started: f64,
-    pub last: f64,
-}
-
-/// One hand this frame, for [`Drawing::update`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct HandSample {
-    /// The person and the hand (0 = left, 1 = right).
-    pub person: u64,
-    pub hand: u8,
-    /// Where it is, in content coordinates (0..1 is on the surface).
-    pub at: Vec2,
-    /// Room mode: within reach of the wall. `None` in picture mode, where holding still over the
-    /// surface for the hold time starts a stroke.
-    pub touching: Option<bool>,
-}
-
-/// A hand may move this far (content units) while holding still to start a stroke.
-pub const HOLD_RADIUS: f32 = 0.035;
-/// A stroke gets a new point when the hand moved this far (content units).
-pub const MIN_STEP: f32 = 0.004;
-/// A hand unseen for longer than this (seconds) ends its stroke.
-pub const LOST_HAND: f64 = 0.25;
-/// Most strokes kept (the oldest go first).
-pub const MAX_STROKES: usize = 400;
-
-struct ActiveStroke {
-    index: usize,
-    seen: f64,
-}
-
-/// The strokes hands paint on one surface this session (never saved with the project).
-#[derive(Default)]
-pub struct Drawing {
-    strokes: Vec<Stroke>,
-    active: HashMap<(u64, u8), ActiveStroke>,
-    holding: HashMap<(u64, u8), (f64, Vec2, f64)>,
-    fresh: Vec<Segment>,
-    /// Bumped on [`Drawing::clear`], so the renderer wipes its canvas.
-    pub generation: u64,
-}
-
-impl Drawing {
-    /// Feeds this frame's hands: a touching hand (room mode) paints at once; in picture mode a
-    /// hand that holds still over the surface for `hold` seconds starts painting and paints
-    /// until it leaves the surface or is lost.
-    pub fn update(&mut self, hands: &[HandSample], now: f64, hold: f32) {
-        let inside = |p: Vec2| (0.0..=1.0).contains(&p.x) && (0.0..=1.0).contains(&p.y);
-        for h in hands.iter().filter(|h| h.at.is_finite()) {
-            let key = (h.person, h.hand);
-            let painting = match h.touching {
-                Some(touching) => touching && inside(h.at),
-                None if !inside(h.at) => false,
-                None if self.active.contains_key(&key) => true,
-                None => {
-                    let (since, anchor, _) = *self.holding.entry(key).or_insert((now, h.at, now));
-                    if anchor.distance(h.at) > HOLD_RADIUS {
-                        self.holding.insert(key, (now, h.at, now));
-                        false
-                    } else {
-                        self.holding.insert(key, (since, anchor, now));
-                        now - since >= f64::from(hold) - 1e-9
-                    }
-                }
-            };
-            if !painting {
-                self.active.remove(&key);
-                if !inside(h.at) {
-                    self.holding.remove(&key);
-                }
-                continue;
-            }
-            self.holding.remove(&key);
-            match self.active.get_mut(&key) {
-                Some(a) => {
-                    a.seen = now;
-                    let stroke = &mut self.strokes[a.index];
-                    let last = *stroke.points.last().expect("strokes start with a point");
-                    if last.distance(h.at) >= MIN_STEP {
-                        stroke.points.push(h.at);
-                        stroke.last = now;
-                        self.fresh.push(Segment { a: last, b: h.at, color: stroke.color, at: now });
-                    }
-                }
-                None => {
-                    if self.strokes.len() >= MAX_STROKES {
-                        self.strokes.remove(0);
-                        self.active.values_mut().for_each(|a| a.index = a.index.saturating_sub(1));
-                    }
-                    let color = h.hand.min(1);
-                    self.strokes.push(Stroke { points: vec![h.at], color, started: now, last: now });
-                    self.fresh.push(Segment { a: h.at, b: h.at, color, at: now });
-                    self.active.insert(key, ActiveStroke { index: self.strokes.len() - 1, seen: now });
-                }
-            }
-        }
-        self.active.retain(|_, a| now - a.seen <= LOST_HAND);
-        self.holding.retain(|_, (_, _, seen)| now - *seen <= LOST_HAND);
-    }
-
-    /// The pieces drawn since the last call.
-    pub fn take_segments(&mut self) -> Vec<Segment> {
-        std::mem::take(&mut self.fresh)
-    }
-
-    pub fn strokes(&self) -> &[Stroke] {
-        &self.strokes
-    }
-
-    /// Hands painting right now.
-    pub fn painting(&self) -> usize {
-        self.active.len()
-    }
-
-    /// Forgets every stroke ("Clear drawing").
-    pub fn clear(&mut self) {
-        self.strokes.clear();
-        self.active.clear();
-        self.holding.clear();
-        self.fresh.clear();
-        self.generation += 1;
-    }
-
-    /// Drops strokes that have faded away (`fade` seconds after their last point; 0 = never).
-    pub fn forget_faded(&mut self, now: f64, fade: f32) {
-        if fade <= 0.0 {
-            return;
-        }
-        let before = self.strokes.len();
-        let active: Vec<usize> = self.active.values().map(|a| a.index).collect();
-        let mut keep = Vec::with_capacity(before);
-        for (i, s) in self.strokes.drain(..).enumerate() {
-            keep.push((active.contains(&i) || now - s.last <= f64::from(fade), i, s));
-        }
-        let mut remap = HashMap::new();
-        for (kept, old, s) in keep.into_iter().filter(|k| k.0) {
-            let _ = kept;
-            remap.insert(old, self.strokes.len());
-            self.strokes.push(s);
-        }
-        self.active.retain(|_, a| match remap.get(&a.index) {
-            Some(i) => {
-                a.index = *i;
-                true
-            }
-            None => false,
-        });
-    }
-}
+pub use crate::drawing::{Drawing, HandSample, Segment, Stroke, HOLD_RADIUS, LOST_HAND, MAX_STROKES, MIN_STEP};
 
 #[cfg(test)]
 mod tests {

@@ -257,3 +257,33 @@ fn a_mirrored_camera_is_calibrated_and_tracked_in_the_same_picture() {
     });
     assert!(off, "the unflipped calibration does not fit the tracked people");
 }
+
+#[test]
+fn the_drawing_camera_is_kept_per_projector() {
+    use crate::draw_setup::DrawWhen;
+    let mut p = Project::default();
+    let id = p.projectors[0].surfaces[0].id;
+    let run = |p: &mut Project, line: &str| Command::parse(line).and_then(|c| c.apply(p));
+    assert!(run(&mut p, &format!("fx {id} draw-camera Wall cam"))
+        .unwrap_err()
+        .to_string()
+        .contains("not a Drawable wall"));
+    run(&mut p, &format!("source {id} drawing")).unwrap();
+    let reply = run(&mut p, &format!("fx {id} draw-camera Wall cam")).unwrap();
+    assert!(
+        reply.contains("P1 drawing camera: Wall cam") && reply.contains("align-camera 1 Wall cam touch"),
+        "{reply}"
+    );
+    run(&mut p, &format!("fx {id} draw-when touching")).unwrap();
+    run(&mut p, &format!("fx {id} cursor off")).unwrap();
+    let d = p.people.draw(1).unwrap();
+    assert_eq!((d.camera.as_deref(), d.when, d.cursor), (Some("Wall cam"), DrawWhen::Touching, false));
+    assert!(run(&mut p, "list").unwrap().contains("P1 drawing camera: Wall cam, draw when touching wall"));
+    run(&mut p, &format!("fx {id} draw-camera default")).unwrap();
+    assert_eq!(p.people.draw(1).unwrap().camera, None);
+    run(&mut p, &format!("fx {id} draw-camera auto")).unwrap();
+    assert!(p.people.drawing.is_empty(), "auto: no drawing camera");
+    assert!(run(&mut p, &format!("fx {id} draw-when sometimes")).is_err());
+    let text = ron::to_string(&p).unwrap();
+    assert!(!text.contains("drawing:"), "nothing saved while Auto");
+}

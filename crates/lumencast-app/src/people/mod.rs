@@ -64,6 +64,8 @@ pub struct PeopleHub {
     pub frozen_time: Option<f64>,
     /// The simulated people this frame (empty when not simulating), for the Room view.
     pub crowd: Vec<lumencast_core::people_sim::SimPerson>,
+    /// The camera Touch the dots watches (its hands, with the person mask), while it runs.
+    pub touch_camera: Option<Option<String>>,
 }
 
 impl Default for PeopleHub {
@@ -82,6 +84,7 @@ impl Default for PeopleHub {
             root: None,
             frozen_time: None,
             crowd: Vec::new(),
+            touch_camera: None,
         }
     }
 }
@@ -105,6 +108,9 @@ pub fn people_cameras(project: &Project, panel: &[Option<String>]) -> Vec<Option
         if let Some(view) = s.source.kind.camera_view() {
             add(view.camera.clone());
         }
+    }
+    for d in &project.people.drawing {
+        add(d.camera.clone());
     }
     for c in panel {
         add(c.clone());
@@ -215,6 +221,10 @@ impl PeopleHub {
         // While simulating, "the first camera found" is the first virtual camera.
         let default_alias: Option<String> = simulating.then(|| sim.cameras.first().map(|c| c.key())).flatten();
         let mut keys = people_cameras(project, &self.panel);
+        let touch_camera = self.touch_camera.clone();
+        if let Some(c) = touch_camera.clone().filter(|c| !keys.contains(c)) {
+            keys.push(c);
+        }
         if let Some(alias) = default_alias.clone().filter(|_| sim.through_models && keys.contains(&None)) {
             if !keys.contains(&Some(alias.clone())) {
                 keys.push(Some(alias));
@@ -228,6 +238,9 @@ impl PeopleHub {
                 .surfaces()
                 .any(|s| matches!(&s.source.kind, SourceKind::Silhouette(fx) if wants(&fx.view.camera, key)))
                 || project.people.masks.iter().any(|m| m.enabled && wants(&m.camera, key))
+                // Hand tips snap to the person mask: drawing cameras and Touch the dots want it.
+                || project.people.drawing.iter().any(|d| wants(&d.camera, key))
+                || touch_camera.as_ref().is_some_and(|c| wants(c, key))
         };
         // Pictures from the hub and from movie files.
         self.videos.retain(|k, _| keys.iter().any(|c| c.as_deref() == Some(k.as_str())));
@@ -252,7 +265,8 @@ impl PeopleHub {
         if let Some(people) = &crowd_people {
             for cam in &sim.cameras {
                 let key = Some(cam.key());
-                let wants_picture = sim.through_models || self.panel.contains(&key);
+                let wants_picture =
+                    sim.through_models || self.panel.contains(&key) || touch_camera.as_ref() == Some(&key);
                 if wants_picture {
                     let cal = cam.calibration();
                     let rgba = render_picture(&cal, people, SIM_PICTURE.0, SIM_PICTURE.1);

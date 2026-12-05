@@ -196,6 +196,13 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                wall settings (aligned: through the camera's
                                alignment with the projector, see align-camera;
                                auto uses it when there is one)
+  fx <surface> draw-camera <name>|default|auto | draw-when auto|touching|held |
+               cursor on|off
+                               the drawing camera of a Drawable wall's projector:
+                               only its hands draw, through its alignment (auto:
+                               each wall uses its own camera); touching = only
+                               hands on the wall, held = hold still to start a
+                               stroke; cursor = a ring where each hand points
   clear <surface>              wipe a Drawable wall (live)
   people                       list the people the cameras see (live)
   learn-background [camera]    learn the empty room now (live)
@@ -256,6 +263,10 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                map a camera's picture onto a projector's image: start
                                projects dots one at a time and finds them (running
                                editor), solve uses the points found, clear forgets it
+  align-camera <projector> <camera> touch [4|9]
+                               touch the dots: the projector shows 4 or 9 numbered
+                               targets and you touch each with a hand, holding
+                               still for a second (running editor)
   align-camera <projector> <camera> point <cx> <cy> <px> <py>
                                add a camera picture point and the projector image
                                point it shows (0..1 each), then solve

@@ -518,7 +518,36 @@ fn fs_draw(in: VOut) -> @location(0) vec4<f32> {
     return c;
 }
 
-// Drawable wall picture: the canvas with a soft glow. tex_a: canvas.
+// The hand cursors of a Drawable wall with a drawing camera (up to 9), kept in slots the
+// drawing passes do not use: (x, y, radius, drawing). Radius in content heights.
+fn cursor(i: i32) -> vec4<f32> {
+    switch i {
+        case 0: { return u.p1; }
+        case 1: { return u.p2; }
+        case 2: { return u.p3; }
+        case 3: { return u.p4; }
+        case 4: { return u.p5; }
+        case 5: { return u.p6; }
+        case 6: { return u.ages[0]; }
+        case 7: { return u.ages[1]; }
+        default: { return u.ages[2]; }
+    }
+}
+
+// Never the white and gold of the editor's guides; of magenta, cyan and orange the host picks
+// the one furthest from both paint colours (counts.y), so a cursor is never mistaken for paint.
+fn cursor_colour(i: f32) -> vec3<f32> {
+    if i < 0.5 {
+        return vec3<f32>(1.0, 0.2, 0.85);
+    }
+    if i < 1.5 {
+        return vec3<f32>(0.1, 0.95, 1.0);
+    }
+    return vec3<f32>(1.0, 0.55, 0.05);
+}
+
+// Drawable wall picture: the canvas with a soft glow, then the hand cursors (a ring while a
+// hand hovers, a filled disc while it draws). tex_a: canvas.
 @fragment
 fn fs_draw_show(in: VOut) -> @location(0) vec4<f32> {
     let c = textureSampleLevel(tex_a, samp, in.uv, 0.0);
@@ -528,5 +557,16 @@ fn fs_draw_show(in: VOut) -> @location(0) vec4<f32> {
         let a = f32(i) * TAU / 8.0;
         g += textureSampleLevel(tex_a, samp, in.uv + vec2<f32>(cos(a), sin(a)) * t, 0.0).rgb;
     }
-    return vec4<f32>((c.rgb + g / 8.0 * 0.45) * u.color_a.w, 1.0);
+    var col = c.rgb + g / 8.0 * 0.45;
+    let p = aspect_uv(in.uv);
+    let n = min(i32(u.counts.x), 9);
+    for (var i = 0; i < n; i++) {
+        let k = cursor(i);
+        let d = distance(p, vec2<f32>(k.x * u.color_b.w, k.y));
+        let r = max(k.z, 1e-3);
+        let ring = 1.0 - smoothstep(r * 0.12, r * 0.22, abs(d - r));
+        let disc = 1.0 - smoothstep(r * 0.85, r, d);
+        col = mix(col, cursor_colour(u.counts.y), select(ring, disc, k.w > 0.5));
+    }
+    return vec4<f32>(col * u.color_a.w, 1.0);
 }

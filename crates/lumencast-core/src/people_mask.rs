@@ -183,12 +183,45 @@ impl CameraAlignment {
         Ok(rms as f32)
     }
 
+    /// The error of each point through the solved homography, in projector pixels for an image
+    /// of `size` (empty before solving).
+    pub fn point_errors(&self, size: (u32, u32)) -> Vec<f32> {
+        let Some(m) = self.matrix() else { return Vec::new() };
+        let px = DVec2::new(size.0.max(1) as f64, size.1.max(1) as f64);
+        self.points
+            .iter()
+            .map(|p| {
+                apply(&m, p.camera.as_dvec2())
+                    .map_or(f32::INFINITY, |q| ((q - p.projector.as_dvec2()) * px).length() as f32)
+            })
+            .collect()
+    }
+
+    /// Where the wall runs in this camera's picture, when the camera looks along it (see
+    /// [`crate::touch_align::WallBand`]): the measured points are all on the wall.
+    pub fn wall_band(&self, aspect: f32) -> Option<crate::touch_align::WallBand> {
+        let points: Vec<Vec2> = self.points.iter().map(|p| p.camera).collect();
+        crate::touch_align::WallBand::fit(&points, aspect)
+    }
+
     /// A short line on the state: "aligned with 9 points, 1.4 px".
     pub fn describe(&self) -> String {
         match self.error_px.filter(|_| self.homography.is_some()) {
             Some(e) => format!("aligned with {} points, {e:.1} px", self.points.len()),
             None => format!("not aligned yet ({} points)", self.points.len()),
         }
+    }
+}
+
+/// How good an alignment error (projector pixels) is: ("good" | "usable" | "poor: try again",
+/// is a problem).
+pub fn rating(error_px: f32) -> (&'static str, bool) {
+    if error_px < 3.0 {
+        ("good", false)
+    } else if error_px < 8.0 {
+        ("usable", false)
+    } else {
+        ("poor: try again", true)
     }
 }
 

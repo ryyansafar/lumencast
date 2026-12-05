@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
 use crate::scene::{check_placement, QuickPlacement, DEPTH_RANGE, LIGHT_RANGE, PUNCH_RANGE};
+use crate::soft_edge::EdgeFade;
 use crate::source::{resolve_media, store_media, SourceKind};
 use crate::surface::{check_range, Pattern, Role, Shape, Source, Surface};
 
@@ -69,6 +70,10 @@ pub struct Projector {
     pub surfaces: Vec<Surface>,
     #[serde(default)]
     pub placement: Placement,
+    /// The whole image fades to black towards its border. Older files have none (off); not
+    /// written while it is off with the default width.
+    #[serde(default, skip_serializing_if = "EdgeFade::is_default")]
+    pub edge_fade: EdgeFade,
 }
 
 /// Where the projector stands in the 3D practice room and what lens it has.
@@ -256,6 +261,7 @@ impl Project {
             blackout: false,
             surfaces: Vec::new(),
             placement,
+            edge_fade: EdgeFade::default(),
         });
         id
     }
@@ -314,6 +320,7 @@ impl Project {
             role,
             world,
             mask_edge: Default::default(),
+            soft_edges: Default::default(),
         };
         self.projector_mut(projector).expect("checked above").surfaces.push(surface);
         Ok(id)
@@ -377,6 +384,7 @@ impl Project {
             if !pl.position.iter().chain(&angles).all(|v| v.is_finite()) {
                 return Err(CoreError::Invalid(format!("{}: its placement in the room is not a number", p.name)));
             }
+            p.edge_fade.check().map_err(|e| CoreError::Invalid(format!("{}: {e}", p.name)))?;
             for s in &p.surfaces {
                 if !s.shape.is_valid() {
                     return Err(CoreError::Invalid(format!("surface {} has an invalid shape", s.id)));
@@ -404,6 +412,7 @@ impl Project {
                 }
                 check_placement(&format!("surface {}", s.id), &s.world).map_err(CoreError::Invalid)?;
                 s.mask_edge.check(&format!("surface {}", s.id)).map_err(CoreError::Invalid)?;
+                s.soft_edges.check().map_err(|e| CoreError::Invalid(format!("surface {}: {e}", s.id)))?;
                 s.source.kind.check(&format!("surface {}", s.id)).map_err(CoreError::Invalid)?;
             }
         }

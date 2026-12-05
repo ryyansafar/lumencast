@@ -67,6 +67,7 @@ impl App {
             self.st.cues.panel_open = true;
             self.st.cues.panel_shown = true;
         }
+        self.remote.people_sensors = self.st.project.people.sensors;
         self.remote.sync(&mut self.prefs, &self.data_dir);
         let (triggers, note) = self.remote.poll(&mut self.prefs, &self.data_dir, now);
         if let Some(note) = note {

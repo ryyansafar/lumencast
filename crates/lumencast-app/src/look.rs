@@ -114,6 +114,9 @@ pub fn apply_change(before: &Surface, after: &Surface, target: &mut Surface) {
     if after.world.size != before.world.size {
         target.world.size = after.world.size;
     }
+    if after.world.follow_viewer != before.world.follow_viewer {
+        target.world.follow_viewer = after.world.follow_viewer;
+    }
     let (bv, av, tv) = (&before.world.viewer, &after.world.viewer, &mut target.world.viewer);
     if av.distance != bv.distance {
         tv.distance = av.distance;
@@ -202,14 +205,33 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, preview: Option<egui::Textu
             ui.painter().rect_filled(r, RADIUS_CONTROL, RASTER);
         }
     }
-    let picking_image = source_ui::source_row(ui, &mut s, env);
+    let shown = source_ui::source_row(ui, &mut s, env);
+    let picking_file = matches!((shown, &s.source.kind), ("Image", k) if !matches!(k, SourceKind::Image { .. }))
+        || matches!((shown, &s.source.kind), ("Video", k) if !matches!(k, SourceKind::Video { .. }));
     let project_dir = st.path.as_deref().and_then(std::path::Path::parent);
-    let shown = if picking_image { "Image" } else { s.source.kind.label() };
     let aspect = st.current().aspect();
     match shown {
         "Image" => source_ui::image_controls(ui, &mut s, env, project_dir),
+        "Video" => {
+            if crate::video_ui::video_controls(ui, &mut s, env, project_dir) {
+                source_ui::clear_pending(ui, s.id);
+            }
+        }
         "Camera" => source_ui::camera_controls(ui, &mut s, env),
-        "Scene" => scene_ui::controls(ui, &mut s, aspect, &mixed),
+        "Scene" => {
+            let room = lumencast_core::people::surface_room(&st.project, s.id).is_some();
+            let watched =
+                !st.project.space.cameras.is_empty() || st.project.people.sim.enabled || st.project.people.sensors;
+            let hint = if !room {
+                Some("Calibrate the room to follow viewers (or measure the wall); the fixed viewer is used until then.")
+            } else if !watched {
+                Some("Calibrate a camera to follow viewers; the fixed viewer is used until then.")
+            } else {
+                None
+            };
+            scene_ui::controls(ui, &mut s, aspect, &mixed, hint)
+        }
+        "People" => crate::people_ui::controls(ui, &mut s, env, project_dir),
         _ => {
             widgets::labelled(ui, "Pattern", |ui| {
                 let shown = if mixed.contains(&"Pattern") { "Mixed" } else { s.source.pattern.label() };
@@ -236,18 +258,18 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, preview: Option<egui::Textu
     }
     widgets::slider_row(ui, "Brightness", egui::Slider::new(&mut s.opacity, 0.0..=1.0));
     let animated = !matches!(s.source.pattern, Pattern::TestCard | Pattern::Solid);
-    if s.source.kind == SourceKind::Pattern && !picking_image && animated {
+    if s.source.kind == SourceKind::Pattern && !picking_file && animated {
         widgets::command_slider_row(ui, "Speed", &mut s.source.speed, 0.0..=5.0, SPEED_MIN..=SPEED_MAX);
         widgets::command_slider_row(ui, "Size", &mut s.source.scale, 0.2..=4.0, SCALE_MIN..=SCALE_MAX);
     }
-    if !picking_image && !matches!(s.source.kind, SourceKind::Image { .. }) {
+    if !picking_file && !matches!(s.source.kind, SourceKind::Image { .. }) {
         source_ui::react_controls(ui, &mut s, env, st.advanced);
     }
     if st.advanced {
         widgets::hairline(ui, GAP_12);
         widgets::overline(ui, "Advanced");
         points_table(ui, &mut s, st.current().width, st.current().height);
-        if matches!(s.source.kind, SourceKind::Scene { .. }) && !picking_image {
+        if matches!(s.source.kind, SourceKind::Scene { .. }) && !picking_file {
             scene_ui::advanced(ui, &mut s, aspect);
         }
     }

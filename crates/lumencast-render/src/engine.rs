@@ -110,7 +110,7 @@ impl Engine {
         }
 
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("lumencast frame") });
-        let info = FrameInfo { time, frame: self.frame, live: &self.live, crossfades: &self.crossfades };
+        let info = FrameInfo { time, frame: self.frame, live: &self.live, crossfades: &self.crossfades, project };
         for p in &project.projectors {
             let out = &self.outputs[&p.id];
             self.compositor.render(device, queue, &mut enc, p, out, &info);

@@ -221,6 +221,10 @@ impl App {
             Ok(HostCommand::Snapshot { target, path, guides }) => self.control_snapshot(target, path, guides, req),
             Ok(HostCommand::Guides { on }) => req.reply(apply_guides(&mut self.st, on)),
             Ok(HostCommand::Select(what)) => req.reply(apply_select(&mut self.st, what)),
+            Ok(HostCommand::Core(cmds)) if !cmds.is_empty() && cmds.iter().all(Command::is_live) => {
+                let replies: Result<Vec<String>, String> = cmds.iter().map(|c| self.apply_live(c)).collect();
+                req.reply(replies.map(|r| r.join("\n")).unwrap_or_else(|e| format!("error: {e}")))
+            }
             Ok(HostCommand::Core(cmds)) => {
                 let mut next = self.st.project.clone();
                 match host::apply(&mut next, &cmds) {
@@ -234,12 +238,51 @@ impl App {
                             self.st.status = format!("Agent: {short}");
                         }
                         let help = verb == "help" || verb == "?";
+                        let reply = if verb == "status" {
+                            let f = self.people.frame();
+                            let sim = if f.cameras.iter().any(|c| c.simulated) { " (simulated)" } else { "" };
+                            format!("{reply}; {} people seen by {} camera(s){sim}", f.count(), f.cameras.len())
+                        } else {
+                            reply
+                        };
                         req.reply(if help { format!("{reply}\n{HOST_HELP}\n{EDITOR_HELP}") } else { reply })
                     }
                     Err(e) => req.reply(format!("error: {e}")),
                 }
             }
         }
+    }
+
+    /// Answers a live people or video command (`play`, `pause`, `people`, `clear`, ...): they
+    /// change what the outputs show, never the project.
+    pub fn apply_live(&mut self, cmd: &Command) -> Result<String, String> {
+        use lumencast_core::command_people::PeopleCmd;
+        let Command::People(p) = cmd else { return Err("not a live command".into()) };
+        let video_path = |st: &crate::state::EditorState, id: u32| -> Result<String, String> {
+            match &st.project.surface(id).ok_or(format!("there is no surface {id}"))?.source.kind {
+                lumencast_core::SourceKind::Video { path, .. } => Ok(path.clone()),
+                _ => Err(format!("surface {id} does not show a video")),
+            }
+        };
+        let transport = |p: &PeopleCmd| {
+            use crate::video_ui::Transport;
+            Some(match p {
+                PeopleCmd::Play { .. } => Transport::Play,
+                PeopleCmd::Pause { .. } => Transport::Pause,
+                PeopleCmd::Restart { .. } => Transport::Restart,
+                PeopleCmd::Seek { seconds, .. } => Transport::Seek(std::time::Duration::from_secs_f32(*seconds)),
+                _ => return None,
+            })
+        };
+        if let (Some(t), Some(id)) = (transport(p), p.surface()) {
+            let path = video_path(&self.st, id)?;
+            if self.engine.compositor.media.video_player(&path).is_none() {
+                return Err(format!("the video on surface {id} is not playing (yet)"));
+            }
+            self.video_transport(&path, t);
+            return Ok(format!("ok surface {id}"));
+        }
+        self.apply_people_live(p)
     }
 
     /// Re-renders the outputs (so even a projector added a moment ago has an image), reads the

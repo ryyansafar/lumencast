@@ -93,7 +93,9 @@ fn bad_source_commands_are_rejected_with_clear_errors() {
     assert!(err(&mut p, &format!("source {id} image clip.mp4")).contains("PNG or JPEG"));
     assert!(err(&mut p, &format!("source {id} image noextension")).contains("PNG or JPEG"));
     assert!(err(&mut p, &format!("source {id} image")).contains("missing image file"));
-    assert!(err(&mut p, &format!("source {id} video x.mov")).contains("expected pattern, image <file> or camera"));
+    assert!(
+        err(&mut p, &format!("source {id} hologram x.mov")).contains("expected pattern, image <file>, video <file>")
+    );
     assert!(err(&mut p, &format!("source {id}")).contains("expected pattern"));
     assert!(err(&mut p, &format!("source {id} pattern plasma")).contains(&format!("pattern {id} <name>")));
     assert!(err(&mut p, &format!("mirror {id} on")).contains("does not show a camera"));

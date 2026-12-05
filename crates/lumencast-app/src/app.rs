@@ -58,6 +58,8 @@ pub struct UiState {
     pub shortcuts_query: String,
     pub shortcuts_focused: bool,
     pub about_open: bool,
+    /// The Cameras panel.
+    pub cameras: crate::cameras_panel::CamerasPanel,
 }
 
 impl UiState {
@@ -185,6 +187,8 @@ pub struct App {
     pub(crate) control: Option<Control>,
     /// Cameras for camera surfaces and React to movement.
     pub(crate) cameras: Cameras,
+    /// People for the people effects: the cameras' workers, the simulation, the room.
+    pub(crate) people: crate::people::PeopleHub,
     /// The projector image on screen this frame (Map view), for dropping files on surfaces.
     pub(crate) raster: Option<egui::Rect>,
     pub(crate) prefs: Prefs,
@@ -253,6 +257,7 @@ impl App {
             start: Instant::now(),
             control: None,
             cameras: Cameras::default(),
+            people: Default::default(),
             raster: None,
             prefs,
             data_dir: launch.data_dir,
@@ -286,7 +291,22 @@ impl App {
     /// Hands camera pictures and movement to the renderer and points relative image paths at
     /// the project's folder. Call once per frame before rendering.
     fn feed_engine(&mut self, now: f64) {
-        self.engine.live = self.cameras.update(&self.st.camera_project(), now);
+        let project = self.st.camera_project().into_owned();
+        self.cameras.extra = self.people.panel.clone();
+        let mut live = self.cameras.update(&project, now);
+        let cameras = &self.cameras;
+        let sensors = self.remote.sensor_people();
+        self.people.root = self.st.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        let frame = self.people.update(&project, |k| cameras.picture(k), sensors, self.st.locked());
+        for s in project.surfaces().filter(|s| !s.is_mask()) {
+            let Some(react) = s.active_react().filter(|r| r.input != lumencast_core::ReactInput::Movement) else {
+                continue;
+            };
+            let camera = s.camera().flatten();
+            live.movement.insert(s.id, crate::people::people_level(frame, react.input, camera, react.sensitivity));
+        }
+        live.people = frame.clone();
+        self.engine.live = live;
         let root = self.st.path.as_deref().and_then(Path::parent);
         if self.engine.compositor.media.root.as_deref() != root {
             self.engine.set_media_root(root.map(Path::to_path_buf));
@@ -406,6 +426,7 @@ impl eframe::App for App {
         self.popovers(&ctx);
         self.windows(&ctx);
         self.space_windows(&ctx);
+        self.cameras_panel(&ctx);
         self.about_window(&ctx);
         self.shortcuts_overlay(&ctx);
         self.ui.toasts.show(&ctx, &mut self.st, PANEL_PADDING, r.bottom.top(), now);

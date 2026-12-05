@@ -11,6 +11,7 @@ mod calib_wizard;
 mod camera_wizard;
 mod camera_wizard_ui;
 mod cameras;
+mod cameras_panel;
 mod canvas;
 mod canvas_handles;
 mod canvas_paint;
@@ -43,6 +44,9 @@ mod native_menu;
 mod output;
 mod output_popover;
 mod outputs_strip;
+mod people;
+mod people_live;
+mod people_ui;
 mod phone;
 mod prefs;
 mod project_io;
@@ -50,6 +54,7 @@ mod remote;
 mod remote_ui;
 mod room;
 mod room_panel;
+mod room_people;
 mod room_viewer;
 mod scene_ui;
 mod selection;
@@ -67,6 +72,7 @@ mod theme;
 mod toasts;
 mod topbar;
 mod transform;
+mod video_ui;
 mod widgets;
 mod windows;
 
@@ -86,6 +92,8 @@ mod ui_harness;
 mod ui_masks;
 #[cfg(test)]
 mod ui_menus;
+#[cfg(test)]
+mod ui_people;
 #[cfg(test)]
 mod ui_selection;
 #[cfg(test)]

@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::effects::{DrawingFx, FollowSpotFx, FootstepsFx, SilhouetteFx, VideoLoop};
 use crate::scene::{ScenePreset, DEFAULT_DEPTH, DEFAULT_LIGHT, DEFAULT_PUNCH};
 use crate::surface::Pattern;
 
@@ -44,6 +45,31 @@ impl Source {
             SourceKind::Camera { device: None, .. } => "Camera".into(),
             SourceKind::Camera { device: Some(d), .. } => format!("Camera '{d}'"),
             SourceKind::Scene { preset, .. } => format!("Scene: {}", preset.label()),
+            SourceKind::Video { path, .. } => format!("Video {}", file_name(path)),
+            SourceKind::Silhouette(fx) => format!("Silhouette: {}", fx.style.label()),
+            SourceKind::FollowSpot(_) | SourceKind::Footsteps(_) | SourceKind::Drawing(_) => self.kind.label().into(),
+        }
+    }
+
+    /// Every media file the source uses (image, video, Silhouette backdrop).
+    pub fn media_paths(&self) -> Vec<&str> {
+        match &self.kind {
+            SourceKind::Image { path } | SourceKind::Video { path, .. } => vec![path.as_str()],
+            SourceKind::Silhouette(fx) => fx.backdrop.path().into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Every media file the source uses, to rewrite them (Save as… elsewhere).
+    pub fn media_paths_mut(&mut self) -> Vec<&mut String> {
+        use crate::effects::Backdrop;
+        match &mut self.kind {
+            SourceKind::Image { path } | SourceKind::Video { path, .. } => vec![path],
+            SourceKind::Silhouette(fx) => match &mut fx.backdrop {
+                Backdrop::Image { path } | Backdrop::Video { path } => vec![path],
+                Backdrop::Pattern => Vec::new(),
+            },
+            _ => Vec::new(),
         }
     }
 }
@@ -78,10 +104,33 @@ pub enum SourceKind {
         #[serde(default = "default_light")]
         light: f32,
     },
+    /// A movie file (MP4 or MOV), decoded in hardware. A relative path is relative to the
+    /// project file's folder. Pause and the play position are live state, not saved.
+    Video {
+        path: String,
+        #[serde(default)]
+        loop_mode: VideoLoop,
+        /// 0.1..4 (1 = normal speed).
+        #[serde(default = "default_speed")]
+        speed: f32,
+    },
+    /// The silhouettes of the people a camera sees, in colour, light or as a window onto a
+    /// backdrop (see [`SilhouetteFx`]).
+    Silhouette(Box<SilhouetteFx>),
+    /// A soft light on every person.
+    FollowSpot(FollowSpotFx),
+    /// Prints where people walk.
+    Footsteps(FootstepsFx),
+    /// Hands near the wall (or held still over the surface) paint strokes.
+    Drawing(DrawingFx),
 }
 
 fn default_mirror() -> bool {
     true
+}
+
+fn default_speed() -> f32 {
+    1.0
 }
 
 fn default_depth() -> f32 {
@@ -103,11 +152,63 @@ impl SourceKind {
             SourceKind::Image { .. } => "Image",
             SourceKind::Camera { .. } => "Camera",
             SourceKind::Scene { .. } => "Scene",
+            SourceKind::Video { .. } => "Video",
+            SourceKind::Silhouette(_) => "Silhouette",
+            SourceKind::FollowSpot(_) => "Follow spot",
+            SourceKind::Footsteps(_) => "Footsteps",
+            SourceKind::Drawing(_) => "Drawable wall",
         }
     }
 
     pub fn camera() -> SourceKind {
         SourceKind::Camera { device: None, mirror: default_mirror() }
+    }
+
+    /// A video at normal speed, looping.
+    pub fn video(path: impl Into<String>) -> SourceKind {
+        SourceKind::Video { path: path.into(), loop_mode: VideoLoop::Loop, speed: 1.0 }
+    }
+
+    /// True for the sources that follow people (Silhouette, Follow spot, Footsteps, Drawable wall).
+    pub fn follows_people(&self) -> bool {
+        self.camera_view().is_some()
+    }
+
+    /// The camera view of a source that follows people.
+    pub fn camera_view(&self) -> Option<&crate::effects::CameraView> {
+        match self {
+            SourceKind::Silhouette(fx) => Some(&fx.view),
+            SourceKind::FollowSpot(fx) => Some(&fx.view),
+            SourceKind::Footsteps(fx) => Some(&fx.view),
+            SourceKind::Drawing(fx) => Some(&fx.view),
+            _ => None,
+        }
+    }
+
+    pub fn camera_view_mut(&mut self) -> Option<&mut crate::effects::CameraView> {
+        match self {
+            SourceKind::Silhouette(fx) => Some(&mut fx.view),
+            SourceKind::FollowSpot(fx) => Some(&mut fx.view),
+            SourceKind::Footsteps(fx) => Some(&mut fx.view),
+            SourceKind::Drawing(fx) => Some(&mut fx.view),
+            _ => None,
+        }
+    }
+
+    /// Checks the settings of a video or people source (`what` starts each message).
+    pub fn check(&self, what: &str) -> Result<(), String> {
+        match self {
+            SourceKind::Video { path, speed, .. } => {
+                crate::effects::check_video_path(path).map_err(|e| format!("{what}: {e}"))?;
+                let (lo, hi) = crate::effects::VIDEO_SPEED_RANGE;
+                crate::surface::check_range(&format!("{what} video speed"), *speed, lo, hi).map(|_| ())
+            }
+            SourceKind::Silhouette(fx) => fx.check(what),
+            SourceKind::FollowSpot(fx) => fx.check(what),
+            SourceKind::Footsteps(fx) => fx.check(what),
+            SourceKind::Drawing(fx) => fx.check(what),
+            _ => Ok(()),
+        }
     }
 
     /// A scene with the default depth, punch and light.
@@ -117,7 +218,7 @@ impl SourceKind {
 
     /// True for sources whose animation speed and size React to movement can change.
     pub fn animated(&self) -> bool {
-        matches!(self, SourceKind::Pattern | SourceKind::Scene { .. })
+        matches!(self, SourceKind::Pattern | SourceKind::Scene { .. } | SourceKind::Silhouette(_))
     }
 }
 
@@ -152,10 +253,46 @@ impl ReactTarget {
     }
 }
 
+/// What drives React.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReactInput {
+    /// How much the camera sees moving.
+    #[default]
+    Movement,
+    /// How many people are there (three or more give the full effect).
+    People,
+    /// How close the nearest person is (to the wall in room mode; how big they look otherwise).
+    Nearest,
+}
+
+impl ReactInput {
+    pub const ALL: [ReactInput; 3] = [ReactInput::Movement, ReactInput::People, ReactInput::Nearest];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ReactInput::Movement => "Movement",
+            ReactInput::People => "People count",
+            ReactInput::Nearest => "Nearest person",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<ReactInput> {
+        match s.trim().to_ascii_lowercase().replace([' ', '-', '_'], "").as_str() {
+            "movement" | "motion" => Some(ReactInput::Movement),
+            "people" | "peoplecount" | "count" => Some(ReactInput::People),
+            "nearest" | "nearestperson" | "distance" | "near" => Some(ReactInput::Nearest),
+            _ => None,
+        }
+    }
+}
+
 /// "React to movement": the more the camera sees moving, the stronger the chosen parameter.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct React {
     pub target: ReactTarget,
+    /// What drives it (older files: movement).
+    #[serde(default)]
+    pub input: ReactInput,
     /// 0..1: how little movement it takes to reach the full effect.
     pub sensitivity: f32,
     /// 0..1: the level when nothing moves (1 = always the full value).
@@ -168,7 +305,7 @@ pub struct React {
 
 impl Default for React {
     fn default() -> Self {
-        Self { target: ReactTarget::Brightness, sensitivity: 0.5, rest: 0.2, device: None }
+        Self { target: ReactTarget::Brightness, input: ReactInput::Movement, sensitivity: 0.5, rest: 0.2, device: None }
     }
 }
 

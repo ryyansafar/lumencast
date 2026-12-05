@@ -7,13 +7,18 @@ pub mod align;
 pub mod calib;
 pub mod command;
 mod command_cue;
+pub mod command_people;
 mod command_scene;
 mod command_source;
 mod command_space;
 pub mod cue;
 pub mod cue_player;
+pub mod effects;
 pub mod error;
 pub mod homography;
+pub mod people;
+pub mod people_setup;
+pub mod people_sim;
 pub mod project;
 pub mod sample;
 pub mod scene;
@@ -28,15 +33,18 @@ pub use cue::{Cue, CueList, Look};
 pub use cue_player::{CuePlayer, Fired, Layer};
 pub use error::CoreError;
 pub use homography::Homography;
+pub use people::PeopleFrame;
 pub use project::{OutputTarget, Placement, Project, Projector, RoomConfig};
 pub use scene::{QuickPlacement, SceneParam, ScenePreset, Viewer};
-pub use source::{React, ReactTarget, Source, SourceKind};
+pub use source::{React, ReactInput, ReactTarget, Source, SourceKind};
 pub use surface::{clamp_point, Pattern, Role, Shape, Surface};
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_cue;
+#[cfg(test)]
+mod tests_people;
 #[cfg(test)]
 mod tests_scene;
 #[cfg(test)]

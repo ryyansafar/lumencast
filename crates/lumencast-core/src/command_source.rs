@@ -37,7 +37,16 @@ pub(crate) fn parse_source(line: &str, words: &[&str], id: u32) -> Result<Comman
         Some("scene") => {
             return Err(CoreError::Parse(format!("set depth, punch and light with 'scene {id} depth 0.5'")))
         }
-        _ => return Err(CoreError::Parse("expected pattern, image <file> or camera [name], or scene <scene>".into())),
+        Some(other) if crate::command_people::parse_source_kind(line, other, words).is_some() => {
+            crate::command_people::parse_source_kind(line, other, words).expect("checked")?
+        }
+        _ => {
+            return Err(CoreError::Parse(
+                "expected pattern, image <file>, video <file>, camera [name], scene <scene>, silhouette [style], \
+                 follow-spot, footsteps or drawing"
+                    .into(),
+            ))
+        }
     };
     Ok(Command::SetSource { id, kind })
 }

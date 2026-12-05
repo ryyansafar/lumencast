@@ -39,16 +39,101 @@ impl App {
                     let preview = primary.and_then(|id| {
                         self.engine.compositor.content_view(id).map(|v| self.tex.preview(&self.rs, id, v))
                     });
-                    let image = primary.and_then(|id| match &self.st.project.surface(id)?.source.kind {
-                        SourceKind::Image { path } => self.engine.compositor.image_status(path),
+                    let kind = primary.and_then(|id| Some(self.st.project.surface(id)?.source.kind.clone()));
+                    let media = &self.engine.compositor.media;
+                    let image = match &kind {
+                        Some(SourceKind::Image { path }) => media.image_status(path),
                         _ => None,
-                    });
-                    let mut env = SourceEnv { cameras: &mut self.cameras, image };
+                    };
+                    let video = match &kind {
+                        Some(SourceKind::Video { path, .. }) => media.video_status(path),
+                        _ => None,
+                    };
+                    let people_status = primary.and_then(|id| self.people_status(id));
+                    let mut people_cameras = crate::people::people_cameras(&self.st.project, &[]);
+                    people_cameras.extend(self.st.project.people.sim.cameras.iter().map(|c| Some(c.key())));
+                    let mut env =
+                        SourceEnv { image, video, people_status, people_cameras, ..SourceEnv::new(&mut self.cameras) };
                     look::show(ui, &mut self.st, preview, &mut env);
+                    let (action, transport) = (env.people_action, env.transport);
+                    if let (Some(a), Some(id)) = (action, primary) {
+                        self.people_action(id, a);
+                    }
+                    if let (Some(t), Some(SourceKind::Video { path, .. })) = (transport, &kind) {
+                        self.video_transport(path, t);
+                    }
                 }
                 ui.add_space(PANEL_PADDING);
             });
         });
+    }
+
+    /// One line about how people source `id` sees people now (camera, mode, people).
+    fn people_status(&self, id: u32) -> Option<String> {
+        let s = self.st.project.surface(id)?;
+        let view = s.source.kind.camera_view()?;
+        let frame = self.people.frame();
+        let Some(cam) = frame.camera(view.camera.as_deref()) else {
+            return Some(
+                "No picture from this camera yet: allow camera access, or try Simulate people in the Cameras panel."
+                    .into(),
+            );
+        };
+        let mapping = lumencast_core::effects::FxMapping::of(&self.st.project, s, view, Some(cam));
+        let mode = if mapping.is_room() {
+            "Room mode: placed by the calibration"
+        } else if view.space == lumencast_core::effects::FxSpace::Picture {
+            "Camera picture mapped onto the surface"
+        } else {
+            "Camera picture mapped onto the surface (calibrate the room for exact placement)"
+        };
+        let sim = if cam.simulated { " · SIM" } else { "" };
+        let mask = match (&cam.mask, cam.mask_is_fallback) {
+            (None, _) => "",
+            (Some(_), true) => " · tracker silhouette",
+            (Some(_), false) => "",
+        };
+        Some(format!("{mode}. {} people seen{sim}{mask}.", cam.people.len()))
+    }
+
+    /// Carries out a live action from the people controls.
+    pub(crate) fn people_action(&mut self, id: u32, a: crate::people_ui::PeopleAction) {
+        use crate::people_ui::PeopleAction;
+        match a {
+            PeopleAction::ClearDrawing => {
+                self.engine.compositor.clear_drawing(id);
+                self.st.status = format!("Cleared the drawing on S{id}");
+            }
+            PeopleAction::SaveDrawing => {
+                let name = format!("drawing-S{id}.png");
+                let Some(path) = rfd::FileDialog::new().add_filter("PNG", &["png"]).set_file_name(name).save_file()
+                else {
+                    return;
+                };
+                let Some(target) = self.engine.compositor.content(id) else { return };
+                self.st.status =
+                    match lumencast_render::snapshot::save_png(&self.rs.device, &self.rs.queue, target, &path) {
+                        Ok(()) => format!("Saved {}", crate::project_io::file_name(&path)),
+                        Err(e) => format!("Could not save the drawing: {e}"),
+                    };
+            }
+            PeopleAction::OpenCameras => {
+                self.ui.cameras.open = true;
+                self.cameras.request_access();
+            }
+        }
+    }
+
+    /// Play, pause, restart or seek the video `path` (live, never saved).
+    pub(crate) fn video_transport(&mut self, path: &str, t: crate::video_ui::Transport) {
+        use crate::video_ui::Transport;
+        let Some(player) = self.engine.compositor.media.video_player(path) else { return };
+        match t {
+            Transport::Play => player.play(),
+            Transport::Pause => player.pause(),
+            Transport::Restart => player.restart(),
+            Transport::Seek(at) => player.seek(at),
+        }
     }
 
     fn surfaces_section(&mut self, ui: &mut egui::Ui) {
@@ -158,6 +243,11 @@ impl App {
             SourceKind::Image { .. } => icons::IMAGE,
             SourceKind::Camera { .. } => icons::CAMERA,
             SourceKind::Scene { .. } => "",
+            SourceKind::Video { .. } => icons::MONITOR,
+            SourceKind::Silhouette(_)
+            | SourceKind::FollowSpot(_)
+            | SourceKind::Footsteps(_)
+            | SourceKind::Drawing(_) => icons::WAVEFORM,
         };
         let shape = if matches!(s.shape, Shape::Quad { .. }) { "" } else { icons::POLYGON };
         ui.painter().text(

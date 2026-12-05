@@ -1,0 +1,365 @@
+//! What the project remembers about watching people: the cameras added in the Cameras panel
+//! with their tracking settings, whether the sensor bus listens, and the people simulation with
+//! its virtual cameras. The live results are a [`crate::people::PeopleFrame`].
+
+use glam::{Quat, Vec3};
+use serde::{Deserialize, Serialize};
+
+use crate::space::{CameraCalibration, Intrinsics, Pose};
+use crate::surface::check_range;
+
+/// Camera names starting with this are movie files played as cameras.
+pub const VIDEO_CAMERA: &str = "video:";
+/// Camera names starting with this are the simulation's virtual cameras.
+pub const VIRTUAL_CAMERA: &str = "sim:";
+
+/// True for cameras the camera hub opens (plugged-in cameras and network addresses), false for
+/// movie files and virtual cameras.
+pub fn is_hub_camera(name: Option<&str>) -> bool {
+    !name.is_some_and(|n| n.starts_with(VIDEO_CAMERA) || n.starts_with(VIRTUAL_CAMERA))
+}
+
+/// How the blob tracker tells people from the room.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrackMode {
+    /// Against a learned picture of the empty room: sees people standing still.
+    #[default]
+    Background,
+    /// Against the last few pictures: only sees people while they move, copes with a changing room.
+    Motion,
+}
+
+impl TrackMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            TrackMode::Background => "Background",
+            TrackMode::Motion => "Motion",
+        }
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// One camera's people tracking settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CameraSetup {
+    /// A camera name, an `http://` address, `video:<file>` or `sim:<name>`; `None` is the
+    /// first camera found.
+    pub camera: Option<String>,
+    /// Find and follow people (blobs and silhouettes) in this camera's picture.
+    #[serde(default = "yes")]
+    pub tracking: bool,
+    pub mode: TrackMode,
+    /// Body keypoints (heads, hands, feet) from the pose model.
+    #[serde(default = "yes")]
+    pub pose: bool,
+    /// Per-pixel person masks for Silhouette effects (when a Silhouette uses this camera).
+    #[serde(default = "yes")]
+    pub segmentation: bool,
+    /// The picture is mirrored before tracking (a camera watching a mirror, a phone's selfie view).
+    pub mirror: bool,
+}
+
+impl Default for CameraSetup {
+    fn default() -> Self {
+        Self {
+            camera: None,
+            tracking: true,
+            mode: TrackMode::Background,
+            pose: true,
+            segmentation: true,
+            mirror: false,
+        }
+    }
+}
+
+/// What simulated people do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SimMotion {
+    /// A bit of everything, different for each person.
+    #[default]
+    Mixed,
+    /// Walk along paths across the room.
+    Walk,
+    /// Stand and sway.
+    Stand,
+    /// Stand and wave both arms.
+    Wave,
+    /// Walk up to the main wall and touch it.
+    TouchWall,
+    Crouch,
+    Jump,
+    /// Turn on the spot.
+    Turn,
+}
+
+impl SimMotion {
+    pub const ALL: [SimMotion; 8] = [
+        SimMotion::Mixed,
+        SimMotion::Walk,
+        SimMotion::Stand,
+        SimMotion::Wave,
+        SimMotion::TouchWall,
+        SimMotion::Crouch,
+        SimMotion::Jump,
+        SimMotion::Turn,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SimMotion::Mixed => "Mixed",
+            SimMotion::Walk => "Walk",
+            SimMotion::Stand => "Stand",
+            SimMotion::Wave => "Wave",
+            SimMotion::TouchWall => "Touch the wall",
+            SimMotion::Crouch => "Crouch",
+            SimMotion::Jump => "Jump",
+            SimMotion::Turn => "Turn",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<SimMotion> {
+        let k = s.trim().to_ascii_lowercase().replace([' ', '-', '_'], "");
+        match k.as_str() {
+            "touch" | "touchwall" | "touchthewall" | "point" => Some(SimMotion::TouchWall),
+            _ => SimMotion::ALL.into_iter().find(|m| m.label().to_ascii_lowercase() == k),
+        }
+    }
+}
+
+/// A camera of the simulation, placed and aimed in the room like a projector.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VirtualCamera {
+    pub name: String,
+    /// Room metres (x along the main wall, y up, z out of the wall).
+    pub position: Vec3,
+    /// Degrees: 0 looks at the main wall, positive turns right.
+    pub yaw_deg: f32,
+    /// Degrees: negative looks down.
+    pub pitch_deg: f32,
+    /// Horizontal field of view in degrees (30..120).
+    pub hfov_deg: f32,
+    /// Picture size in pixels.
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Default for VirtualCamera {
+    /// A webcam high on a stand at the back of the room, 5.6 m from the wall, looking at it.
+    fn default() -> Self {
+        Self {
+            name: "Cam 1".into(),
+            position: Vec3::new(2.0, 2.2, 5.6),
+            yaw_deg: 0.0,
+            pitch_deg: -14.0,
+            hfov_deg: 75.0,
+            width: 640,
+            height: 360,
+        }
+    }
+}
+
+pub const HFOV_RANGE: (f32, f32) = (30.0, 120.0);
+
+impl VirtualCamera {
+    /// The camera's name in camera lists and sources (`sim:<name>`).
+    pub fn key(&self) -> String {
+        format!("{VIRTUAL_CAMERA}{}", self.name)
+    }
+
+    /// Where it looks.
+    pub fn forward(&self) -> Vec3 {
+        let (yaw, pitch) = (self.yaw_deg.to_radians(), self.pitch_deg.to_radians());
+        Vec3::new(yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos())
+    }
+
+    /// Its true calibration (it is exactly where it is said to be).
+    pub fn calibration(&self) -> CameraCalibration {
+        let f = self.forward();
+        let right = f.cross(Vec3::Y).normalize_or(Vec3::X);
+        let down = f.cross(right).normalize();
+        let rotation = Quat::from_mat3(&glam::Mat3::from_cols(right, down, f)).normalize();
+        CameraCalibration {
+            camera: self.key(),
+            intrinsics: Intrinsics::from_hfov(self.width, self.height, self.hfov_deg),
+            pose: Some(Pose { rotation, position: self.position }),
+            floor_homography: None,
+            mirrored: false,
+            error_px: Some(0.0),
+        }
+    }
+
+    /// Turns it to look at `target`.
+    pub fn aim_at(&mut self, target: Vec3) {
+        let d = (target - self.position).normalize_or(Vec3::NEG_Z);
+        self.yaw_deg = d.x.atan2(-d.z).to_degrees();
+        self.pitch_deg = d.y.clamp(-1.0, 1.0).asin().to_degrees();
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        let what = format!("virtual camera '{}'", self.name);
+        if self.name.trim().is_empty() || self.name.chars().any(char::is_control) {
+            return Err("a virtual camera needs a name on one line".into());
+        }
+        if !self.position.is_finite() || self.position.abs().max_element() > 50.0 {
+            return Err(format!("{what} must be within 50 m of the room's origin"));
+        }
+        check_range(&format!("{what} yaw"), self.yaw_deg, -360.0, 360.0)?;
+        check_range(&format!("{what} pitch"), self.pitch_deg, -89.0, 89.0)?;
+        check_range(&format!("{what} field of view"), self.hfov_deg, HFOV_RANGE.0, HFOV_RANGE.1)?;
+        if !(64..=1920).contains(&self.width) || !(64..=1080).contains(&self.height) {
+            return Err(format!("{what} picture must be 64..1920 x 64..1080 pixels"));
+        }
+        Ok(())
+    }
+}
+
+/// The people simulation: mannequins walking the 3D room, seen by virtual cameras exactly as
+/// real cameras would see real people.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SimSetup {
+    pub enabled: bool,
+    /// How many people (1..6).
+    pub people: u32,
+    pub motion: SimMotion,
+    /// The virtual cameras watching them (the first one stands in for "the first camera found"
+    /// while simulating).
+    pub cameras: Vec<VirtualCamera>,
+    /// Hand the virtual cameras' rendered pictures to the real pose and segmentation models
+    /// (to see how they cope), instead of the exact keypoints and masks.
+    pub through_models: bool,
+    /// Keep simulating in the locked Show view (off: the show never sees simulated people).
+    pub allow_in_show: bool,
+}
+
+impl Default for SimSetup {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            people: 3,
+            motion: SimMotion::Mixed,
+            cameras: vec![VirtualCamera::default()],
+            through_models: false,
+            allow_in_show: false,
+        }
+    }
+}
+
+pub const MAX_SIM_PEOPLE: u32 = 6;
+
+impl SimSetup {
+    pub fn camera(&self, key: &str) -> Option<&VirtualCamera> {
+        self.cameras.iter().find(|c| c.key() == key)
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        if !(1..=MAX_SIM_PEOPLE).contains(&self.people) {
+            return Err(format!("the simulation runs 1 to {MAX_SIM_PEOPLE} people, got {}", self.people));
+        }
+        for (i, c) in self.cameras.iter().enumerate() {
+            c.check()?;
+            if self.cameras[..i].iter().any(|o| o.name == c.name) {
+                return Err(format!("two virtual cameras are called '{}'", c.name));
+            }
+        }
+        Ok(())
+    }
+
+    /// A name for a new virtual camera ("Cam 2", "Cam 3", ...).
+    pub fn next_name(&self) -> String {
+        (1..).map(|i| format!("Cam {i}")).find(|n| !self.cameras.iter().any(|c| &c.name == n)).unwrap_or_default()
+    }
+}
+
+/// Everything the project remembers about watching people.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PeopleSetup {
+    /// Cameras added in the Cameras panel, and the settings of cameras the effects use.
+    pub cameras: Vec<CameraSetup>,
+    /// Listen for ESP32 sensors, phones and tools on the sensor bus (UDP 9100, WebSocket 9101,
+    /// OSC 9000), and merge the people they report.
+    pub sensors: bool,
+    pub sim: SimSetup,
+}
+
+impl PeopleSetup {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The settings of `camera` (the defaults when it was never added).
+    pub fn camera(&self, camera: Option<&str>) -> CameraSetup {
+        self.cameras
+            .iter()
+            .find(|c| c.camera.as_deref() == camera)
+            .cloned()
+            .unwrap_or_else(|| CameraSetup { camera: camera.map(str::to_string), ..CameraSetup::default() })
+    }
+
+    /// The settings of `camera`, added if it was not there yet.
+    pub fn camera_mut(&mut self, camera: Option<&str>) -> &mut CameraSetup {
+        let i = match self.cameras.iter().position(|c| c.camera.as_deref() == camera) {
+            Some(i) => i,
+            None => {
+                self.cameras.push(CameraSetup { camera: camera.map(str::to_string), ..CameraSetup::default() });
+                self.cameras.len() - 1
+            }
+        };
+        &mut self.cameras[i]
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        for c in &self.cameras {
+            if c.camera.as_deref().is_some_and(|n| n.trim().is_empty() || n.chars().any(char::is_control)) {
+                return Err("a camera name must not be empty and must be on one line".into());
+            }
+        }
+        self.sim.check()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn virtual_cameras_see_what_they_aim_at() {
+        let mut cam = VirtualCamera::default();
+        let target = glam::Vec3::new(2.0, 1.0, 0.5);
+        cam.aim_at(target);
+        let cal = cam.calibration();
+        let uv = cal.project(target).unwrap();
+        assert!((uv - glam::Vec2::splat(0.5)).length() < 1e-4, "{uv}");
+        let high = cal.project(target + glam::Vec3::Y * 0.5).unwrap();
+        assert!(high.y < uv.y, "up in the room is up in the picture");
+        assert_eq!(cam.key(), "sim:Cam 1");
+        assert!(!is_hub_camera(Some(&cam.key())) && !is_hub_camera(Some("video:a.mp4")));
+        assert!(is_hub_camera(None) && is_hub_camera(Some("http://10.0.0.2/stream")));
+    }
+
+    #[test]
+    fn setups_default_check_and_round_trip() {
+        let mut s = PeopleSetup::default();
+        assert!(s.is_default() && s.check().is_ok());
+        s.camera_mut(Some("FaceTime HD Camera")).mode = TrackMode::Motion;
+        assert_eq!(s.camera(Some("FaceTime HD Camera")).mode, TrackMode::Motion);
+        assert!(s.camera(None).tracking, "unknown cameras get the defaults");
+        s.sim.people = 9;
+        assert!(s.check().unwrap_err().contains("1 to 6"));
+        s.sim.people = 2;
+        s.sim.cameras.push(VirtualCamera { name: "Cam 1".into(), ..VirtualCamera::default() });
+        assert!(s.check().unwrap_err().contains("two virtual cameras"));
+        s.sim.cameras.pop();
+        assert_eq!(s.sim.next_name(), "Cam 2");
+        let text = ron::to_string(&s).unwrap();
+        assert_eq!(ron::from_str::<PeopleSetup>(&text).unwrap(), s);
+        assert_eq!(ron::from_str::<PeopleSetup>("()").unwrap(), PeopleSetup::default());
+        assert_eq!(SimMotion::parse("touch the wall"), Some(SimMotion::TouchWall));
+    }
+}

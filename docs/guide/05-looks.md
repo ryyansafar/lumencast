@@ -2,9 +2,9 @@
 
 The **Look** section on the left decides what the selected surface shows. Its heading reads "Look · NAME". With nothing selected it says "Select a surface to choose what it shows."
 
-At the top is a live preview of the surface's content. Below it is **Source**, with four choices: **Pattern**, **Image**, **Camera**, **Scene**.
+At the top is a live preview of the surface's content. Below it is **Source**, in two rows: **Pattern**, **Image**, **Video** and **Camera**, **Scene**, **People**.
 
-Contents: [Pattern](#pattern) · [Image](#image) · [Camera](#camera) · [Scene](#scene) · [Brightness](#brightness) · [React to movement](#react-to-movement) · [Advanced](#advanced) · [Video (later)](#video-later)
+Contents: [Pattern](#pattern) · [Image](#image) · [Video](#video) · [Camera](#camera) · [Scene](#scene) · [People](#people) · [Brightness](#brightness) · [React to movement](#react-to-movement) · [Advanced](#advanced)
 
 ## Pattern
 
@@ -52,6 +52,27 @@ How the picture is fitted to the shape (cropped, stretched, or with bars) is not
 
 ![Image look](../../design/screenshots/09_look_image.png)
 
+## Video
+
+Show an MP4 or MOV movie on a surface (H.264, HEVC and ProRes are decoded in hardware on macOS; Windows and Linux builds say video is not supported yet). Sound is ignored.
+
+Ways to put a movie on a surface:
+
+1. **Drop** an `.mp4`, `.mov` or `.m4v` file on a surface or on empty canvas, exactly like an image.
+2. Click **Video** in **Source**, then **Choose file…**.
+3. Click one of the **Samples** (**Waves**, **Plasma**, **Aurora**): looping abstract clips that come with Lumencast.
+4. **File > Import Image or Video…**.
+
+Controls:
+
+- The file name, its size and its play position (`0:03.2 / 0:10.0`). A missing file reads "NAME can't be found." and offers **Locate…**; the surface shows the dim test card meanwhile.
+- **Play / Pause**, **Restart** and the position slider: live only, never saved and never an undo step.
+- **At the end:** **Loop** (no gap), **Play once** (stops on the last frame) or **Back and forth**.
+- **Speed:** the slider covers 0.1 to 2; the field accepts 0.1 to 4.
+- **Replace…**, **Remove** (back to the pattern).
+
+A cue records a video look like any other and can crossfade to or from it. Two surfaces showing the same file share one player (and its speed). Text commands: `source 1 video clips/waves.mp4`, `video 1 speed 0.5`, `video 1 loop pingpong`, `play 1`, `pause 1`, `restart 1`, `seek 1 4.5`.
+
 ## Camera
 
 Show a live webcam picture on a surface.
@@ -85,6 +106,27 @@ The camera starts only when a surface needs it, and stops when none does.
 
 ![Scene controls with the Viewer block](../../design/screenshots/18_look_scene.png)
 
+## People
+
+Effects that follow the people a camera sees. Click **People**, then pick the **Effect**: **Silhouette**, **Follow spot**, **Footsteps** or **Drawable wall**. Lumencast asks for camera access at that click. Everything outside the effect is black, so only the effect is lit. Full guide: [Following people](07-following-people.md).
+
+**Silhouette** (the headline effect) colours the people's bodies. Pick a **Style**, a **Palette** (Neon, Aurora, Lava, Ocean, Rainbow, Mono, or the surface's own two colours) and the style's sliders:
+
+| Style | What you see | Sliders |
+|---|---|---|
+| **Liquid colour** | Flowing colour inside the body; moving makes it flow faster. | Speed, Scale, Motion boost |
+| **Rainbow echoes** | Past silhouettes trail behind the person, each in another colour, fading. | Hue shift, Fade, Trail |
+| **Neon outline** | A glowing edge, with 1 to 3 offset lines. | Thickness, Glow, Colour cycle, Lines |
+| **Ripples** | Water over the whole surface; people send waves across it. Optionally bends a backdrop instead. | Wave speed, Damping, Strength |
+| **Reveal / cut-out** | A backdrop (the pattern, an image or a video) shows only inside the people, or everywhere except them. | Edge glow |
+| **Particles** | Glowing sparks thrown off moving edges, drifting away. | Amount, Size, Drift |
+
+**Echo trail** and **Outline** add the trail and the neon edge to any style. **Mask level** and **Feather** set where the body's edge is and how soft.
+
+**Follow spot**: a soft light on each person (**Size** in metres, **Softness**, **Intensity**, **On the** body, feet or head). **Footsteps**: prints every **Every** metres walked, left foot colour A, right colour B, fading over **Fade** seconds. **Drawable wall**: a hand held still over the surface for **Hold** seconds (or, with a calibrated room, within **Reach** of the wall) paints in the surface's colours; **Clear drawing** wipes it, **Save as PNG…** keeps a copy (strokes are never saved with the project).
+
+Under every effect: the **Camera** it watches (a webcam, a network camera, a video played as a camera, or a simulated camera), **Mirror** (on for a camera facing the people), **Flip**, **Fill** or **Stretch**, the **Crop** of the camera picture and **Placement**: **Auto** uses the room when the camera is calibrated, **Camera picture** always maps the picture onto the surface. A status line says which is in use and how many people are seen. **Open Cameras panel** shows what the camera sees.
+
 ## Brightness
 
 **Brightness** (0 to 1, default 1) is how strongly the surface shows. It works on patterns, images and the camera. A surface at 0 shows nothing. A lower value lets the surfaces below it show through (see [Order](04-surfaces.md#order-whats-on-top)).
@@ -93,7 +135,7 @@ Brightness and the **eye** icon are different: the eye hides the whole surface, 
 
 ## React to movement
 
-Available for Pattern and Camera sources, not Image. Turn on **React to movement** and what the camera sees moving changes the surface. Full walk-through: [Tutorial: react to the audience](06-tutorial-interactive-camera.md).
+Available for every source except Image. Turn on **React to movement** and what the camera sees moving changes the surface. The text command `react-input <surface> people|nearest` makes the number of people (three or more is the full effect) or how close the nearest person is drive it instead of movement. Full walk-through: [Tutorial: react to the audience](06-tutorial-interactive-camera.md).
 
 - **Camera:** shown when the surface is not itself showing the camera.
 - A **meter** shows the movement the camera sees right now.
@@ -104,9 +146,5 @@ Available for Pattern and Camera sources, not Image. Turn on **React to movement
 ## Advanced
 
 Switch **Advanced** on (top bar) to add controls at the bottom of Look, without moving anything above: a **Points (projector pixels)** table and the **Rest level** slider. Advanced also fills in the command field in the bottom bar, the frame rate on chips, lens shift in the output popover, and more room settings. Turning Advanced on or off never moves a control.
-
-## Video (later)
-
-**Later.** Video playback is not in the app. A video source is planned after the show.
 
 Next: [Tutorial: react to the audience](06-tutorial-interactive-camera.md).

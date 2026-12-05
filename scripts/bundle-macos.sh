@@ -11,6 +11,10 @@
 # Then: open target/Lumencast.app --args show.ron
 #
 # docs/guide is copied into Contents/Resources/guide, so Help > User Guide works from the app.
+# The sample video clips go into Contents/Resources/videos, and the people models (RTMO-s pose,
+# Robust Video Matting fp16 and MediaPipe selfie segmentation, with models/LICENSES.md) into
+# Contents/Resources/models when scripts/fetch-models.sh has downloaded them (models are never
+# in git; a missing model is reported, and people effects fall back to the blob tracker).
 #
 # The bundle is assembled in a temporary folder next to the destination and moved into place
 # with mv, so a copy that is running right now is never overwritten: the old bundle is moved
@@ -62,6 +66,18 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/lumencast"
 # The user guide, for Help > User Guide (the app looks in Contents/Resources/guide first).
 cp -R "$root/docs/guide" "$app/Contents/Resources/guide"
+# The sample clips offered in Look > Video.
+cp -R "$root/crates/lumencast-video/assets/videos" "$app/Contents/Resources/videos"
+# The people models (found by lumencast-pose / lumencast-seg in Contents/Resources/models).
+mkdir -p "$app/Contents/Resources/models"
+for model in rtmo-s-640.onnx rvm-mobilenetv3-fp16.onnx mediapipe-selfie-256.onnx \
+    mediapipe-selfie-landscape-144x256.onnx LICENSES.md; do
+    if [ -f "$root/models/$model" ]; then
+        cp "$root/models/$model" "$app/Contents/Resources/models/"
+    else
+        echo "note: models/$model is missing (run scripts/fetch-models.sh); people effects will use the blob tracker" >&2
+    fi
+done
 
 # The icon: docs/logo.svg rendered at 1024 px, then every size iconutil wants.
 icon_png="$staging/icon-1024.png"

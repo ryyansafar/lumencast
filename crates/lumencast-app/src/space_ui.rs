@@ -283,7 +283,7 @@ impl App {
             Some(SpaceTool::Projector(w)) => w.tap.as_ref().map(|t| t.camera.clone()),
             _ => None,
         };
-        self.cameras.extra = camera.into_iter().collect();
+        self.cameras.wizard = camera;
     }
 
     /// A point clicked in the room view while a tool asked for one.

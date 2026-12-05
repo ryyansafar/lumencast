@@ -127,7 +127,8 @@ impl App {
         self.engine.playground.selected_projector = Some(self.st.projector);
         let tex = self.tex.target(&self.rs, ("room", 0), &self.engine.playground.target);
         self.room.picking = self.space.wants_room_pick();
-        let resp = self.room.show(ui, &mut self.st, &mut self.engine.playground, tex);
+        let people = (self.people.frame(), self.people.crowd.as_slice());
+        let resp = self.room.show(ui, &mut self.st, &mut self.engine.playground, tex, people);
         if let Some(pick) = self.room.picked.take() {
             self.space_room_pick(pick);
         }

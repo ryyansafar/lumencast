@@ -39,8 +39,11 @@ pub struct Cameras {
     now: f64,
     /// No real cameras at all (tests and screenshots).
     offline: bool,
-    /// Cameras a calibration wizard needs besides the ones the surfaces use.
-    pub extra: Vec<String>,
+    /// Cameras to run besides the project's (the ones the Cameras panel shows).
+    pub extra: Vec<Option<String>>,
+    /// The camera an open calibration wizard is using, kept apart so the panel's list and the
+    /// wizard never overwrite each other.
+    pub wizard: Option<String>,
 }
 
 impl Default for Cameras {
@@ -54,6 +57,7 @@ impl Default for Cameras {
             now: 0.0,
             offline: false,
             extra: Vec::new(),
+            wizard: None,
         }
     }
 }
@@ -108,9 +112,15 @@ impl Cameras {
             self.checked_at = Some(now);
         }
         let mut wanted = project.cameras_in_use();
-        for name in &self.extra {
-            if !wanted.contains(&Some(name.clone())) {
-                wanted.push(Some(name.clone()));
+        for c in self.extra.iter().filter(|c| lumencast_core::people_setup::is_hub_camera(c.as_deref())) {
+            if !wanted.contains(c) {
+                wanted.push(c.clone());
+            }
+        }
+        if let Some(name) = &self.wizard {
+            let c = Some(name.clone());
+            if !wanted.contains(&c) {
+                wanted.push(c);
             }
         }
         if wanted.is_empty() && self.hub.is_none() {
@@ -126,6 +136,12 @@ impl Cameras {
             Some(VideoFrame { source, counter: f.counter, width: f.width, height: f.height, rgba: f.rgba.clone() })
         };
         LiveInputs::collect(project, frame, |device, sensitivity| hub.get(device).map_or(0.0, |c| c.level(sensitivity)))
+    }
+
+    /// The newest picture of a running camera (`None` = the first camera found).
+    pub fn picture(&self, device: Option<&str>) -> Option<crate::people::Picture> {
+        let f = self.hub.as_ref()?.get(device)?.latest_frame()?;
+        Some(crate::people::Picture { width: f.width, height: f.height, rgba: f.rgba.clone(), counter: f.counter })
     }
 
     /// Asks for camera access (shows the OS prompt the first time). Call only from a user action.

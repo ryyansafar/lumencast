@@ -134,7 +134,7 @@ fn bad_scene_commands_are_rejected_with_clear_errors() {
     assert!(err(&mut p, "source 1 scene").contains("missing scene: window, tunnel, cubes, room or bricks"));
     assert!(err(&mut p, "source 1 scene volcano").contains("unknown scene 'volcano'"));
     assert!(err(&mut p, "source 1 scene window 0.5").contains("'scene 1 depth 0.5'"));
-    assert!(err(&mut p, "source 1 video").contains("or scene <scene>"));
+    assert!(err(&mut p, "source 1 hologram").contains("scene <scene>"));
     assert_eq!(p, before, "rejected commands change nothing");
     run(&mut p, "source 1 scene cubes").unwrap();
     let before = p.clone();

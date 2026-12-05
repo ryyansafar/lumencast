@@ -192,8 +192,11 @@ impl LumencastServer {
         camera's name, omit it for the first camera found; `mirror` flips the picture left to right and is \
         on for a new camera source) or \"scene\" (a trompe-l'oeil illusion drawn for one viewer, see set_viewer: \
         `preset` window, tunnel, cubes, room or bricks; optional `depth` 0..1, `punch` 0..1 (contrast for cheap \
-        projectors) and `light` 0..360 degrees; without `preset` only those change). Scenes use the surface's \
-        colours and speed (set_look). Camera access is granted by the user in the editor; until then a camera \
+        projectors) and `light` 0..360 degrees; without `preset` only those change), \"video\" (an MP4 or MOV \
+        movie in `path`, looping; tune it with run_command `video <id> speed|loop`), or an effect that follows \
+        people: \"silhouette\" (`preset` liquid, echoes, neon, ripples, reveal or particles; tune it with \
+        run_command `silhouette <id> ...`), \"follow-spot\", \"footsteps\" or \"drawing\" (a drawable wall; \
+        tune them with run_command `fx <id> ...`). Scenes use the surface's colours and speed (set_look). Camera access is granted by the user in the editor; until then a camera \
         surface shows a dim test card.")]
     async fn set_source(&self, Parameters(p): Parameters<tools::SetSource>) -> Result<CallToolResult, ErrorData> {
         self.exec(tools::set_source(&p)).await
@@ -285,6 +288,17 @@ impl LumencastServer {
         Parameters(p): Parameters<tools::SelectSurfaces>,
     ) -> Result<CallToolResult, ErrorData> {
         self.exec(tools::select_surfaces(&p)).await
+    }
+
+    #[tool(
+        description = "List the people the cameras see right now (needs the running editor): per camera the people \
+        in its picture (normalised 0..1 positions, pose or blob), and the people in the room in metres (feet x along \
+        the wall, z out of it, head height, which source saw them, the primary viewer, SIM for simulated people). \
+        Turn tracking on with run_command `tracking [camera] on`, simulated people with `simulate on 3 walk`.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_people(&self) -> Result<CallToolResult, ErrorData> {
+        self.exec(Ok("people".into())).await
     }
 
     #[tool(

@@ -1,11 +1,12 @@
-//! Dropping PNG and JPEG files on the editor: the image goes on the surface under the pointer, on
-//! a new full-size surface when dropped on empty raster, or on the selected surface when the
-//! pointer is not over the raster (for example over the Look section).
+//! Dropping PNG and JPEG images or MP4 and MOV movies on the editor: the file goes on the surface
+//! under the pointer, on a new full-size surface when dropped on empty raster, or on the selected
+//! surface when the pointer is not over the raster (for example over the Look section).
 
 use std::path::Path;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 use glam::Vec2;
+use lumencast_core::effects::check_video_path;
 use lumencast_core::source::{check_image_path, file_name, store_media};
 use lumencast_core::SourceKind;
 
@@ -54,17 +55,25 @@ pub fn target(st: &EditorState, raster: Option<Rect>, pointer: Option<Pos2>) -> 
     }
 }
 
-/// The first dropped file that is an image, else the first file (so its error can be shown).
+fn showable(path: &str) -> bool {
+    check_image_path(path).is_ok() || check_video_path(path).is_ok()
+}
+
+/// The first dropped file that is an image or a movie, else the first file (so its error can
+/// be shown).
 pub fn pick<'a>(files: impl IntoIterator<Item = &'a Path>) -> Option<&'a Path> {
     let files: Vec<&Path> = files.into_iter().collect();
-    files.iter().copied().find(|f| check_image_path(&f.to_string_lossy()).is_ok()).or(files.first().copied())
+    files.iter().copied().find(|f| showable(&f.to_string_lossy())).or(files.first().copied())
 }
 
 /// Puts the dropped `file` on `target` as one undo step. Returns the status bar message.
 pub fn apply(st: &mut EditorState, file: &Path, target: DropTarget) -> String {
     let text = file.to_string_lossy();
-    if let Err(e) = check_image_path(&text) {
-        return format!("Can't show that file: {e}");
+    let video = check_video_path(&text).is_ok();
+    if !video {
+        if let Err(e) = check_image_path(&text) {
+            return format!("Can't show that file: {e} (or an MP4 or MOV movie)");
+        }
     }
     let path = store_media(st.path.as_deref().and_then(Path::parent), file);
     let name = file_name(&text).to_string();
@@ -80,7 +89,7 @@ pub fn apply(st: &mut EditorState, file: &Path, target: DropTarget) -> String {
         }
     };
     let Some(s) = st.project.surface_mut(id) else { return format!("There is no surface S{id}") };
-    s.source.kind = SourceKind::Image { path };
+    s.source.kind = if video { SourceKind::video(path) } else { SourceKind::Image { path } };
     let label = format!("S{id} '{}'", s.name);
     st.select_surface(Some(id));
     format!("Showing {name} on {label}")
@@ -99,7 +108,7 @@ pub fn paint_hint(ctx: &egui::Context, st: &EditorState, raster: Rect, target: D
         }
         DropTarget::NewSurface => {
             painter.rect_stroke(raster, 0.0, Stroke::new(2.0, accent), egui::StrokeKind::Inside);
-            ("Drop to add a full-size surface with this image".to_string(), raster.center())
+            ("Drop to add a full-size surface with this file".to_string(), raster.center())
         }
     };
     let galley = painter.layout_no_wrap(label, egui::FontId::proportional(14.0), Color32::WHITE);
@@ -149,9 +158,14 @@ mod tests {
         assert_eq!(s.name, "logo");
         assert_eq!(s.source.kind, SourceKind::Image { path: "/elsewhere/logo.JPG".into() });
 
-        let msg = apply(&mut st, Path::new("/x/clip.mov"), DropTarget::Surface(new));
-        assert!(msg.contains("PNG or JPEG"), "{msg}");
+        let msg = apply(&mut st, Path::new("/x/notes.txt"), DropTarget::Surface(new));
+        assert!(msg.contains("PNG or JPEG") && msg.contains("MP4"), "{msg}");
         let files = [PathBuf::from("/a/notes.txt"), PathBuf::from("/a/b.png")];
         assert_eq!(pick(files.iter().map(PathBuf::as_path)), Some(Path::new("/a/b.png")));
+        let files = [PathBuf::from("/a/notes.txt"), PathBuf::from("/a/clip.MOV")];
+        assert_eq!(pick(files.iter().map(PathBuf::as_path)), Some(Path::new("/a/clip.MOV")));
+        let msg = apply(&mut st, Path::new("/x/clip.mov"), DropTarget::Surface(new));
+        assert!(msg.contains("clip.mov"), "{msg}");
+        assert_eq!(st.project.surface(new).unwrap().source.kind, SourceKind::video("/x/clip.mov"));
     }
 }

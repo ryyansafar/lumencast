@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 lumencast-core = { path = "../lumencast-core" }
+lumencast-video = { path = "../lumencast-video" }
 wgpu.workspace = true
 glam.workspace = true
 bytemuck.workspace = true

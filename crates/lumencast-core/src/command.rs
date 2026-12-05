@@ -9,6 +9,7 @@
 use glam::Vec2;
 
 use crate::command_cue::{apply_cue, parse_cue};
+use crate::command_people::{apply_people, parse_people, PeopleCmd};
 use crate::command_scene::{apply_scene, parse_role, parse_scene, parse_viewer, parse_wall_size, scene_note};
 use crate::command_source::{apply_source, camera_name, parse_react, parse_source, react_note, rest_of_line};
 pub use crate::command_space::CalibStep;
@@ -44,11 +45,43 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
   color2 <surface> <r> <g> <b> secondary colour, 0..1 each
   speed <surface> <0..10>      animation speed (0 = frozen, 1 = normal)
   scale <surface> <0.05..10>   pattern size (1 = normal)
-  source <surface> pattern|image <file>|camera [name]|scene <scene>
+  source <surface> pattern|image <file>|video <file>|camera [name]|scene <scene>
                                what a surface shows: its pattern, a PNG or JPEG file
-                               (relative to the project's folder), a live camera
-                               (no name = the first camera found) or a trompe-l'oeil
-                               scene: window, tunnel, cubes, room or bricks
+                               (relative to the project's folder), an MP4 or MOV
+                               movie, a live camera (no name = the first camera
+                               found) or a trompe-l'oeil scene: window, tunnel,
+                               cubes, room or bricks
+  source <surface> silhouette [style]|follow-spot|footsteps|drawing
+                               effects that follow people; silhouette styles:
+                               liquid, echoes, neon, ripples, reveal, particles
+  video <surface> speed <0.1..4> | loop loop|once|pingpong
+  play|pause|restart <surface>, seek <surface> <seconds>
+                               video transport (live, not saved)
+  silhouette <surface> style|palette <name> | <setting> <0..1> | echo|outline|
+                     cutout|distort on|off | lines 1..3 | trail <0.3..3 s> |
+                     backdrop pattern|image <file>|video <file>
+                               settings: flow-speed flow-scale motion hue echo-fade
+                               thickness glow cycle wave-speed damping strength
+                               edge-glow amount size drift feather threshold
+  fx <surface> camera <name>|default | mirror|flip on|off | crop x0 y0 x1 y1 |
+               fit fill|stretch | space auto|picture|room | size|softness|
+               intensity|spacing|fade|brush|reach|hold <value> | at body|feet|head
+                               camera view and Follow spot / Footsteps / Drawable
+                               wall settings
+  clear <surface>              wipe a Drawable wall (live)
+  people                       list the people the cameras see (live)
+  learn-background [camera]    learn the empty room now (live)
+  tracking [camera] on|off     follow people in that camera's picture
+  pose [camera] on|off         body keypoints (heads, hands, feet) for that camera
+  simulate on|off [1..6] [motion]
+                               simulated people in the 3D room, seen by virtual
+                               cameras (mixed, walk, stand, wave, touch, crouch,
+                               jump, turn)
+  react-input <surface> movement|people|nearest
+                               what drives React: movement, people count or how
+                               close the nearest person is
+  follow-viewer <surface> on|off
+                               a scene follows the primary viewer's head
   scene <surface> depth|punch|light <value>
                                depth 0..1 (how deep the illusion goes), punch 0..1
                                (extra contrast for cheap projectors), light 0..360
@@ -259,6 +292,8 @@ pub enum Command {
         number: f32,
         seconds: f32,
     },
+    /// Video, people effects, tracking and the simulation (see `command_people`).
+    People(PeopleCmd),
 }
 
 pub(crate) fn num<T: std::str::FromStr>(words: &[&str], i: usize, what: &str) -> Result<T, CoreError> {
@@ -354,6 +389,9 @@ impl Command {
         let verb = verb.to_ascii_lowercase();
         if let Some(cue) = parse_cue(&verb, &words) {
             return cue;
+        }
+        if let Some(people) = parse_people(&verb, line, &words) {
+            return people;
         }
         let cmd = match verb.as_str() {
             "list" | "ls" => Command::List,
@@ -466,7 +504,15 @@ impl Command {
     /// False for commands that only read the project (`list`, `status`, `help`, `cues`) and
     /// for cue playback, which changes what the outputs show but never the project.
     pub fn mutates(&self) -> bool {
-        !matches!(self, Command::List | Command::Status | Command::Help | Command::CueList) && !self.is_cue_playback()
+        !matches!(self, Command::List | Command::Status | Command::Help | Command::CueList)
+            && !self.is_cue_playback()
+            && !self.is_live()
+    }
+
+    /// People and video commands a running editor answers (`people`, `learn-background`,
+    /// `clear`, `play`, `pause`, ...): they change what the outputs show, never the project.
+    pub fn is_live(&self) -> bool {
+        matches!(self, Command::People(p) if p.is_live())
     }
 
     /// GO, Back, jump and Release: answered by a running show's cue player, and allowed while
@@ -544,6 +590,7 @@ impl Command {
             | Command::CueRecord { .. }
             | Command::CueUpdate { .. }
             | Command::CueFade { .. } => apply_cue(self, project),
+            Command::People(cmd) => apply_people(cmd, project),
             _ => self.apply_to_surface(project),
         }
     }

@@ -1,0 +1,241 @@
+//! The people effects on the GPU, fed with synthetic people (the simulation's mannequins seen by
+//! a virtual camera): every Silhouette style, Follow spot, Footsteps and Drawable wall render
+//! deterministic, non-black pictures that follow the people. With `LUMENCAST_PEOPLE_RENDERS=1`
+//! the pictures are written to `design/renders/` for a look.
+
+use glam::Vec2;
+use lumencast_core::people::{CameraPeople, Keypoint, PeopleFrame, Person2D, KEYPOINTS, LEFT_WRIST, RIGHT_WRIST};
+use lumencast_core::people_setup::{SimMotion, VirtualCamera};
+use lumencast_core::people_sim::{virtual_view, Crowd};
+use lumencast_core::{Command, Project, Shape};
+use lumencast_render::{snapshot, wgpu, Engine};
+
+const FULL: [Vec2; 4] = [Vec2::new(0.0, 0.0), Vec2::new(1.0, 0.0), Vec2::new(1.0, 1.0), Vec2::new(0.0, 1.0)];
+const FPS: f32 = 30.0;
+
+fn project(lines: &[&str]) -> Project {
+    let mut p = Project::default();
+    p.projectors[0].width = 960;
+    p.projectors[0].height = 540;
+    p.projectors[0].surfaces[0].shape = Shape::Quad { corners: FULL };
+    for line in lines {
+        Command::parse(line).and_then(|c| c.apply(&mut p)).unwrap_or_else(|e| panic!("{line}: {e}"));
+    }
+    p
+}
+
+/// What the default virtual camera sees of `n` people doing `motion` at time `t`.
+fn crowd_frame(motion: SimMotion, n: u32, t: f32, counter: u64) -> PeopleFrame {
+    let crowd = Crowd { people: n, motion, width: 4.0 };
+    let mut view = virtual_view(&VirtualCamera::default(), &crowd.at(t), counter);
+    view.key = None;
+    PeopleFrame { time: f64::from(t), cameras: vec![view], ..Default::default() }
+}
+
+struct Run {
+    rgba: Vec<u8>,
+    size: [u32; 2],
+}
+
+/// Renders `seconds` of `p` with people from `people(t, frame)` and returns the last picture.
+fn run(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    p: &Project,
+    seconds: f32,
+    people: impl Fn(f32, u64) -> PeopleFrame,
+) -> Run {
+    let mut engine = Engine::new(device);
+    engine.set_blocking_loads(true);
+    let frames = (seconds * FPS) as u64;
+    for i in 0..=frames {
+        let t = i as f32 / FPS;
+        engine.live.people = people(t, i + 1);
+        engine.render(device, queue, p, t, false);
+    }
+    let out = engine.output(p.projectors[0].id).unwrap();
+    Run { rgba: snapshot::read_rgba(device, queue, out).unwrap(), size: out.size }
+}
+
+fn lit_fraction(rgba: &[u8]) -> f32 {
+    rgba.chunks(4).filter(|p| p[0].max(p[1]).max(p[2]) > 24).count() as f32 / (rgba.len() / 4) as f32
+}
+
+fn colourfulness(rgba: &[u8]) -> f32 {
+    let lit: Vec<&[u8]> = rgba.chunks(4).filter(|p| p[0].max(p[1]).max(p[2]) > 40).collect();
+    lit.iter().map(|p| f32::from(p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2]))).sum::<f32>()
+        / lit.len().max(1) as f32
+}
+
+fn save(run: &Run, name: &str) {
+    if std::env::var("LUMENCAST_PEOPLE_RENDERS").as_deref() != Ok("1") {
+        return;
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design/renders");
+    std::fs::create_dir_all(&dir).unwrap();
+    let img = image::RgbaImage::from_raw(run.size[0], run.size[1], run.rgba.clone()).unwrap();
+    img.save(dir.join(name)).unwrap();
+    println!("wrote design/renders/{name}");
+}
+
+fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    match snapshot::headless_device() {
+        Ok((_i, _a, d, q)) => Some((d, q)),
+        Err(_) => {
+            eprintln!("no GPU available; skipping");
+            None
+        }
+    }
+}
+
+#[test]
+fn every_silhouette_style_lights_up_the_people_and_nothing_else() {
+    let Some((device, queue)) = device() else { return };
+    let styles = [
+        ("liquid", vec![]),
+        ("echoes", vec!["silhouette 1 palette rainbow"]),
+        ("neon", vec!["silhouette 1 lines 3"]),
+        ("ripples", vec!["silhouette 1 palette ocean"]),
+        ("reveal", vec!["pattern 1 plasma", "source 1 silhouette reveal", "silhouette 1 echo on"]),
+        ("particles", vec!["silhouette 1 palette lava", "silhouette 1 outline on"]),
+    ];
+    for (style, extra) in styles {
+        let mut lines = vec![format!("source 1 silhouette {style}")];
+        lines.extend(extra.iter().map(|s| s.to_string()));
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let p = project(&refs);
+        let people = |t: f32, i: u64| crowd_frame(SimMotion::Walk, 2, t, i);
+        let a = run(&device, &queue, &p, 2.0, people);
+        save(&a, &format!("silhouette_{style}.png"));
+        let lit = lit_fraction(&a.rgba);
+        assert!(lit > 0.01, "{style}: something lights up ({lit})");
+        if style != "ripples" {
+            assert!(lit < 0.6, "{style}: the room stays dark around the people ({lit})");
+        }
+        assert!(colourfulness(&a.rgba) > 30.0, "{style}: colour, not grey ({})", colourfulness(&a.rgba));
+        let b = run(&device, &queue, &p, 2.0, people);
+        assert_eq!(a.rgba, b.rgba, "{style}: the same people give the same picture");
+        let nobody = run(&device, &queue, &p, 0.5, |t, _| PeopleFrame { time: f64::from(t), ..Default::default() });
+        assert!(lit_fraction(&nobody.rgba) < 0.01, "{style}: nobody, no light");
+    }
+}
+
+#[test]
+fn follow_spots_and_footsteps_follow_the_walkers() {
+    let Some((device, queue)) = device() else { return };
+    let p = project(&["source 1 follow-spot", "fx 1 size 0.6"]);
+    let spots = run(&device, &queue, &p, 0.5, |t, i| crowd_frame(SimMotion::Stand, 3, t, i));
+    save(&spots, "follow_spot.png");
+    let lit = lit_fraction(&spots.rgba);
+    assert!((0.02..0.6).contains(&lit), "three soft spots: {lit}");
+
+    let p = project(&[
+        "source 1 footsteps",
+        "fx 1 spacing 0.45",
+        "fx 1 size 0.3",
+        "color 1 1 0.4 0.1",
+        "color2 1 1 0.2 0.8",
+    ]);
+    let steps = run(&device, &queue, &p, 3.0, |t, i| crowd_frame(SimMotion::Walk, 2, t, i));
+    save(&steps, "footsteps.png");
+    assert!(lit_fraction(&steps.rgba) > 0.003, "prints were left: {}", lit_fraction(&steps.rgba));
+    let still = run(&device, &queue, &p, 3.0, |t, i| crowd_frame(SimMotion::Stand, 2, t, i));
+    assert!(lit_fraction(&still.rgba) < lit_fraction(&steps.rgba) * 0.5, "standing still leaves (almost) no prints");
+}
+
+/// One person whose right wrist holds still at `hold` for half a second, then draws a circle.
+fn painter(t: f32, _counter: u64) -> PeopleFrame {
+    let mut k = [Keypoint::default(); KEYPOINTS];
+    let hold = Vec2::new(0.35, 0.4);
+    let at = if t < 0.5 { hold } else { hold + Vec2::new((t - 0.5).cos() - 1.0, (t - 0.5).sin()) * 0.15 };
+    k[RIGHT_WRIST] = Keypoint::new(at.x, at.y, 0.9);
+    k[LEFT_WRIST] = Keypoint::new(0.9, 0.9, 0.0);
+    let person = Person2D {
+        id: 1,
+        centroid: Vec2::new(0.5, 0.5),
+        feet: Vec2::new(0.5, 0.95),
+        bbox: [Vec2::new(0.4, 0.1), Vec2::new(0.6, 0.95)],
+        keypoints: Some(k),
+        confidence: 0.9,
+        ..Default::default()
+    };
+    let cam = CameraPeople { aspect: 16.0 / 9.0, people: vec![person], mask: None, ..Default::default() };
+    PeopleFrame { time: f64::from(t), cameras: vec![cam], ..Default::default() }
+}
+
+#[test]
+fn a_hand_held_still_paints_on_the_drawable_wall_and_clear_wipes_it() {
+    let Some((device, queue)) = device() else { return };
+    let p = project(&["source 1 drawing", "fx 1 brush 0.08", "fx 1 mirror off"]);
+    let drawn = run(&device, &queue, &p, 3.0, painter);
+    save(&drawn, "drawable_wall.png");
+    let lit = lit_fraction(&drawn.rgba);
+    assert!(lit > 0.005, "a stroke was painted: {lit}");
+
+    let mut engine = Engine::new(&device);
+    for i in 0..60u64 {
+        let t = i as f32 / FPS;
+        engine.live.people = painter(t, i);
+        engine.render(&device, &queue, &p, t, false);
+    }
+    let id = p.projectors[0].surfaces[0].id;
+    assert!(!engine.compositor.drawing_strokes(id).is_empty());
+    assert!(engine.compositor.clear_drawing(id));
+    engine.live.people = PeopleFrame::default();
+    engine.render(&device, &queue, &p, 2.1, false);
+    let out = snapshot::read_rgba(&device, &queue, engine.output(p.projectors[0].id).unwrap()).unwrap();
+    assert!(lit_fraction(&out) < 0.001, "cleared");
+}
+
+#[test]
+fn people_effects_take_little_gpu_time() {
+    let Some((device, queue)) = device() else { return };
+    let mut p = project(&["source 1 silhouette ripples", "silhouette 1 echo on", "silhouette 1 outline on"]);
+    p.projectors[0].width = 1920;
+    p.projectors[0].height = 1080;
+    let mut engine = Engine::new(&device);
+    let mut times = Vec::new();
+    for i in 0..40u64 {
+        let t = i as f32 / FPS;
+        engine.live.people = crowd_frame(SimMotion::Walk, 3, t, i + 1);
+        let start = std::time::Instant::now();
+        engine.render(&device, &queue, &p, t, false);
+        device.poll(wgpu::PollType::wait_indefinitely()).ok();
+        times.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    times.sort_by(f64::total_cmp);
+    let median = times[times.len() / 2];
+    println!(
+        "1080p Silhouette (ripples + echo + outline), whole frame incl. readback-free submit: median {median:.2} ms"
+    );
+    assert!(median < 40.0, "{median} ms");
+}
+
+#[test]
+fn a_head_coupled_scene_follows_the_primary_viewer() {
+    let Some((device, queue)) = device() else { return };
+    let mut p = project(&["source 1 scene room", "follow-viewer 1 on"]);
+    p.space.wall_size = Some(Vec2::new(4.0, 2.25));
+    let with_head = |x: f32| {
+        move |t: f32, _: u64| {
+            let person = lumencast_core::people::RoomPerson {
+                id: 7,
+                feet: glam::Vec3::new(x, 0.0, 3.0),
+                head: Some(glam::Vec3::new(x, 1.7, 3.0)),
+                confidence: 1.0,
+                ..Default::default()
+            };
+            PeopleFrame { time: f64::from(t), room: vec![person], primary_viewer: Some(7), ..Default::default() }
+        }
+    };
+    let left = run(&device, &queue, &p, 0.5, with_head(0.5));
+    let right = run(&device, &queue, &p, 0.5, with_head(3.5));
+    save(&left, "scene_follow_left.png");
+    save(&right, "scene_follow_right.png");
+    assert_ne!(left.rgba, right.rgba, "the illusion moves with the viewer");
+    let nobody = run(&device, &queue, &p, 0.5, |t, _| PeopleFrame { time: f64::from(t), ..Default::default() });
+    let mut fixed = p.clone();
+    Command::parse("follow-viewer 1 off").and_then(|c| c.apply(&mut fixed)).unwrap();
+    let fixed = run(&device, &queue, &fixed, 0.5, |t, _| PeopleFrame { time: f64::from(t), ..Default::default() });
+    assert_eq!(nobody.rgba, fixed.rgba, "nobody tracked: the fixed viewer");
+}

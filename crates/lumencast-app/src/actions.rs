@@ -135,6 +135,8 @@ pub enum Action {
     CueUpdate(bool),
     /// Show or hide the Cues panel.
     ToggleCuesPanel,
+    /// Show or hide the Cameras panel (live camera pictures and what the people tracking sees).
+    ToggleCamerasPanel,
 }
 
 /// The overlay's groups, in the order it lists them.
@@ -457,7 +459,9 @@ pub static REGISTRY: &[Entry] = &[
         .menu(M::File, 1),
     Entry::new("file.revert", "Revert to Saved", G::Global, S::Global, &[]).does(Action::Revert).menu(M::File, 1),
     Entry::new("file.backups", "Backups…", G::Global, S::Global, &[]).does(Action::Backups).menu(M::File, 1),
-    Entry::new("file.import", "Import Image…", G::Global, S::Global, &[]).does(Action::ImportImage).menu(M::File, 2),
+    Entry::new("file.import", "Import Image or Video…", G::Global, S::Global, &[])
+        .does(Action::ImportImage)
+        .menu(M::File, 2),
     Entry::new("file.import_scan", "Import Scan…", G::Global, S::Global, &[]).does(Action::ImportScan).menu(M::File, 2),
     Entry::new("file.export", "Export Snapshot…", G::Global, S::Global, &[])
         .does(Action::ExportSnapshot)
@@ -492,6 +496,10 @@ pub static REGISTRY: &[Entry] = &[
         .menu(M::View, 0),
     Entry::new("view.advanced", "Advanced", G::Global, S::Global, &[]).does(Action::ToggleAdvanced).menu(M::View, 1),
     Entry::new("view.cues", "Cues Panel", G::Global, S::Global, &[]).does(Action::ToggleCuesPanel).menu(M::View, 1),
+    Entry::new("view.cameras", "Cameras Panel", G::Global, S::Global, &[])
+        .does(Action::ToggleCamerasPanel)
+        .menu(M::View, 1)
+        .show(),
     Entry::new("view.zoom_fit", "Zoom to Fit", G::Global, S::Global, &[cmd(Key::Num0)])
         .does(Action::ZoomToFit)
         .menu(M::View, 2),

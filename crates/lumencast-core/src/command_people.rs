@@ -342,7 +342,7 @@ fn parse_fx(line: &str, words: &[&str]) -> Result<PeopleCmd, CoreError> {
         }),
         "space" | "mode" => {
             let w = words.get(3).ok_or_else(|| CoreError::Parse("expected auto, picture or room".into()))?;
-            FxSetting::Space(FxSpace::parse(w).ok_or_else(|| CoreError::Parse(format!("unknown space '{w}' (auto, picture or room)")))?)
+            FxSetting::Space(FxSpace::parse(w).ok_or_else(|| CoreError::Parse(format!("unknown space '{w}' (auto, aligned, picture or room)")))?)
         }
         name => match fx_range(name) {
             Some((lo, hi)) => FxSetting::Param(name.to_string(), ranged(words, 3, name, lo, hi)?),

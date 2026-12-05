@@ -239,3 +239,57 @@ fn a_head_coupled_scene_follows_the_primary_viewer() {
     let fixed = run(&device, &queue, &fixed, 0.5, |t, _| PeopleFrame { time: f64::from(t), ..Default::default() });
     assert_eq!(nobody.rgba, fixed.rgba, "nobody tracked: the fixed viewer");
 }
+
+/// A camera mask with one rectangle of "person" at `rect` (camera picture, 0..1).
+fn rect_frame(rect: [f32; 4], counter: u64) -> PeopleFrame {
+    let (w, h) = (256u32, 144u32);
+    let alpha = (0..w * h)
+        .map(|i| {
+            let (u, v) = (((i % w) as f32 + 0.5) / w as f32, ((i / w) as f32 + 0.5) / h as f32);
+            if (rect[0]..rect[2]).contains(&u) && (rect[1]..rect[3]).contains(&v) {
+                255
+            } else {
+                0
+            }
+        })
+        .collect();
+    let mask = lumencast_core::people::Mask { width: w, height: h, alpha: std::sync::Arc::new(alpha), counter };
+    let cam =
+        CameraPeople { key: None, label: "Webcam".into(), aspect: 16.0 / 9.0, mask: Some(mask), ..Default::default() };
+    PeopleFrame { cameras: vec![cam], ..Default::default() }
+}
+
+/// With the webcam aligned to the projector, a Silhouette lands where the alignment puts the
+/// person on the projector image (not mirrored, cropped or stretched like the plain picture).
+#[test]
+fn an_aligned_silhouette_lands_where_the_alignment_says() {
+    let Ok((_i, _a, device, queue)) = snapshot::headless_device() else {
+        eprintln!("no GPU available; skipping");
+        return;
+    };
+    // Camera picture → projector image: the projection fills the middle of the webcam picture.
+    let pairs = [(0.2, 0.15, 0.0, 0.0), (0.8, 0.18, 1.0, 0.0), (0.82, 0.85, 1.0, 1.0), (0.18, 0.8, 0.0, 1.0)];
+    let mut lines: Vec<String> = vec!["source 1 silhouette liquid".into(), "silhouette 1 echo off".into()];
+    lines.extend(pairs.iter().map(|(a, b, c, d)| format!("align-camera 1 default point {a} {b} {c} {d}")));
+    lines.push("align-camera 1 default solve".into());
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let p = project(&refs);
+    let rect = [0.3, 0.3, 0.42, 0.7];
+    let r = run(&device, &queue, &p, 1.0, |_, i| rect_frame(rect, i));
+    save(&r, "silhouette_aligned.png");
+    let a = lumencast_core::people_mask::alignment_for(&p.space, 1, None).unwrap().matrix().unwrap();
+    let to_proj =
+        |u: f32, v: f32| lumencast_core::people_mask::apply(&a, glam::DVec2::new(u as f64, v as f64)).unwrap();
+    let lit_at = |uv: glam::DVec2| {
+        let (x, y) = ((uv.x * r.size[0] as f64) as u32, (uv.y * r.size[1] as f64) as u32);
+        let i = ((y.min(r.size[1] - 1) * r.size[0] + x.min(r.size[0] - 1)) * 4) as usize;
+        r.rgba[i].max(r.rgba[i + 1]).max(r.rgba[i + 2]) > 24
+    };
+    let inside = [(0.33, 0.4), (0.36, 0.5), (0.39, 0.6)].iter().filter(|(u, v)| lit_at(to_proj(*u, *v))).count();
+    assert_eq!(inside, 3, "the silhouette is where the alignment puts the person");
+    // Where the plain (mirrored) picture mapping would have put it: dark.
+    let mirrored =
+        [(0.33, 0.4), (0.36, 0.5), (0.39, 0.6)].iter().filter(|(u, v)| lit_at(glam::DVec2::new(1.0 - *u, *v))).count();
+    assert_eq!(mirrored, 0, "not at the mirrored picture position");
+    assert!(lit_fraction(&r.rgba) < 0.2, "only the person lights up");
+}

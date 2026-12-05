@@ -80,12 +80,14 @@ impl App {
             );
         };
         let mapping = lumencast_core::effects::FxMapping::of(&self.st.project, s, view, Some(cam));
-        let mode = if mapping.is_room() {
+        let mode = if mapping.aligned {
+            "Aligned to the projector: people land where its light meets them"
+        } else if mapping.is_room() {
             "Room mode: placed by the calibration"
         } else if view.space == lumencast_core::effects::FxSpace::Picture {
             "Camera picture mapped onto the surface"
         } else {
-            "Camera picture mapped onto the surface (calibrate the room for exact placement)"
+            "Camera picture mapped onto the surface (align the camera to the projector for exact placement)"
         };
         let mask = match (&cam.mask, cam.mask_is_fallback) {
             (Some(_), true) => " · tracker silhouette",

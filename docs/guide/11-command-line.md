@@ -190,10 +190,12 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                thickness glow cycle wave-speed damping strength
                                edge-glow amount size drift feather threshold
   fx <surface> camera <name>|default | mirror|flip on|off | crop x0 y0 x1 y1 |
-               fit fill|stretch | space auto|picture|room | size|softness|
+               fit fill|stretch | space auto|aligned|picture|room | size|softness|
                intensity|spacing|fade|brush|reach|hold <value> | at body|feet|head
                                camera view and Follow spot / Footsteps / Drawable
-                               wall settings
+                               wall settings (aligned: through the camera's
+                               alignment with the projector, see align-camera;
+                               auto uses it when there is one)
   clear <surface>              wipe a Drawable wall (live)
   people                       list the people the cameras see (live)
   learn-background [camera]    learn the empty room now (live)

@@ -99,16 +99,20 @@ pub enum FxSpace {
     Picture,
     /// Always the room (falls back to the picture while calibration is missing).
     Room,
+    /// The camera aligned to the surface's projector (`align-camera`): people land exactly
+    /// where the projector's light meets them (falls back to the picture while not aligned).
+    Aligned,
 }
 
 impl FxSpace {
-    pub const ALL: [FxSpace; 3] = [FxSpace::Auto, FxSpace::Picture, FxSpace::Room];
+    pub const ALL: [FxSpace; 4] = [FxSpace::Auto, FxSpace::Aligned, FxSpace::Picture, FxSpace::Room];
 
     pub fn label(self) -> &'static str {
         match self {
             FxSpace::Auto => "Auto",
             FxSpace::Picture => "Camera picture",
             FxSpace::Room => "Room",
+            FxSpace::Aligned => "Aligned to projector",
         }
     }
 
@@ -117,6 +121,7 @@ impl FxSpace {
             "auto" => Some(FxSpace::Auto),
             "picture" | "image" | "2d" | "camera" => Some(FxSpace::Picture),
             "room" | "3d" => Some(FxSpace::Room),
+            "aligned" | "projector" | "align" => Some(FxSpace::Aligned),
             _ => None,
         }
     }
@@ -202,13 +207,15 @@ pub struct FxMapping {
     pub room: Option<SurfaceRoom>,
     /// The surface's real size in metres (measured in room mode, else its Quick placement size).
     pub size: Vec2,
+    /// Mapped through the camera's alignment with the projector.
+    pub aligned: bool,
 }
 
 impl FxMapping {
     /// Picture mode with `view`.
     pub fn picture(view: &CameraView, surface_aspect: f32, camera_aspect: f32, size: Vec2) -> Self {
         let to_camera = view.to_camera(surface_aspect, camera_aspect);
-        Self { to_camera, from_camera: to_camera.inverse(), room: None, size }
+        Self { to_camera, from_camera: to_camera.inverse(), room: None, size, aligned: false }
     }
 
     /// The mapping for people source `surface` (watching `camera`, which may be missing) in
@@ -223,6 +230,15 @@ impl FxMapping {
         if view.space == FxSpace::Picture {
             return picture;
         }
+        if matches!(view.space, FxSpace::Auto | FxSpace::Aligned) {
+            let key = camera.map_or(view.camera.as_deref(), |c| c.key.as_deref());
+            if let Some(to_camera) = aligned_to_camera(project, surface, key) {
+                return Self { to_camera, from_camera: to_camera.inverse(), aligned: true, ..picture };
+            }
+            if view.space == FxSpace::Aligned {
+                return picture;
+            }
+        }
         let room = camera
             .and_then(|c| c.calibration.as_ref())
             .filter(|c| c.pose.is_some())
@@ -233,6 +249,7 @@ impl FxMapping {
                 from_camera: to_camera.inverse(),
                 room: Some(r),
                 size: r.size().max(Vec2::splat(0.1)),
+                aligned: false,
             },
             None => picture,
         }
@@ -251,6 +268,20 @@ impl FxMapping {
     pub fn room_to_content(&self, p: Vec3) -> Option<Vec2> {
         self.room?.to_content(p)
     }
+}
+
+/// Content point → camera picture point through the camera's alignment with the surface's
+/// projector: content → projector image (the surface's content corners) → camera picture.
+pub fn aligned_to_camera(project: &Project, surface: &Surface, camera: Option<&str>) -> Option<Mat3> {
+    use crate::homography::{Homography, UNIT_SQUARE};
+    let owner = project.owner_of(surface.id)?;
+    let a = crate::people_mask::alignment_for(&project.space, owner, camera)?;
+    let camera_from_projector = a.matrix()?.inverse();
+    let corners = crate::people::content_corners(&surface.shape).map(|p| p.as_dvec2());
+    let projector_from_content = Homography::from_points(&UNIT_SQUARE, &corners)?;
+    let h = Homography(camera_from_projector * projector_from_content.0).oriented_at(glam::DVec2::splat(0.5));
+    let m = crate::people::homography_mat3(&h);
+    m.is_finite().then_some(m)
 }
 
 /// The Silhouette styles.
@@ -987,6 +1018,42 @@ impl Drawing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_and_aligned_placement_use_the_camera_alignment() {
+        use crate::people_mask::{AlignPoint, CameraAlignment};
+        let mut p = Project::default();
+        let id = p.projectors[0].surfaces[0].id;
+        p.surface_mut(id).unwrap().shape = crate::Shape::Quad {
+            corners: [Vec2::new(0.2, 0.1), Vec2::new(0.8, 0.1), Vec2::new(0.8, 0.9), Vec2::new(0.2, 0.9)],
+        };
+        let surface = p.surface(id).unwrap().clone();
+        let view = CameraView::default();
+        assert!(!FxMapping::of(&p, &surface, &view, None).aligned, "no alignment: the picture");
+        // Camera picture → projector image: x' = 0.5 + (x - 0.5) * 1.25, y' = y.
+        let mut a = CameraAlignment::new(1, None);
+        a.points = [(0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9)]
+            .iter()
+            .map(|&(x, y)| AlignPoint { camera: Vec2::new(x, y), projector: Vec2::new(0.5 + (x - 0.5) * 1.25, y) })
+            .collect();
+        a.solve((1920, 1080)).unwrap();
+        p.space.alignments.push(a);
+        let m = FxMapping::of(&p, &surface, &view, None);
+        assert!(m.aligned && !m.is_room(), "Auto uses the alignment");
+        // The content's centre is the projector's (0.5, 0.5), seen at the camera's (0.5, 0.5); its
+        // top-left corner (projector 0.2, 0.1) at camera x = 0.5 + (0.2 - 0.5) / 1.25 = 0.26.
+        let c = map_point(&m.to_camera, Vec2::splat(0.5)).unwrap();
+        assert!(c.distance(Vec2::splat(0.5)) < 1e-4, "{c}");
+        let tl = map_point(&m.to_camera, Vec2::ZERO).unwrap();
+        assert!(tl.distance(Vec2::new(0.26, 0.1)) < 1e-4, "{tl}");
+        assert!(m.camera_to_content(Vec2::new(0.26, 0.1)).unwrap().length() < 1e-4);
+        let picture = CameraView { space: FxSpace::Picture, ..CameraView::default() };
+        assert!(!FxMapping::of(&p, &surface, &picture, None).aligned, "Camera picture ignores it");
+        let aligned = CameraView { space: FxSpace::Aligned, ..CameraView::default() };
+        assert!(FxMapping::of(&p, &surface, &aligned, None).aligned);
+        assert_eq!(FxSpace::parse("aligned"), Some(FxSpace::Aligned));
+        assert_eq!(FxSpace::Aligned.label(), "Aligned to projector");
+    }
 
     #[test]
     fn footsteps_are_spaced_oriented_and_alternate() {

@@ -26,7 +26,7 @@ fn number(h: &Harness<'static, App>) -> Option<f32> {
 
 /// The sample with two cues recorded from the Cues panel: 1 (the sample's looks) and 2 (the
 /// wall on Plasma, blue). Both cut (no fade) so each step shows at once.
-fn two_cues() -> Harness<'static, App> {
+pub(crate) fn two_cues() -> Harness<'static, App> {
     let mut h = harness(false, false);
     h.state_mut().open_sample(sample::boxes_and_wall(), None, false);
     close_output_windows(&mut h);

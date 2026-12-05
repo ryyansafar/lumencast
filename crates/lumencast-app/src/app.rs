@@ -218,6 +218,8 @@ pub struct App {
     pub(crate) space: crate::space_ui::SpaceTools,
     /// Cue triggers from OSC, WebSocket, the phone remote and MIDI.
     pub(crate) remote: crate::remote::Remote,
+    /// Running with the editor window covered or minimised (`background.rs`).
+    pub(crate) bg: crate::background::Background,
 }
 
 impl App {
@@ -278,6 +280,7 @@ impl App {
             pasteboard: (-1, false),
             space: Default::default(),
             remote: Default::default(),
+            bg: Default::default(),
         };
         app.note_file();
         app.files.recovery = autosave::find_recovery(app.st.path.as_deref(), &app.data_dir);
@@ -349,6 +352,39 @@ impl App {
         self.stats.render_ms = began.elapsed().as_secs_f32() * 1000.0;
     }
 
+    /// The Show lock's safety net: `guard` is the project as it was when the work began (taken
+    /// only while locked). Any change found now, blackout aside, is put back.
+    pub(crate) fn restore_lock_guard(&mut self, guard: Option<Project>) {
+        if let Some(mut locked) = guard {
+            locked.keep_blackout_from(&self.st.project);
+            if locked != self.st.project {
+                log::error!("a change reached the project while the show was locked; it was put back");
+                self.st.project = locked;
+            }
+        }
+    }
+
+    /// `App::logic`: while `ui` is not running (the editor window is covered, minimised or the
+    /// screen is locked, and no projector output window is visible), answers the control port,
+    /// carries out remote cue triggers and runs the cue timers, then polls again shortly. While
+    /// `ui` runs, it does nothing: `ui` does the same work each frame.
+    pub(crate) fn background_logic(&mut self, ctx: &egui::Context) {
+        self.bg.root = ctx.input(|i| crate::background::RootWindow::of(i.viewport()));
+        // `logic` runs before every `ui` pass too, so this holds App Nap off for the whole run.
+        self.bg.awake.set(crate::activity::Level::for_view(self.st.locked()));
+        if !self.bg.take_turn() || self.first_run.is_some() {
+            return;
+        }
+        let now = self.bg.now();
+        self.now = now;
+        let guard = self.st.locked().then(|| self.st.project.clone());
+        self.cue_remote_tick(ctx, now);
+        self.drain_control();
+        self.restore_lock_guard(guard);
+        self.on_close_request(ctx);
+        ctx.request_repaint_after(crate::background::BACKGROUND_POLL);
+    }
+
     /// Window close: during the show, ask first (§4.11); otherwise keep unsaved work in the
     /// autosave, or drop a stale autosave when everything is saved.
     fn on_close_request(&mut self, ctx: &egui::Context) {
@@ -376,11 +412,19 @@ fn install_theme(ctx: &egui::Context) {
 }
 
 impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.background_logic(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         ctx.request_repaint();
         let (now, dt) = ctx.input(|i| (i.time, i.stable_dt));
         self.now = now;
+        if let Some(hide) = self.bg.note_ui(now) {
+            ctx.send_viewport_cmd(hide);
+        }
+        self.bg.root = ctx.input(|i| crate::background::RootWindow::of(i.viewport()));
         let refresh_rates: Vec<Option<f32>> =
             self.st.project.projectors.iter().map(|p| self.target_refresh(p)).collect();
         self.stats.update(dt, now, &refresh_rates);
@@ -440,13 +484,7 @@ impl eframe::App for App {
         self.render_outputs(self.st.view == View::Room);
         self.drain_control();
         self.show_outputs(&ctx);
-        if let Some(mut locked) = guard {
-            locked.keep_blackout_from(&self.st.project);
-            if locked != self.st.project {
-                log::error!("a change reached the project while the show was locked; it was put back");
-                self.st.project = locked;
-            }
-        }
+        self.restore_lock_guard(guard);
 
         self.first_light.observe(&self.st.project, self.st.view == View::Show);
         if self.first_light.tick(now) {

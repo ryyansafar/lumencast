@@ -3,8 +3,10 @@
 
 mod actions;
 mod actions_run;
+mod activity;
 mod app;
 mod autosave;
+mod background;
 mod bars;
 mod bottombar;
 mod calib_wizard;
@@ -80,6 +82,8 @@ mod windows;
 mod scene_mask_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ui_background;
 #[cfg(test)]
 mod ui_checks;
 #[cfg(test)]

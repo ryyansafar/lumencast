@@ -67,6 +67,14 @@ impl App {
             self.st.cues.panel_open = true;
             self.st.cues.panel_shown = true;
         }
+        self.cue_remote_tick(ctx, now);
+    }
+
+    /// The part of the cue list's work that must go on while the editor window is hidden:
+    /// remote triggers (OSC, WebSocket, phone, MIDI), follow timers, on-enter commands and the
+    /// phone page's state. Runs from `cue_frame`, or from `App::logic` while `ui` does not run.
+    pub(crate) fn cue_remote_tick(&mut self, ctx: &egui::Context, now: f64) {
+        self.st.cues.now = now;
         self.remote.people_sensors = self.st.project.people.sensors;
         self.remote.sync(&mut self.prefs, &self.data_dir);
         let (triggers, note) = self.remote.poll(&mut self.prefs, &self.data_dir, now);

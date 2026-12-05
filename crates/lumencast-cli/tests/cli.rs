@@ -231,7 +231,7 @@ fn send_tells_refusal_timeout_and_errors_apart() {
     let addr = fake_program(None);
     let silent = run(&["send", "status", "--addr", &addr, "--timeout", "1"]);
     assert_eq!(silent.status.code(), Some(3), "no answer: exit 3");
-    let want = format!("no answer from {addr} within 1 s; is the editor busy or minimised?");
+    let want = format!("no answer from {addr} within 1 s; is a file dialog open in the editor, or is it stuck?");
     assert!(stderr(&silent).contains(&want), "{}", stderr(&silent));
 }
 

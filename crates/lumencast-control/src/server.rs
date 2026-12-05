@@ -58,7 +58,7 @@ pub fn channel_handler(
         match answer.recv_timeout(timeout) {
             Ok(text) => text,
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                "error: no answer in time (is the window busy or minimised?)".into()
+                "error: no answer in time (is a file dialog open in the editor, or is it stuck?)".into()
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => "error: the command was dropped without an answer".into(),
         }

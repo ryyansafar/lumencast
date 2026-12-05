@@ -8,6 +8,7 @@ use lumencast_core::{OutputTarget, Projector};
 use lumencast_render::displays::{self, Display};
 
 use crate::actions::Action;
+use crate::background::OutputRates;
 use crate::testcard::{self, Card};
 use crate::textures::{fit_rect, uv01};
 
@@ -25,6 +26,8 @@ pub struct Outputs {
     refresh_rates: HashMap<u32, f32>,
     /// Tests use a fixed display list.
     pub(crate) frozen: bool,
+    /// How often each output window is really drawn (`status` reports it).
+    pub(crate) rates: OutputRates,
 }
 
 impl Default for Outputs {
@@ -36,6 +39,7 @@ impl Default for Outputs {
             fullscreen_left: HashMap::new(),
             refresh_rates: HashMap::new(),
             frozen: false,
+            rates: OutputRates::default(),
         }
     }
 }
@@ -168,6 +172,7 @@ impl Outputs {
         let mut events = Vec::new();
         let mut virtual_index = 0;
         let now = ctx.input(|i| i.time);
+        let mut drawn = HashSet::new();
         for p in projectors {
             if !matches!(&p.target, OutputTarget::Display { .. }) {
                 self.fullscreen_left.remove(&p.id);
@@ -187,6 +192,10 @@ impl Outputs {
             let win = Window { is_projector, tex, aspect, locked: opts.locked, card: card.as_ref() };
             let paused_at = self.fullscreen_left.get(&p.id).copied();
             let result = show_window(ctx, id, builder, &win, &mut events, paused_at, now);
+            if result.drawn {
+                self.rates.drawn(p.id, std::time::Instant::now());
+                drawn.insert(p.id);
+            }
             if result.closed {
                 self.closed.insert(p.id);
             }
@@ -214,6 +223,7 @@ impl Outputs {
                 self.refresh_rates.remove(&p.id);
             }
         }
+        self.rates.retain(|id| drawn.contains(&id));
         events
     }
 }
@@ -233,6 +243,8 @@ struct WindowResult {
     refullscreened: bool,
     left_projector: bool,
     monitor_refresh_rate: Option<f32>,
+    /// The window was drawn as its own OS window this frame.
+    drawn: bool,
 }
 
 /// What one Esc does on a projector output: first only leave fullscreen; a second within two
@@ -278,6 +290,11 @@ fn show_window(
             });
             return;
         }
+        result.drawn = true;
+        // Each output window asks for its own next frame. With the editor window minimised,
+        // eframe repaints the editor only every 100 ms; a repaint of this window still runs the
+        // editor's frame (which draws it) straight away, so the projector keeps its frame rate.
+        ui.ctx().request_repaint();
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::BLACK)).show(ui, |ui| {
             draw(ui);
             if is_projector {

@@ -158,7 +158,7 @@ $ lumencast-cli send quit
 
 `send` waits up to 15 seconds for the answer (`--timeout <seconds>` changes it). Its exit status:
 `0` done, `1` the program answered with an error, `2` refused (`refused: …`, e.g. a locked show),
-`3` no answer in time (`no answer from <addr> within 15 s; is the editor busy or minimised?`),
+`3` no answer in time (`no answer from <addr> within 15 s; is a file dialog open in the editor, or is it stuck?`),
 `4` nothing listens at that address.
 
 In `exec` (and MCP with `--project`) `blackout on|off` replies

@@ -21,6 +21,8 @@ use crate::state::{EditorState, View};
 
 /// Agents and scripts connect here (the first free port from 7878 to 7889, localhost only).
 pub const CONTROL_PORTS: std::ops::RangeInclusive<u16> = 7878..=7889;
+/// Set to a port number to listen on exactly that port (tests, a second editor for a script).
+pub const CONTROL_PORT_ENV: &str = "LUMENCAST_CONTROL_PORT";
 /// How long a control client waits for the UI thread to answer.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Size of 3D room snapshots taken while the room view is not open.
@@ -34,8 +36,14 @@ pub enum Control {
 }
 
 impl Control {
+    /// Listens on `LUMENCAST_CONTROL_PORT` if it is set, else on the first free port of
+    /// [`CONTROL_PORTS`].
     pub fn start(ctx: egui::Context) -> Self {
-        Self::start_on(ctx, CONTROL_PORTS)
+        match port_from_env(std::env::var(CONTROL_PORT_ENV).ok().as_deref()) {
+            Ok(Some(port)) => Self::start_on(ctx, [port]),
+            Ok(None) => Self::start_on(ctx, CONTROL_PORTS),
+            Err(e) => Control::Failed(e),
+        }
     }
 
     /// Listens on the first free port of `ports`, on 127.0.0.1 only.
@@ -58,6 +66,17 @@ impl Control {
             Control::Running { addr, .. } => format!("Control {addr}"),
             Control::Failed(msg) => msg.clone(),
         }
+    }
+}
+
+/// The port `LUMENCAST_CONTROL_PORT` asks for (`None` when it is unset or empty).
+pub fn port_from_env(value: Option<&str>) -> Result<Option<u16>, String> {
+    match value.map(str::trim).filter(|v| !v.is_empty()) {
+        None => Ok(None),
+        Some(v) => match v.parse::<u16>() {
+            Ok(port) if port > 0 => Ok(Some(port)),
+            _ => Err(format!("Agent control is off: {CONTROL_PORT_ENV}={v} is not a port number (1 to 65535)")),
+        },
     }
 }
 
@@ -241,7 +260,8 @@ impl App {
                         let reply = if verb == "status" {
                             let f = self.people.frame();
                             let sim = if f.cameras.iter().any(|c| c.simulated) { " (simulated)" } else { "" };
-                            format!("{reply}; {} people seen by {} camera(s){sim}", f.count(), f.cameras.len())
+                            let bg = self.bg.status_suffix(&self.out.rates, std::time::Instant::now());
+                            format!("{reply}; {} people seen by {} camera(s){sim}{bg}", f.count(), f.cameras.len())
                         } else {
                             reply
                         };
@@ -355,6 +375,15 @@ mod tests {
 
         let all_busy = Control::start_on(egui::Context::default(), [busy_port]);
         assert!(matches!(all_busy, Control::Failed(_)) && all_busy.label().contains("busy"));
+    }
+
+    #[test]
+    fn the_control_port_can_be_pinned_for_tests() {
+        assert_eq!(port_from_env(None), Ok(None));
+        assert_eq!(port_from_env(Some(" ")), Ok(None));
+        assert_eq!(port_from_env(Some("7895")), Ok(Some(7895)));
+        assert!(port_from_env(Some("0")).is_err());
+        assert!(port_from_env(Some("seven")).unwrap_err().contains(CONTROL_PORT_ENV));
     }
 
     #[test]

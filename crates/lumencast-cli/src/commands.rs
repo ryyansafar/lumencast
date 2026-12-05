@@ -189,7 +189,7 @@ pub mod exit {
     pub const ERROR: u8 = 1;
     /// The program refused the command (`refused: show is locked; …`).
     pub const REFUSED: u8 = 2;
-    /// Connected, but no answer within the timeout (a busy or minimised editor).
+    /// Connected, but no answer within the timeout (a stuck editor, or one with a file dialog open).
     pub const NO_ANSWER: u8 = 3;
     /// Nothing listens at that address.
     pub const NO_CONNECTION: u8 = 4;
@@ -218,7 +218,7 @@ pub fn send(addr: &str, command: &str, timeout: Duration) -> Result<()> {
     let lines = control::request_checked(addr, command, timeout).map_err(|e| match e {
         control::RequestError::NoAnswer(t) => exit(
             exit::NO_ANSWER,
-            format!("no answer from {addr} within {} s; is the editor busy or minimised?", t.as_secs()),
+            format!("no answer from {addr} within {} s; is a file dialog open in the editor, or is it stuck?", t.as_secs()),
         ),
         control::RequestError::Connect(e) => exit(
             exit::NO_CONNECTION,

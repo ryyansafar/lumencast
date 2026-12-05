@@ -45,7 +45,9 @@ core-graphics = "0.23"
 muda = { version = "=0.22.0", default-features = false }
 # Reads the system pasteboard when Edit > Paste is chosen while typing (AppKit already in the tree).
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSProcessInfo"] }
+# Holds the NSProcessInfo activity that keeps App Nap away while the editor runs (in the tree).
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot", "eframe"] }

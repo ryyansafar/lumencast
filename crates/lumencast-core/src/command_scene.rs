@@ -19,16 +19,16 @@ pub(crate) fn preset(word: Option<&&str>) -> Result<ScenePreset, CoreError> {
     ScenePreset::parse(word).ok_or_else(|| CoreError::Parse(format!("unknown scene '{word}' (use {})", preset_names())))
 }
 
-/// `scene <surface> depth|punch|light <value>`, or `scene <surface> <preset>` as a shorter
+/// `scene <surface> depth|contrast|light <value>` (`punch` is contrast's old name), or `scene <surface> <preset>` as a shorter
 /// `source <surface> scene <preset>`.
 pub(crate) fn parse_scene(words: &[&str], id: u32) -> Result<Command, CoreError> {
-    let word = words.get(2).ok_or_else(|| CoreError::Parse("expected depth, punch or light and a value".into()))?;
+    let word = words.get(2).ok_or_else(|| CoreError::Parse("expected depth, contrast or light and a value".into()))?;
     let Some(param) = SceneParam::parse(word) else {
         if let Some(preset) = ScenePreset::parse(word) {
             return Ok(Command::SetSource { id, kind: SourceKind::scene(preset) });
         }
         return Err(CoreError::Parse(format!(
-            "unknown scene setting '{word}' (use depth, punch or light, or a scene: {})",
+            "unknown scene setting '{word}' (use depth, contrast or light, or a scene: {})",
             preset_names()
         )));
     };
@@ -73,8 +73,10 @@ pub(crate) fn parse_wall_size(words: &[&str], id: u32) -> Result<Command, CoreEr
 
 /// `role <surface> mask|content`.
 pub(crate) fn parse_role(words: &[&str], id: u32) -> Result<Command, CoreError> {
-    let role =
-        words.get(2).and_then(|w| Role::parse(w)).ok_or_else(|| CoreError::Parse("expected mask or content".into()))?;
+    let role = words
+        .get(2)
+        .and_then(|w| Role::parse(w))
+        .ok_or_else(|| CoreError::Parse("expected mask or normal (content also works)".into()))?;
     Ok(Command::SetRole { id, role })
 }
 
@@ -109,7 +111,7 @@ pub(crate) fn scene_note(cmd: &Command, s: &Surface, id: u32) -> Option<String> 
             Some("a mask: pure black over every content surface of its projector".into())
         }
         Command::SetSource { .. } if s.is_mask() => {
-            Some(format!("surface {id} is a mask and stays black; 'role {id} content' shows it"))
+            Some(format!("surface {id} is a mask and stays black; 'role {id} normal' shows it"))
         }
         Command::SetViewer { .. } | Command::SetWallSize { .. } if !scene => {
             Some("the viewer and the real size are used by Scene sources".into())

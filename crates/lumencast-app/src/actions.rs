@@ -52,7 +52,7 @@ pub enum Action {
     SelectSameSource,
     ToggleHidden,
     ToggleLocked,
-    /// Make Mask / Make Content.
+    /// Make Mask / Make Normal Surface.
     ToggleMask,
     Order(Order),
     FitToRaster,
@@ -355,7 +355,7 @@ pub struct Entry {
     pub mac_menu: Option<Slot>,
     /// The label on Windows and Linux, if different ("Exit").
     pub other_label: Option<&'static str>,
-    /// The label when the switch would undo itself ("Make Content" once every selected
+    /// The label when the switch would undo itself ("Make Normal Surface" once every selected
     /// surface is a mask; see `menubar::flipped`).
     pub flip_label: Option<&'static str>,
     /// Works in the locked Show view.
@@ -633,7 +633,7 @@ pub static REGISTRY: &[Entry] = &[
         .menu(M::Surface, 1),
     Entry::new("surface.mask", "Make Mask", G::Selection, S::Select, &[])
         .does(Action::ToggleMask)
-        .flip("Make Content")
+        .flip("Make Normal Surface")
         .menu(M::Surface, 1),
     Entry::new("surface.forward", "Bring Forward", G::Selection, S::Select, &[k(Key::CloseBracket)])
         .does(Action::Order(Order::Forward))
@@ -659,7 +659,7 @@ pub static REGISTRY: &[Entry] = &[
     )
     .does(Action::Order(Order::Back))
     .menu(M::Surface, 2),
-    Entry::new("surface.fit", "Fit to Raster", G::Selection, S::Select, &[])
+    Entry::new("surface.fit", "Fill the Output", G::Selection, S::Select, &[])
         .does(Action::FitToRaster)
         .menu(M::Surface, 3),
     Entry::new("surface.polygon", "Convert to Polygon", G::Selection, S::Select, &[])

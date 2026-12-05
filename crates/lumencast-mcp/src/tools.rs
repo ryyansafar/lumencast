@@ -214,7 +214,7 @@ pub struct SetSource {
     /// Surface id.
     pub surface: u32,
     /// "pattern", "image" (needs `path`), "camera" or "scene" (`preset` chooses the scene; without
-    /// it the scene already shown keeps going and only depth, punch and light change).
+    /// it the scene already shown keeps going and only depth, contrast and light change).
     pub kind: SourceChoice,
     /// For "image": a PNG or JPEG file, absolute or relative to the project file's folder.
     #[serde(default)]
@@ -233,9 +233,10 @@ pub struct SetSource {
     /// For "scene": 0..1, how deep (or how far out of the wall) the illusion goes.
     #[serde(default)]
     pub depth: Option<f32>,
-    /// For "scene": 0..1, extra brightness and contrast for cheap projectors.
-    #[serde(default)]
-    pub punch: Option<f32>,
+    /// For "scene": 0..1, extra brightness and contrast for cheap projectors (`punch` is its old
+    /// name and still works).
+    #[serde(default, alias = "punch")]
+    pub contrast: Option<f32>,
     /// For "scene": 0..360, the direction the light comes from in degrees (0 right, 90 above).
     #[serde(default)]
     pub light: Option<f32>,
@@ -539,11 +540,11 @@ pub fn set_source(p: &SetSource) -> Result<String, String> {
     if p.kind != SourceChoice::Camera && (p.camera.is_some() || p.mirror.is_some()) {
         return Err("`camera` and `mirror` are only used with kind \"camera\"".into());
     }
-    let tuning = p.preset.is_some() || p.depth.is_some() || p.punch.is_some() || p.light.is_some();
+    let tuning = p.preset.is_some() || p.depth.is_some() || p.contrast.is_some() || p.light.is_some();
     let silhouette_style =
-        p.kind == SourceChoice::Silhouette && p.depth.is_none() && p.punch.is_none() && p.light.is_none();
+        p.kind == SourceChoice::Silhouette && p.depth.is_none() && p.contrast.is_none() && p.light.is_none();
     if p.kind != SourceChoice::Scene && tuning && !silhouette_style {
-        return Err("`preset`, `depth`, `punch` and `light` are only used with kind \"scene\" (and `preset` with \"silhouette\")".into());
+        return Err("`preset`, `depth`, `contrast` and `light` are only used with kind \"scene\" (and `preset` with \"silhouette\")".into());
     }
     let mut lines = Vec::new();
     match p.kind {
@@ -588,9 +589,11 @@ pub fn set_source(p: &SetSource) -> Result<String, String> {
                     .ok_or_else(|| format!("unknown preset \"{name}\"; choose one of: {}", preset_list()))?;
                 lines.push(format!("source {id} scene {}", preset.key()));
             }
-            for (what, value, (lo, hi)) in
-                [("depth", p.depth, DEPTH_RANGE), ("punch", p.punch, PUNCH_RANGE), ("light", p.light, LIGHT_RANGE)]
-            {
+            for (what, value, (lo, hi)) in [
+                ("depth", p.depth, DEPTH_RANGE),
+                ("contrast", p.contrast, PUNCH_RANGE),
+                ("light", p.light, LIGHT_RANGE),
+            ] {
                 if let Some(v) = value {
                     lines.push(format!("scene {id} {what} {}", check_range(what, v, lo, hi)?));
                 }
@@ -851,7 +854,7 @@ mod tests {
             mirror,
             preset: None,
             depth: None,
-            punch: None,
+            contrast: None,
             light: None,
         };
         let image = src(SourceChoice::Image, Some(" \"show media/poster.png\" "), None, None);
@@ -887,7 +890,7 @@ mod tests {
     fn set_source_chooses_and_tunes_scenes() {
         let mut p = Project::default();
         let id = p.projectors[0].surfaces[0].id;
-        let scene = |preset: Option<&str>, depth, punch, light| SetSource {
+        let scene = |preset: Option<&str>, depth, contrast, light| SetSource {
             surface: id,
             kind: SourceChoice::Scene,
             path: None,
@@ -895,7 +898,7 @@ mod tests {
             mirror: None,
             preset: preset.map(str::to_string),
             depth,
-            punch,
+            contrast,
             light,
         };
         let line = set_source(&scene(Some("Hole"), Some(0.8), None, Some(270.0))).unwrap();
@@ -911,7 +914,7 @@ mod tests {
                 light: 270.0
             }
         );
-        assert_eq!(set_source(&scene(None, None, Some(1.0), None)).unwrap(), format!("scene {id} punch 1"));
+        assert_eq!(set_source(&scene(None, None, Some(1.0), None)).unwrap(), format!("scene {id} contrast 1"));
         applies(&set_source(&scene(None, None, Some(1.0), None)).unwrap(), &mut p);
         let err = |s: SetSource| set_source(&s).unwrap_err();
         assert!(err(scene(None, None, None, None)).contains("needs `preset`: window, tunnel, cubes, room, bricks"));

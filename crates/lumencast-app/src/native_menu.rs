@@ -290,6 +290,6 @@ mod tests {
         assert_eq!(title(crate::actions::entry("tool.mask").unwrap(), &s), "New Mask (M)");
         let mask = crate::actions::entry("surface.mask").unwrap();
         assert_eq!(title(mask, &s), "Make Mask");
-        assert_eq!(title(mask, &MenuState { masks: true, ..s }), "Make Content");
+        assert_eq!(title(mask, &MenuState { masks: true, ..s }), "Make Normal Surface");
     }
 }

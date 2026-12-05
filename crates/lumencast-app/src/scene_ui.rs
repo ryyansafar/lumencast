@@ -1,4 +1,4 @@
-//! The Look section's Scene controls (design/TROMPE_LOEIL.md): the scene, Depth, Punch, Light,
+//! The Look section's Scene controls (design/TROMPE_LOEIL.md): the scene, Depth, Contrast, Light,
 //! Speed and Colours, then the Viewer block: the wall's real size, where the viewer stands and
 //! a sketch of both seen from above (drag the dot to move). Advanced appends the raw numbers.
 //! Called from `look::show`, which owns the undo step for every change made here.
@@ -31,7 +31,7 @@ pub fn controls(ui: &mut egui::Ui, s: &mut Surface, aspect: f32, mixed: &[&str],
     widgets::slider_row(ui, "Depth", egui::Slider::new(depth, 0.0..=1.0)).on_hover_text(
         "How deep into the wall (or how far out of it) the illusion goes. Shallow holds up better from the side.",
     );
-    widgets::slider_row(ui, "Punch", egui::Slider::new(punch, 0.0..=1.0))
+    widgets::slider_row(ui, "Contrast", egui::Slider::new(punch, 0.0..=1.0))
         .on_hover_text("Extra brightness, contrast and colour, for projectors whose black looks grey");
     if preset.uses_light() {
         widgets::slider_row(ui, "Light", egui::Slider::new(light, 0.0..=360.0).suffix("°"))

@@ -158,7 +158,7 @@ The command line and agents are stricter: `points` and `add-surface` refuse an o
 A **mask** is a surface that lights nothing: it stays **black over everything on its projector**, whatever its place in the list. Use it for objects standing in front of the wall (a speaker stack, a chair, a plant), so the wall's picture does not land on them.
 
 - **New mask:** press **M** (or the **Mask** tool, or **Surface ▸ New Mask**), then drag a rectangle over the object or click points round it like Draw shape (Enter, double-click or a click on the first point finishes; Backspace removes the last point; Esc cancels).
-- **Turn a surface into a mask** and back: **Surface ▸ Make Mask / Make Content**, or the same item in the right-click menu. With several surfaces selected it changes them all (Make Content appears when every selected one is a mask already).
+- **Turn a surface into a mask** and back: **Surface ▸ Make Mask / Make Normal Surface**, or the same item in the right-click menu. With several surfaces selected it changes them all (Make Normal Surface appears when every selected one is a mask already). In commands: `role 2 mask` and `role 2 normal` (`content` still works).
 - On the canvas a mask is hatched. On the projector, when it is not selected, it has a dashed outline. Its side handles, the transform box, locking, copy, paste and duplicate work as for any surface.
 - Masks are clicked first where they overlap other surfaces, since they are on top. Lock a mask (**L**) to click through it to the surface below.
 
@@ -170,7 +170,7 @@ A **mask** is a surface that lights nothing: it stays **black over everything on
 - **⌘A** selects all, **⇧⌘A** none, **⇧⌘I** inverts; **Esc** lets go of the picked points, then of the selection.
 - **⌘C**, **⌘X**, **⌘V** copy, cut and paste surfaces (with their look); **⌥⌘C** and **⌥⌘V** copy and paste only the look.
 - **H** hides or shows, **L** locks or unlocks the selection. Locked surfaces ignore clicks and drags on the canvas (clicks go through to what is below); select them in the list or right-click them to unlock.
-- **Right-click** a surface, a point or empty canvas for a menu of what you can do there; every item shows its shortcut.
+- **Right-click** a surface, a point or empty canvas for a menu of what you can do there; every item shows its shortcut. A surface's menu has the everyday actions at the top (Rename, Duplicate, Delete, Copy, Paste, Hide, Lock, Make mask) and three submenus: **Edit ▸** (Copy look, Paste look, Select same source, Select all, Invert selection), **Arrange ▸** (Bring forward, Send backward, Bring to front, Send to back) and **Shape ▸** (**Fill the output**, which resets the shape to the whole projector image, and Convert to polygon).
 - The same commands are in the menu bar (**Edit** and **Surface**). See [Shortcuts](shortcuts.md) for the full list.
 
 Next: [Looks](05-looks.md).

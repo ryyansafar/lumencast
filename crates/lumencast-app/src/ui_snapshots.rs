@@ -397,7 +397,7 @@ fn ui_snapshots() {
         save(&mut h, "27_menu_bar_windows_linux.png");
     }
 
-    // 28. The Windows / Linux Surface menu with a mask selected: New Mask (M), Make Content.
+    // 28. The Windows / Linux Surface menu with a mask selected: New Mask (M), Make Normal Surface.
     {
         let mut h = sample_harness(false);
         h.state_mut().menu_style = MenuStyle::InWindow;

@@ -50,7 +50,7 @@ pub struct MenuState {
     pub surfaces: bool,
     pub movable: bool,
     pub quads: bool,
-    /// Every selected surface is a mask (Make Content instead of Make Mask).
+    /// Every selected surface is a mask (Make Normal Surface instead of Make Mask).
     pub masks: bool,
     pub copied: bool,
     pub look_copied: bool,
@@ -208,7 +208,7 @@ pub fn checked(action: Action, s: &MenuState) -> Option<bool> {
     })
 }
 
-/// True if a switch item shows its other label now (Make Content once every selected surface
+/// True if a switch item shows its other label now (Make Normal Surface once every selected surface
 /// is a mask).
 pub fn flipped(action: Action, s: &MenuState) -> bool {
     action == Action::ToggleMask && s.masks

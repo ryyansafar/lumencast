@@ -102,7 +102,7 @@ The camera starts only when a surface needs it, and stops when none does.
 
 ## Scene
 
-**Scene** is the trompe-l'œil source: the surface becomes a window into a generated 3D scene, correct from one viewer position. Choose **Scene** in **Source**, then pick the scene and adjust **Depth**, **Punch**, **Light** (when the scene uses it), **Speed** and **Colours**. The **Viewer** block below sets the surface's real **Wall size** and where the viewer stands. Full explanation and setup: [Trompe-l'œil](08-trompe-loeil.md).
+**Scene** is the trompe-l'œil source: the surface becomes a window into a generated 3D scene, correct from one viewer position. Choose **Scene** in **Source**, then pick the scene and adjust **Depth**, **Contrast**, **Light** (when the scene uses it), **Speed** and **Colours**. The **Viewer** block below sets the surface's real **Wall size** and where the viewer stands. Full explanation and setup: [Trompe-l'œil](08-trompe-loeil.md).
 
 ![Scene controls with the Viewer block](../../design/screenshots/18_look_scene.png)
 

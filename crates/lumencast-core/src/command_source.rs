@@ -35,7 +35,7 @@ pub(crate) fn parse_source(line: &str, words: &[&str], id: u32) -> Result<Comman
         Some("camera" | "webcam") => SourceKind::Camera { device: camera_name(rest_of_line(line, 3)), mirror: true },
         Some("scene") if words.len() <= 4 => SourceKind::scene(crate::command_scene::preset(words.get(3))?),
         Some("scene") => {
-            return Err(CoreError::Parse(format!("set depth, punch and light with 'scene {id} depth 0.5'")))
+            return Err(CoreError::Parse(format!("set depth, contrast and light with 'scene {id} depth 0.5'")))
         }
         Some(other) if crate::command_people::parse_source_kind(line, other, words).is_some() => {
             crate::command_people::parse_source_kind(line, other, words).expect("checked")?

@@ -1,5 +1,5 @@
 //! Editing the selection: select all / invert / same source, delete, duplicate, copy and paste
-//! (surfaces or just their look), hide, lock, Make mask / Make content and stacking order (shape operations are in
+//! (surfaces or just their look), hide, lock, Make mask / Make normal surface and stacking order (shape operations are in
 //! `edit_shape.rs`). Every change is exactly one undo step, however many surfaces it
 //! touches, and sets the bottom bar's status text. Locked surfaces keep their shape: drags,
 //! nudges and the shape operations skip them (look, order, hide and delete still apply).
@@ -288,7 +288,7 @@ impl EditorState {
         }
     }
 
-    /// Make mask / Make content: turns the selected surfaces into masks, or back into content
+    /// Make mask / Make normal surface: turns the selected surfaces into masks, or back into content
     /// if every one is a mask already. Locked surfaces change too (their shape stays).
     pub fn toggle_mask(&mut self) {
         let ids: Vec<u32> = self.selected_surfaces().iter().map(|s| s.id).collect();

@@ -73,25 +73,15 @@ fn widget(h: &Harness<'static, App>, prefix: &str) -> Option<egui::Rect> {
     widget_rects(h).into_iter().find(|(l, _)| l.starts_with(prefix)).map(|(_, r)| r)
 }
 
-const SURFACE_MENU: [&str; 18] = [
-    "Rename",
-    "Duplicate",
-    "Delete",
-    "Copy",
-    "Paste",
-    "Copy look",
-    "Paste look",
-    "Hide",
-    "Lock",
-    "Bring forward",
-    "Send backward",
-    "Bring to front",
-    "Send to back",
-    "Select same source",
-    "Select all",
-    "Invert selection",
-    "Fit to raster",
-    "Convert to polygon",
+/// The surface menu's top level: the everyday actions, then the submenus.
+const SURFACE_MENU: [&str; 11] =
+    ["Rename", "Duplicate", "Delete", "Copy", "Paste", "Hide", "Lock", "Make mask", "Edit", "Arrange", "Shape"];
+
+/// What each submenu holds.
+const SUBMENUS: [(&str, &[&str]); 3] = [
+    ("Edit", &["Copy look", "Paste look", "Select same source", "Select all", "Invert selection"]),
+    ("Arrange", &["Bring forward", "Send backward", "Bring to front", "Send to back"]),
+    ("Shape", &["Fill the output", "Convert to polygon"]),
 ];
 
 #[test]
@@ -110,9 +100,21 @@ fn right_click_selects_and_opens_the_surface_menu_beside_the_pointer() {
         menu = menu.union(r);
     }
     assert!(!menu.contains(pos), "the menu {menu:?} covers the clicked point {pos:?}");
+    for (title, items) in SUBMENUS {
+        let at = widget(&h, title).unwrap_or_else(|| panic!("the menu has no '{title}' submenu")).center();
+        h.event(egui::Event::PointerMoved(at));
+        h.run_steps(3);
+        for label in items {
+            assert!(widget(&h, label).is_some(), "{title} ▸ has no '{label}'");
+        }
+    }
 
+    // Back on a plain item the submenu closes; then Esc closes the menu.
+    h.event(egui::Event::PointerMoved(widget(&h, "Rename").unwrap().center()));
+    h.run_steps(3);
+    assert!(widget(&h, "Fill the output").is_none(), "the submenu closed");
     key(&mut h, Key::Escape, Modifiers::NONE);
-    assert!(widget(&h, "Copy look").is_none(), "Esc closes the menu");
+    assert!(widget(&h, "Duplicate").is_none(), "Esc closes the menu");
     assert_eq!(selection(&h), [2], "and only closes it: the selection stays");
 
     // Right-click on a selected surface keeps the whole selection.
@@ -122,7 +124,7 @@ fn right_click_selects_and_opens_the_surface_menu_beside_the_pointer() {
     let lock = widget(&h, "Lock").unwrap();
     click_with(&mut h, lock.center(), PointerButton::Primary, Modifiers::NONE);
     assert!(h.state().st.selected_surfaces().iter().all(|s| s.locked), "Lock applies to both");
-    assert!(widget(&h, "Copy look").is_none(), "choosing an item closes the menu");
+    assert!(widget(&h, "Duplicate").is_none(), "choosing an item closes the menu");
 }
 
 #[test]
@@ -140,7 +142,7 @@ fn menus_are_keyboard_navigable_and_give_the_keys_back_when_closed() {
     key(&mut h, Key::Enter, Modifiers::NONE);
     h.run_steps(3);
     assert_eq!(h.state().st.project.surface_count(), 4, "Down, Down, Enter: the second item, Duplicate");
-    assert!(widget(&h, "Copy look").is_none(), "and the menu closed");
+    assert!(widget(&h, "Rename").is_none(), "and the menu closed");
     key(&mut h, Key::A, Modifiers::COMMAND);
     assert_eq!(selection(&h).len(), 4, "the shortcuts work again once it is closed");
 }
@@ -297,7 +299,7 @@ fn the_list_selects_like_a_file_list() {
     assert_eq!(selection(&h), [2, 3], "Cmd/Ctrl-click removes one");
     click_with(&mut h, wall, PointerButton::Secondary, Modifiers::NONE);
     assert_eq!(selection(&h), [1], "right-click on an unselected row selects it");
-    assert!(widget(&h, "Copy look").is_some(), "and opens the surface menu");
+    assert!(widget(&h, "Duplicate").is_some(), "and opens the surface menu");
 }
 
 /// Keys typed while renaming are text, never shortcuts: no select all, invert, hide, lock,

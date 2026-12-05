@@ -1,5 +1,5 @@
 //! Whole-editor checks of masks with the selection (they need a GPU and skip without one):
-//! right-click on a mask offers Make content, clicks and drags hit a mask before the content
+//! right-click on a mask offers Make normal surface, clicks and drags hit a mask before the content
 //! under it unless the mask is locked, and the marquee picks masks.
 
 use eframe::egui::{self, Event, Modifiers, PointerButton};
@@ -60,9 +60,9 @@ fn right_click_on_a_mask_offers_make_content() {
     press(&mut h, pos, PointerButton::Secondary);
     assert_eq!(h.state().st.selection.ids(), [1], "the mask, drawn on top, is what the right-click lands on");
     assert!(widget(&h, "Make mask").is_none());
-    let item = widget(&h, "Make content").expect("the menu of a mask offers Make content");
+    let item = widget(&h, "Make normal surface").expect("the menu of a mask offers Make normal surface");
     press(&mut h, item.center(), PointerButton::Primary);
-    assert!(!h.state().st.project.surface(1).unwrap().is_mask(), "Make content turned it back");
+    assert!(!h.state().st.project.surface(1).unwrap().is_mask(), "Make normal surface turned it back");
     press(&mut h, pos, PointerButton::Secondary);
     assert!(widget(&h, "Make mask").is_some(), "and the menu of content offers Make mask");
 }

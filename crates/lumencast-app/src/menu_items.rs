@@ -45,40 +45,67 @@ pub fn surface_items(ui: &mut egui::Ui, st: &EditorState) -> Option<Action> {
     let lock = sel.iter().any(|s| !s.locked);
     let make_mask = sel.is_empty() || sel.iter().any(|s| !s.is_mask());
     let mut chosen = None;
-    let mut pick = |ui: &mut egui::Ui, on: bool, label: &str, a: Action| {
+    if n > 1 {
+        ui.label(RichText::new(format!("{n} surfaces")).color(TEXT_3).font(caption()));
+    }
+    // The everyday actions stay at the top; the rest are grouped in submenus.
+    let top: [(bool, &str, Action); 8] = [
+        (any, "Rename", Action::Rename),
+        (any, "Duplicate", Action::Duplicate),
+        (any, "Delete", Action::Delete),
+        (any, "Copy", Action::Copy),
+        (!st.clipboard.surfaces.is_empty(), "Paste", Action::Paste),
+        (any, if hide { "Hide" } else { "Show" }, Action::ToggleHidden),
+        (any, if lock { "Lock" } else { "Unlock" }, Action::ToggleLocked),
+        (any, if make_mask { "Make mask" } else { "Make normal surface" }, Action::ToggleMask),
+    ];
+    for (i, (on, label, a)) in top.into_iter().enumerate() {
+        if i == 3 || i == 5 {
+            ui.separator();
+        }
         let text = if a == Action::Delete { RichText::new(label).color(DANGER) } else { RichText::new(label) };
         if item(ui, on, text, a) {
             chosen = Some(a);
         }
-    };
-    if n > 1 {
-        ui.label(RichText::new(format!("{n} surfaces")).color(TEXT_3).font(caption()));
     }
-    pick(ui, any, "Rename", Action::Rename);
-    pick(ui, any, "Duplicate", Action::Duplicate);
-    pick(ui, any, "Delete", Action::Delete);
     ui.separator();
-    pick(ui, any, "Copy", Action::Copy);
-    pick(ui, !st.clipboard.surfaces.is_empty(), "Paste", Action::Paste);
-    pick(ui, any, "Copy look", Action::CopyLook);
-    pick(ui, any && st.clipboard.look.is_some(), "Paste look", Action::PasteLook);
-    ui.separator();
-    pick(ui, any, if hide { "Hide" } else { "Show" }, Action::ToggleHidden);
-    pick(ui, any, if lock { "Lock" } else { "Unlock" }, Action::ToggleLocked);
-    pick(ui, any, if make_mask { "Make mask" } else { "Make content" }, Action::ToggleMask);
-    ui.separator();
-    pick(ui, any, "Bring forward", Action::Order(Order::Forward));
-    pick(ui, any, "Send backward", Action::Order(Order::Backward));
-    pick(ui, any, "Bring to front", Action::Order(Order::Front));
-    pick(ui, any, "Send to back", Action::Order(Order::Back));
-    ui.separator();
-    pick(ui, any, "Select same source", Action::SelectSameSource);
-    pick(ui, true, "Select all", Action::SelectAll);
-    pick(ui, true, "Invert selection", Action::Invert);
-    ui.separator();
-    pick(ui, unlocked, "Fit to raster (reset shape)", Action::FitToRaster);
-    pick(ui, quads, "Convert to polygon", Action::ConvertToPolygon);
+    let edit = [
+        (any, "Copy look", Action::CopyLook),
+        (any && st.clipboard.look.is_some(), "Paste look", Action::PasteLook),
+        (any, "Select same source", Action::SelectSameSource),
+        (true, "Select all", Action::SelectAll),
+        (true, "Invert selection", Action::Invert),
+    ];
+    let arrange = [
+        (any, "Bring forward", Action::Order(Order::Forward)),
+        (any, "Send backward", Action::Order(Order::Backward)),
+        (any, "Bring to front", Action::Order(Order::Front)),
+        (any, "Send to back", Action::Order(Order::Back)),
+    ];
+    let shape = [
+        (unlocked, "Fill the output (reset shape)", Action::FitToRaster),
+        (quads, "Convert to polygon", Action::ConvertToPolygon),
+    ];
+    for (title, items) in [("Edit", &edit[..]), ("Arrange", &arrange[..]), ("Shape", &shape[..])] {
+        chosen = chosen.or_else(|| submenu(ui, title, items));
+    }
     close_if(ui, chosen)
+}
+
+/// A submenu (`Arrange ▸`) of plain items. Returns the chosen action.
+fn submenu(ui: &mut egui::Ui, title: &str, items: &[(bool, &str, Action)]) -> Option<Action> {
+    ui.menu_button(title, |ui| {
+        menu_style(ui);
+        let mut chosen = None;
+        for (on, label, a) in items {
+            if item(ui, *on, *label, *a) {
+                chosen = Some(*a);
+            }
+        }
+        close_if(ui, chosen)
+    })
+    .inner
+    .flatten()
 }
 
 /// The menu of a point (handle) of the surface being edited.

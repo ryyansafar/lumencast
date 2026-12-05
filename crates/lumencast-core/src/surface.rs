@@ -120,7 +120,7 @@ pub enum Role {
 impl Role {
     pub fn label(self) -> &'static str {
         match self {
-            Role::Content => "content",
+            Role::Content => "normal",
             Role::Mask => "mask",
         }
     }

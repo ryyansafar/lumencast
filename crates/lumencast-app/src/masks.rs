@@ -1,5 +1,5 @@
 //! Masks in the editor: how they look on the canvas (hatched, with a dark edge), their icon in
-//! the surfaces list and the Mask tool button (Make mask / Make content is a menu action:
+//! the surfaces list and the Mask tool button (Make mask / Make normal surface is a menu action:
 //! `EditorState::toggle_mask`). Also the Scene icon, since the icon font has neither.
 
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};

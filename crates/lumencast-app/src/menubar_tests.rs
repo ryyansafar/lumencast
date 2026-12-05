@@ -214,7 +214,7 @@ fn masks_are_in_the_registry_the_menus_and_the_keys() {
     assert_eq!(label(e, &sel, MAC), "Make Mask");
     assert_eq!(
         label(e, &MenuState { masks: true, ..sel.clone() }, MAC),
-        "Make Content",
+        "Make Normal Surface",
         "every selected one is a mask"
     );
     assert!(enabled(Action::ToggleMask, &sel) && !enabled(Action::ToggleMask, &MenuState::default()));

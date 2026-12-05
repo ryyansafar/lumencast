@@ -34,7 +34,7 @@ The bottom bar shows the current cue, for example `Cue 2 · Sunset  40 %` during
 
 GO fades from what is on the wall to the next cue over that cue's **Fade** time, slowly at the start and the end (ease in and out).
 
-- When only numbers differ (colours, opacity, speed, size, a scene's depth, punch and light, React's sensitivity and rest level), each number glides from one value to the other. Colours mix in linear light, so red to blue passes through a clean purple, not a muddy dark one.
+- When only numbers differ (colours, opacity, speed, size, a scene's depth, contrast and light, React's sensitivity and rest level), each number glides from one value to the other. Colours mix in linear light, so red to blue passes through a clean purple, not a muddy dark one.
 - When something else changes (another pattern, a picture instead of a pattern, a different scene, the camera), the surface **crossfades**: both looks are drawn and mixed, so halfway is exactly half of each.
 - Hiding or showing a surface fades its opacity.
 - **Fade the projectors to black** fades every surface out over the fade time; the next cue without it fades them back in. This is a cue, not the panic button: **Blackout** (B, ⌘B) is separate, instant, and always wins over cues.

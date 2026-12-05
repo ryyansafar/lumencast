@@ -5,7 +5,7 @@
 //! header reads `Look · 3 surfaces` and names the values that differ ("Mixed: …"), and a change
 //! is copied to every selected surface (only the value that was changed; see [`apply_change`]).
 //! That covers the Scene settings and the Viewer block too. A mask has no look: the section
-//! explains it and offers Make content.
+//! explains it and offers Make normal surface.
 
 use eframe::egui::{self, RichText, Vec2};
 use lumencast_core::surface::{SCALE_MAX, SCALE_MIN, SPEED_MAX, SPEED_MIN};
@@ -58,7 +58,7 @@ pub fn mixed(surfaces: &[&Surface]) -> Vec<&'static str> {
     let scene_checks: [(&'static str, LookValue); 6] = [
         ("Scene", |s| format!("{:?}", scene_of(s).map(|v| v.0))),
         ("Depth", |s| format!("{:?}", scene_of(s).map(|v| v.1))),
-        ("Punch", |s| format!("{:?}", scene_of(s).map(|v| v.2))),
+        ("Contrast", |s| format!("{:?}", scene_of(s).map(|v| v.2))),
         ("Light", |s| format!("{:?}", scene_of(s).map(|v| v.3))),
         ("Wall size", |s| format!("{:?}", s.world.size)),
         ("Viewer", |s| format!("{:?}", s.world.viewer)),
@@ -297,7 +297,7 @@ fn mask_look(ui: &mut egui::Ui, s: &mut Surface) {
     let text = "Mask: pure black over every surface of this projector, whatever the list order. \
                 Draw it round anything in front of the wall so it gets no light.";
     ui.label(RichText::new(text).color(TEXT_2));
-    if ui.button("Make content").on_hover_text("Show this surface's own look again").clicked() {
+    if ui.button("Make normal surface").on_hover_text("Show this surface's own look again").clicked() {
         s.role = Role::Content;
     }
 }

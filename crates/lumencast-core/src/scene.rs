@@ -113,7 +113,8 @@ impl SceneParam {
     pub fn parse(s: &str) -> Option<SceneParam> {
         match s.trim().to_ascii_lowercase().as_str() {
             "depth" => Some(SceneParam::Depth),
-            "punch" => Some(SceneParam::Punch),
+            // Contrast was called punch before; both work.
+            "contrast" | "punch" => Some(SceneParam::Punch),
             "light" | "light-angle" | "angle" => Some(SceneParam::Light),
             _ => None,
         }
@@ -122,7 +123,7 @@ impl SceneParam {
     pub fn name(self) -> &'static str {
         match self {
             SceneParam::Depth => "depth",
-            SceneParam::Punch => "punch",
+            SceneParam::Punch => "contrast",
             SceneParam::Light => "light",
         }
     }

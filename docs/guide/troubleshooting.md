@@ -82,7 +82,7 @@ The editor, and the live player (`lumencast-cli run`), listen on a local control
 - **An item is greyed out.** It does not apply right now: Paste with nothing copied, Revert to Saved when nothing changed since the last save, Convert to Polygon with no rectangle selected, the tools outside the Map view, the surface items with nothing selected. In the locked Show view only Blackout, Unlock the show, Save, Quit, Help and the window items work; unlock first (hold **Hold to unlock**, or press ⌘L twice).
 - **Copy or Paste did the wrong thing.** While you are typing in a text field (renaming, the search box, the command field), Edit ▸ Cut, Copy, Paste, Select All, Undo and Redo work on the text, and the other Edit and Surface items wait until you finish typing. Press Enter or Esc, or click the canvas, to work on surfaces again.
 - **A menu item shows a letter in brackets** (macOS, for example **Hide / Show (H)**). That is its key: macOS menus cannot use a key without ⌘, so the key is shown in the title and works on the canvas as usual.
-- **Make Mask says Make Content.** Every selected surface is a mask already; choosing it turns them back into normal surfaces.
+- **Make Mask says Make Normal Surface.** Every selected surface is a mask already; choosing it turns them back into normal surfaces.
 
 ## Calibration is off
 

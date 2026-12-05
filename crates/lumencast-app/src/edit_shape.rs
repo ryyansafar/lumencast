@@ -1,5 +1,5 @@
 //! Shape operations on the selection: moving and nudging (the picked points, or else the
-//! selected surfaces), Fit to raster, Convert to polygon, the point menu (reset, delete, insert,
+//! selected surfaces), Fill the output, Convert to polygon, the point menu (reset, delete, insert,
 //! select all points) and New rectangle. Locked surfaces keep their shape; each change is one
 //! undo step.
 
@@ -14,7 +14,7 @@ use crate::state::EditorState;
 const NEW_RECT_SIZE: f32 = 0.3;
 
 impl EditorState {
-    /// Fit to raster: quads get the four corners of the projector image, drawn shapes are
+    /// Fill the output: quads get the four corners of the projector image, drawn shapes are
     /// stretched so their outline's bounds fill it.
     pub fn fit_to_raster(&mut self) {
         let ids = self.movable();

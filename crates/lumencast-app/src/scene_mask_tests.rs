@@ -1,5 +1,5 @@
 //! How masks and Scene surfaces work with the selection: the marquee and the hit tests, copy
-//! and paste, drags of locked masks, Make mask / Make content and multi-surface Look editing.
+//! and paste, drags of locked masks, Make mask / Make normal surface and multi-surface Look editing.
 //! No GPU needed (the whole-editor checks are in `ui_masks.rs`).
 
 use glam::Vec2;
@@ -107,7 +107,7 @@ fn look_edits_two_scene_surfaces_value_by_value() {
     for label in ["Scene", "Depth", "Viewer"] {
         assert!(mixed.contains(&label), "{label} differs: {mixed:?}");
     }
-    for label in ["Source", "Punch", "Light", "Wall size", "Mask"] {
+    for label in ["Source", "Contrast", "Light", "Wall size", "Mask"] {
         assert!(!mixed.contains(&label), "{label} is the same: {mixed:?}");
     }
     // The primary (S2) gets a new punch and viewer distance in the Look section.
@@ -126,7 +126,7 @@ fn look_edits_two_scene_surfaces_value_by_value() {
     let mut pattern = st.project.surface(1).unwrap().clone();
     look::apply_change(&before, &after, &mut pattern);
     assert_eq!(pattern.source.kind, after.source.kind);
-    // Make content on a mask primary turns the other selected masks back too.
+    // Make normal surface on a mask primary turns the other selected masks back too.
     let mask = lumencast_core::Surface { role: Role::Mask, ..before.clone() };
     let mut other_mask = lumencast_core::Surface { role: Role::Mask, ..st.project.surface(3).unwrap().clone() };
     look::apply_change(&mask, &before, &mut other_mask);

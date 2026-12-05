@@ -22,13 +22,13 @@ Mark the sweet spot on the floor with tape and tell the audience where to stand.
 1. Map the wall as usual (see [Tutorial: your first wall](02-tutorial-first-wall.md)).
 2. Select the surface. In **Look → Source**, choose **Scene**.
 3. Pick a scene in the **Scene** list.
-4. Adjust **Depth** (0 to 1), **Punch** (0 to 1, extra contrast for projectors with grey blacks), **Light** where shown (0 to 360°: 0 right, 90 above), **Speed** and the two **Colours**.
+4. Adjust **Depth** (0 to 1), **Contrast** (0 to 1, extra contrast for projectors with grey blacks), **Light** where shown (0 to 360°: 0 right, 90 above), **Speed** and the two **Colours**.
 5. In the **Viewer** block enter **Wall size** in metres. Then set **Distance (m)**, **Eye height (m)** and **Left / right (m)**, or drag the viewer dot in the sketch.
 6. Stand on the sweet spot and look. Adjust depth first; shallow usually reads better.
 
 ![Scene controls with the Viewer block](../../design/screenshots/18_look_scene.png)
 
-The command language can set the same things: `source 1 scene window`, `scene 1 depth 0.5`, `scene 1 punch 0.4`, `scene 1 light 135`, `viewer 1 2.5 1.6 0`, and `size 1 3 1.7` (or `size 1 auto`). Scenes are `window`, `tunnel`, `cubes`, `room` and `bricks`.
+The command language can set the same things: `source 1 scene window`, `scene 1 depth 0.5`, `scene 1 contrast 0.4` (`punch` is its old name and still works), `scene 1 light 135`, `viewer 1 2.5 1.6 0`, and `size 1 3 1.7` (or `size 1 auto`). Scenes are `window`, `tunnel`, `cubes`, `room` and `bricks`.
 
 ## Scenes
 
@@ -60,7 +60,7 @@ Only one position is exactly right. Pick illusions that degrade gracefully when 
 - **Add detail near the wall plane,** such as a frame, ledge or sill. Features on the wall surface stay correct from everywhere.
 - **Put the sweet spot where most of the audience will be,** and make it a short walk from the entrance.
 - **Keep depth moderate and movement slow.** Fast movement makes the error obvious.
-- **Use Punch** on a cheap projector whose black looks grey.
+- **Use Contrast** on a cheap projector whose black looks grey.
 
 ## Masking objects in front of the wall
 

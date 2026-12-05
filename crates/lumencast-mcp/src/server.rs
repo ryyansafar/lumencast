@@ -85,7 +85,7 @@ impl LumencastServer {
         description = "Get the whole project as JSON: projectors (id, name, width, height, target, blackout \
         (runtime only, never saved), placement in the 3D room) and their surfaces (id, name, enabled, opacity, shape points in 0..1 \
         image coordinates with (0,0) top-left, source: kind (\"Pattern\", {\"Image\": {path}}, {\"Camera\": {device, \
-        mirror}} or {\"Scene\": {preset, depth, punch, light}}), pattern, color_a, color_b, speed, scale, react: null or \
+        mirror}} or {\"Scene\": {preset, depth, punch (the Contrast setting), light}}), pattern, color_a, color_b, speed, scale, react: null or \
         {target, sensitivity, rest, device}, role: \"Content\" or \"Mask\" (a mask is pure black over every other surface), \
         and world: {size: null (3 m wide, height from the shape) or [width, height] in metres, viewer: {distance, height, \
         offset}} in metres, used by scenes). When the room is scanned or calibrated: space (scan path and \
@@ -191,8 +191,8 @@ impl LumencastServer {
         folder; a missing file shows a dim test card), \"camera\" (a live webcam picture: `camera` is the \
         camera's name, omit it for the first camera found; `mirror` flips the picture left to right and is \
         on for a new camera source) or \"scene\" (a trompe-l'oeil illusion drawn for one viewer, see set_viewer: \
-        `preset` window, tunnel, cubes, room or bricks; optional `depth` 0..1, `punch` 0..1 (contrast for cheap \
-        projectors) and `light` 0..360 degrees; without `preset` only those change), \"video\" (an MP4 or MOV \
+        `preset` window, tunnel, cubes, room or bricks; optional `depth` 0..1, `contrast` 0..1 (for cheap \
+        projectors; `punch` also works) and `light` 0..360 degrees; without `preset` only those change), \"video\" (an MP4 or MOV \
         movie in `path`, looping; tune it with run_command `video <id> speed|loop`), or an effect that follows \
         people: \"silhouette\" (`preset` liquid, echoes, neon, ripples, reveal or particles; tune it with \
         run_command `silhouette <id> ...`), \"follow-spot\", \"footsteps\" or \"drawing\" (a drawable wall; \
@@ -212,7 +212,7 @@ impl LumencastServer {
     }
 
     #[tool(description = "React to movement: the more a camera sees moving, the stronger one look parameter \
-        of the surface. on=true/false. target: \"brightness\" (default, any source; a scene's punch too), \"speed\" \
+        of the surface. on=true/false. target: \"brightness\" (default, any source; a scene's contrast too), \"speed\" \
         or \"size\" (patterns and scenes; a scene's size is its depth). sensitivity 0..1: how little movement gives the full effect (default 0.5, a waving \
         hand). rest 0..1: the level when nothing moves, as a fraction of the full value (default 0.2). \
         camera: the camera that watches a pattern surface (a camera surface uses its own; omit for the first \

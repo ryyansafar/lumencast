@@ -139,12 +139,12 @@ fn bad_scene_commands_are_rejected_with_clear_errors() {
     run(&mut p, "source 1 scene cubes").unwrap();
     let before = p.clone();
     assert!(err(&mut p, "scene 1 depth 1.5").contains("depth must be between 0 and 1, got 1.5"));
-    assert!(err(&mut p, "scene 1 punch -0.1").contains("punch must be between 0 and 1"));
+    assert!(err(&mut p, "scene 1 punch -0.1").contains("contrast must be between 0 and 1"));
     assert!(err(&mut p, "scene 1 light 361").contains("light (degrees) must be between 0 and 360, got 361"));
     assert!(err(&mut p, "scene 1 light nan").contains("between 0 and 360"));
     assert!(err(&mut p, "scene 1 depth").contains("missing depth"));
-    assert!(err(&mut p, "scene 1 glow 2").contains("unknown scene setting 'glow' (use depth, punch or light"));
-    assert!(err(&mut p, "scene 1").contains("expected depth, punch or light"));
+    assert!(err(&mut p, "scene 1 glow 2").contains("unknown scene setting 'glow' (use depth, contrast or light"));
+    assert!(err(&mut p, "scene 1").contains("expected depth, contrast or light"));
     assert_eq!(run(&mut p, "scene 9 depth 0.5"), Err(CoreError::NoSurface(9)));
     assert_eq!(p, before);
     for line in ["scene 1 depth 0", "scene 1 depth 1", "scene 1 punch 0", "scene 1 light 0", "scene 1 light 360"] {
@@ -193,12 +193,18 @@ fn role_command_makes_masks_and_content() {
     let mut p = Project::default();
     assert!(run(&mut p, "role S1 mask").unwrap().contains("pure black over every content surface"));
     assert!(p.surface(1).unwrap().is_mask());
-    assert!(run(&mut p, "source 1 scene cubes").unwrap().contains("is a mask and stays black; 'role 1 content'"));
+    assert!(run(&mut p, "source 1 scene cubes").unwrap().contains("is a mask and stays black; 'role 1 normal'"));
     assert!(run(&mut p, "list").unwrap().contains("Mask (black)"));
-    assert_eq!(run(&mut p, "role 1 content").unwrap(), "ok surface 1");
+    assert_eq!(run(&mut p, "role 1 normal").unwrap(), "ok surface 1");
     assert!(!p.surface(1).unwrap().is_mask());
-    assert!(err(&mut p, "role 1 hidden").contains("expected mask or content"));
-    assert!(err(&mut p, "role 1").contains("expected mask or content"));
+    run(&mut p, "role 1 mask").unwrap();
+    assert_eq!(run(&mut p, "role 1 content").unwrap(), "ok surface 1", "the old word still works");
+    assert!(!p.surface(1).unwrap().is_mask());
+    assert_eq!(run(&mut p, "scene 1 contrast 0.7").unwrap(), "ok surface 1");
+    assert_eq!(run(&mut p, "scene 1 punch 0.6").unwrap(), "ok surface 1", "punch is contrast's old name");
+    assert!(matches!(p.surface(1).unwrap().source.kind, crate::SourceKind::Scene { punch, .. } if punch == 0.6));
+    assert!(err(&mut p, "role 1 hidden").contains("expected mask or normal"));
+    assert!(err(&mut p, "role 1").contains("expected mask or normal"));
     for line in ["role 1 mask", "scene 1 depth 0.2", "viewer 1 4 1.3", "size 1 3 2", "source 1 scene room"] {
         assert!(Command::parse(line).unwrap().mutates(), "{line}");
     }

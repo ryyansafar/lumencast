@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::homography::{Homography, UNIT_SQUARE};
 use crate::project::Project;
-use crate::space::{CameraCalibration, ProjectorCalibration, Ray};
+use crate::space::{CameraCalibration, Ray};
 use crate::surface::Shape;
 
 /// COCO-17 keypoints per person, in model output order. Left and right are the person's own
@@ -294,6 +294,12 @@ pub fn camera_project(cal: &CameraCalibration, p: Vec3) -> Option<Vec2> {
     cal.project(p).map(|uv| calibrated_uv(cal, uv))
 }
 
+/// Where a floor point appears in the picture (as the camera sees it, unmirrored): through the
+/// pose, else the floor homography of a camera calibrated on the floor only.
+pub fn camera_project_floor(cal: &CameraCalibration, p: Vec3) -> Option<Vec2> {
+    cal.project_floor(p).map(|uv| calibrated_uv(cal, uv))
+}
+
 /// A person in the room as one camera measures them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RoomEstimate {
@@ -312,14 +318,17 @@ pub struct RoomEstimate {
 /// camera is not calibrated or the feet are not on the floor in its view.
 pub fn person_in_room(cal: &CameraCalibration, p: &Person2D) -> Option<RoomEstimate> {
     let ankles = p.seen(LEFT_ANKLE).is_some() || p.seen(RIGHT_ANKLE).is_some();
-    let feet = if ankles {
-        // Ankle keypoints sit a few centimetres above the floor: meet the ray there.
+    // Ankle keypoints sit a few centimetres above the floor: meet the ray there. A camera
+    // calibrated on the floor only (no pose) maps them through its floor homography.
+    let ankle_feet = || {
         let at = camera_ray(cal, p.feet_point())?.intersect_plane(Vec3::Y, ANKLE_HEIGHT)?;
         Some(Vec3::new(at.x, 0.0, at.z))
-    } else {
-        cal.floor_point(calibrated_uv(cal, p.feet_point()))
-    }
-    .filter(|f| f.is_finite())?;
+    };
+    let feet = ankles
+        .then(ankle_feet)
+        .flatten()
+        .or_else(|| cal.floor_point(calibrated_uv(cal, p.feet_point())))
+        .filter(|f| f.is_finite())?;
     let measured = cal.point_above(feet, calibrated_uv(cal, p.head())).filter(|h| (0.3..=2.7).contains(&h.y));
     let head = measured.unwrap_or(feet + Vec3::Y * DEFAULT_HEAD_HEIGHT);
     let shoulders = Vec3::new(feet.x, (head.y - 0.3).max(0.5), feet.z);
@@ -553,13 +562,6 @@ pub fn content_corners(shape: &Shape) -> [Vec2; 4] {
     }
 }
 
-/// The ray from a calibrated projector through a point of its image (0..1).
-fn projector_ray(pc: &ProjectorCalibration, uv: Vec2) -> Option<Ray> {
-    let pose = pc.pose;
-    let dir = (pose.rotation * pc.intrinsics.unproject(uv)).normalize_or_zero();
-    (dir != Vec3::ZERO).then_some(Ray { origin: pose.position, dir })
-}
-
 /// Where surface `id` lies in the room:
 /// - with its projector calibrated: where the projector's light through the surface's corners
 ///   lands on the main wall or the floor (whichever the light through its centre meets first);
@@ -571,8 +573,8 @@ pub fn surface_room(project: &Project, id: u32) -> Option<SurfaceRoom> {
     let surface = project.surface(id)?;
     let owner = project.owner_of(id)?;
     let corners = content_corners(&surface.shape);
-    if let Some(pc) = project.space.projectors.iter().find(|p| p.projector == owner) {
-        let centre = projector_ray(pc, corners.iter().copied().sum::<Vec2>() * 0.25)?;
+    if let Some(pc) = project.space.projector(owner).filter(|p| p.pose.is_some()) {
+        let centre = pc.ray(corners.iter().copied().sum::<Vec2>() * 0.25)?;
         let wall = centre.hit_wall().filter(|p| p.y >= -0.05);
         let floor = centre.hit_floor().filter(|p| p.z >= -0.05);
         let plane = match (wall, floor) {
@@ -582,7 +584,7 @@ pub fn surface_room(project: &Project, id: u32) -> Option<SurfaceRoom> {
             (None, None) => return None,
         };
         let hit = |uv: Vec2| {
-            let r = projector_ray(pc, uv)?;
+            let r = pc.ray(uv)?;
             match plane {
                 Plane::Wall => r.hit_wall(),
                 Plane::Floor => r.hit_floor(),
@@ -645,13 +647,11 @@ mod tests {
 
     /// The camera of `space.rs`'s tests.
     fn camera() -> CameraCalibration {
+        let pose = Pose::look_at(Vec3::new(1.5, 2.0, 5.0), Vec3::new(1.5, 1.0, 0.0));
         CameraCalibration {
-            camera: "test".into(),
             intrinsics: Intrinsics::from_hfov(1280, 720, 70.0),
-            pose: Some(Pose::look_at(Vec3::new(1.5, 2.0, 5.0), Vec3::new(1.5, 1.0, 0.0))),
-            floor_homography: None,
-            mirrored: false,
-            error_px: None,
+            pose: Some(pose),
+            ..CameraCalibration::new("test", 1280, 720)
         }
     }
 

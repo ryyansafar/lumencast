@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Stroke, Vec2};
 use glam::Vec3;
-use lumencast_core::people::{camera_project, CameraPeople, SKELETON};
+use lumencast_core::people::{camera_project_floor, CameraPeople, SKELETON};
 use lumencast_core::people_setup::{SimMotion, TrackMode, VirtualCamera, MAX_SIM_PEOPLE, VIDEO_CAMERA, VIRTUAL_CAMERA};
 use lumencast_core::source::store_media;
 
@@ -340,18 +340,8 @@ impl App {
         }
         if o.grid {
             if let Some(cal) = &v.calibration {
-                let grid = Stroke::new(1.0, Color32::from_rgba_unmultiplied(120, 200, 255, 90));
-                for i in 0..=8 {
-                    let f = i as f32 * 0.5;
-                    for (a, b) in [
-                        (Vec3::new(f, 0.0, 0.0), Vec3::new(f, 0.0, 4.0)),
-                        (Vec3::new(0.0, 0.0, f), Vec3::new(4.0, 0.0, f)),
-                    ] {
-                        if let (Some(pa), Some(pb)) = (camera_project(cal, a), camera_project(cal, b)) {
-                            painter.line_segment([at(pa), at(pb)], grid);
-                        }
-                    }
-                }
+                // The same floor grid and main wall as the camera wizard's live check.
+                crate::camera_wizard_ui::draw_room_lines(painter, cal, self.st.project.space.wall_size, &at);
             }
         }
         let accent = if v.simulated { Color32::from_rgb(255, 196, 64) } else { ACCENT };
@@ -389,7 +379,7 @@ impl App {
             let frame = self.people.frame();
             if let Some(cal) = &v.calibration {
                 for person in &frame.room {
-                    if let Some(uv) = camera_project(cal, person.feet) {
+                    if let Some(uv) = camera_project_floor(cal, person.feet) {
                         let text = format!("{:.1}, {:.1} m", person.feet.x, person.feet.z);
                         painter.text(
                             at(uv) + Vec2::new(0.0, 6.0),

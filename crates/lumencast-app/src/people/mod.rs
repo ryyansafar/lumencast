@@ -109,16 +109,19 @@ pub fn people_cameras(project: &Project, panel: &[Option<String>]) -> Vec<Option
     out
 }
 
-/// The calibration of camera `key` in the project, if it was calibrated.
+/// The calibration of camera `key` in the project, if it was calibrated (a calibration the
+/// camera wizard started but has not solved yet does not count).
 pub fn calibration_of(project: &Project, key: Option<&str>) -> Option<CameraCalibration> {
-    let cams = &project.space.cameras;
+    let space = &project.space;
     match key {
-        Some(k) => cams.iter().find(|c| c.camera == k).cloned(),
-        None => cams
-            .iter()
-            .find(|c| c.camera.is_empty() || c.camera.eq_ignore_ascii_case("default"))
-            .or_else(|| (cams.len() == 1).then(|| &cams[0]))
-            .cloned(),
+        Some(k) => space.camera(k).filter(|c| c.is_calibrated()).cloned(),
+        None => {
+            let cams: Vec<&CameraCalibration> = space.cameras.iter().filter(|c| c.is_calibrated()).collect();
+            cams.iter()
+                .find(|c| c.camera.is_empty() || c.camera.eq_ignore_ascii_case("default"))
+                .or_else(|| (cams.len() == 1).then(|| &cams[0]))
+                .map(|c| (*c).clone())
+        }
     }
 }
 

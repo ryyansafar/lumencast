@@ -2,26 +2,18 @@
 //! SIM badge), people the cameras and sensors put in the room as a foot ring and a head, and the
 //! simulation's virtual cameras with their view cone.
 //!
-//! The room's frame (x along the main wall from its bottom-left corner, y up, z out of the wall)
-//! is placed in the practice room with the main wall on its back wall (z = -3), centred.
+//! Room points (metres, room frame) go into the practice room through
+//! [`lumencast_core::space::world_from_room`], like the scan and the calibrations.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2 as V2};
 use glam::Vec3;
 use lumencast_core::people::SKELETON;
 use lumencast_core::people_sim::SimPerson;
+use lumencast_core::space::world_from_room;
 use lumencast_core::{PeopleFrame, Project};
 use lumencast_render::playground::Playground;
 
 use crate::theme::*;
-
-/// The practice room's back wall (the main wall) is at this z.
-const BACK_WALL_Z: f32 = -3.0;
-
-/// A room point (metres, room frame) in the practice room's world.
-pub fn room_to_world(project: &Project, p: Vec3) -> Vec3 {
-    let width = project.space.wall_size.map_or(4.0, |s| s.x);
-    Vec3::new(p.x - width * 0.5, p.y, p.z + BACK_WALL_Z)
-}
 
 const SIM: Color32 = Color32::from_rgb(255, 196, 64);
 
@@ -35,8 +27,7 @@ pub fn paint(
     crowd: &[SimPerson],
 ) {
     let screen = |p: Vec3| {
-        room.world_to_view(room_to_world(project, p))
-            .map(|uv| rect.min + V2::new(uv.x * rect.width(), uv.y * rect.height()))
+        room.world_to_view(world_from_room(p)).map(|uv| rect.min + V2::new(uv.x * rect.width(), uv.y * rect.height()))
     };
     for person in crowd {
         let j = &person.joints;
@@ -77,11 +68,10 @@ pub fn paint(
     }
     for cam in &project.people.sim.cameras {
         let cal = cam.calibration();
-        let Some(pose) = cal.pose else { continue };
         let Some(c) = screen(cam.position) else { continue };
         let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(u, v)| {
-            let dir = pose.rotation * cal.intrinsics.unproject(glam::Vec2::new(u, v)).normalize();
-            screen(cam.position + dir * 0.6)
+            let ray = cal.ray(glam::Vec2::new(u, v))?;
+            screen(ray.origin + ray.dir * 0.6)
         });
         let pts: Vec<Pos2> = corners.iter().flatten().copied().collect();
         for p in &pts {

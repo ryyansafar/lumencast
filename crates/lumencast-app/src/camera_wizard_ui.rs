@@ -258,8 +258,9 @@ impl App {
     }
 }
 
-/// The room's floor grid (every 0.5 m) and main wall drawn into the camera picture.
-fn draw_room_lines(
+/// The room's floor grid (every 0.5 m) and main wall drawn into the camera picture (also the
+/// Cameras panel's grid overlay).
+pub(crate) fn draw_room_lines(
     painter: &egui::Painter,
     cal: &CameraCalibration,
     wall: Option<Vec2>,

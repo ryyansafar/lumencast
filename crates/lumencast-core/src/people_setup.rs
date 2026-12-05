@@ -2,7 +2,7 @@
 //! with their tracking settings, whether the sensor bus listens, and the people simulation with
 //! its virtual cameras. The live results are a [`crate::people::PeopleFrame`].
 
-use glam::{Quat, Vec3};
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 use crate::space::{CameraCalibration, Intrinsics, Pose};
@@ -179,17 +179,11 @@ impl VirtualCamera {
 
     /// Its true calibration (it is exactly where it is said to be).
     pub fn calibration(&self) -> CameraCalibration {
-        let f = self.forward();
-        let right = f.cross(Vec3::Y).normalize_or(Vec3::X);
-        let down = f.cross(right).normalize();
-        let rotation = Quat::from_mat3(&glam::Mat3::from_cols(right, down, f)).normalize();
         CameraCalibration {
-            camera: self.key(),
             intrinsics: Intrinsics::from_hfov(self.width, self.height, self.hfov_deg),
-            pose: Some(Pose { rotation, position: self.position }),
-            floor_homography: None,
-            mirrored: false,
+            pose: Some(Pose::look_at(self.position, self.position + self.forward())),
             error_px: Some(0.0),
+            ..CameraCalibration::new(&self.key(), self.width, self.height)
         }
     }
 

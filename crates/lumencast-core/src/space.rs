@@ -219,6 +219,13 @@ impl ProjectorCalibration {
         self.intrinsics.project(self.pose?.to_device(p))
     }
 
+    /// The ray of light through a point of the projector image (0..1), once solved.
+    pub fn ray(&self, uv: Vec2) -> Option<Ray> {
+        let pose = self.pose?;
+        let dir = (pose.rotation * self.intrinsics.unproject(uv)).normalize_or_zero();
+        (dir != Vec3::ZERO).then_some(Ray { origin: pose.position, dir })
+    }
+
     /// The reprojection error of each dot in pixels (`None`: not measured, or not solved).
     pub fn dot_errors_px(&self) -> Vec<Option<f32>> {
         self.dots

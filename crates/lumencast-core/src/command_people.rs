@@ -522,7 +522,9 @@ pub(crate) fn apply_people(cmd: &PeopleCmd, project: &mut Project) -> Result<Str
                 return Err(e);
             }
             let note = match cmd {
-                PeopleCmd::FollowViewer { on: true, .. } if project.space.cameras.is_empty() => {
+                PeopleCmd::FollowViewer { on: true, .. }
+                    if !project.space.cameras.iter().any(|c| c.is_calibrated()) =>
+                {
                     " (calibrate a camera to follow viewers; the fixed viewer is used until then)"
                 }
                 _ => "",

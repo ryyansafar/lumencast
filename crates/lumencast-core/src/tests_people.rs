@@ -153,3 +153,30 @@ fn older_files_and_new_sources_round_trip() {
     let kind: SourceKind = ron::from_str("Silhouette((style: Neon))").unwrap();
     assert!(matches!(kind, SourceKind::Silhouette(fx) if fx.style == SilhouetteStyle::Neon && fx.view.mirror));
 }
+
+#[test]
+fn simulated_people_and_virtual_cameras_centre_on_the_wall() {
+    use crate::people_setup::{SimSetup, VirtualCamera};
+    use crate::people_sim::Crowd;
+    use crate::space::{room_target, world_from_room, Space, DEFAULT_ROOM_WALL};
+    // Without a measured wall everything assumes the wall the 3D room centres.
+    let space = Space::default();
+    assert_eq!(space.wall_width(), DEFAULT_ROOM_WALL);
+    assert!(world_from_room(glam::Vec3::new(DEFAULT_ROOM_WALL / 2.0, 0.0, 0.0)).x.abs() < 1e-6, "the room's middle");
+    let cam = VirtualCamera::default();
+    assert_eq!(cam.position.x, DEFAULT_ROOM_WALL / 2.0, "the default camera faces the wall's middle");
+    for width in [DEFAULT_ROOM_WALL, 5.0] {
+        let setup = SimSetup { people: 6, ..SimSetup::default() };
+        let crowd = Crowd::new(&setup, width);
+        let xs: Vec<f32> = (0..200).flat_map(|i| crowd.at(i as f32 * 0.37)).map(|p| p.feet().x).collect();
+        let mean = xs.iter().sum::<f32>() / xs.len() as f32;
+        assert!((mean - width / 2.0).abs() < 0.1 * width, "people centre on a {width} m wall: mean x {mean}");
+        assert_eq!(room_target(width).x, width / 2.0);
+        let first = VirtualCamera::for_wall("Cam 1".into(), width, 0);
+        assert_eq!(first.position.x, width / 2.0);
+        let uv = first.calibration().project(room_target(width)).unwrap();
+        assert!((uv - glam::Vec2::splat(0.5)).length() < 1e-3, "aimed at the room: {uv}");
+        let xs: Vec<f32> = (1..3).map(|i| VirtualCamera::for_wall(format!("Cam {i}"), width, i).position.x).collect();
+        assert_eq!(xs, [width / 2.0 - 1.0, width / 2.0 + 1.0], "more cameras to each side in turn");
+    }
+}

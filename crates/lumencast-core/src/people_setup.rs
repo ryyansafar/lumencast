@@ -5,7 +5,7 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-use crate::space::{CameraCalibration, Intrinsics, Pose};
+use crate::space::{room_target, CameraCalibration, Intrinsics, Pose, DEFAULT_ROOM_WALL};
 use crate::surface::check_range;
 
 /// Camera names starting with this are movie files played as cameras.
@@ -149,11 +149,12 @@ pub struct VirtualCamera {
 }
 
 impl Default for VirtualCamera {
-    /// A webcam high on a stand at the back of the room, 5.6 m from the wall, looking at it.
+    /// A webcam high on a stand at the back of the room, 5.6 m from the middle of the default
+    /// wall, looking at it.
     fn default() -> Self {
         Self {
             name: "Cam 1".into(),
-            position: Vec3::new(2.0, 2.2, 5.6),
+            position: Vec3::new(DEFAULT_ROOM_WALL * 0.5, 2.2, 5.6),
             yaw_deg: 0.0,
             pitch_deg: -14.0,
             hfov_deg: 75.0,
@@ -185,6 +186,16 @@ impl VirtualCamera {
             error_px: Some(0.0),
             ..CameraCalibration::new(&self.key(), self.width, self.height)
         }
+    }
+
+    /// The `index`th camera added for a `width` wide main wall: on a stand at the back of the
+    /// room, the first in the middle and the others 1 m to each side in turn, aimed at the room.
+    pub fn for_wall(name: String, width: f32, index: usize) -> Self {
+        let step = (index as f32 / 2.0).ceil() * if index % 2 == 1 { -1.0 } else { 1.0 };
+        let mut cam = Self { name, ..Self::default() };
+        cam.position.x = width * 0.5 + step;
+        cam.aim_at(room_target(width));
+        cam
     }
 
     /// Turns it to look at `target`.

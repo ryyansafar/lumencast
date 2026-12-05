@@ -262,10 +262,7 @@ impl PeopleHub {
             }
         }
         // The simulation.
-        let crowd_people = simulating.then(|| {
-            let width = project.space.wall_size.map_or(4.0, |s| s.x);
-            Crowd::new(sim, width).at(time as f32)
-        });
+        let crowd_people = simulating.then(|| Crowd::new(sim, project.space.wall_width()).at(time as f32));
         self.counter += 1;
         self.crowd = crowd_people.clone().unwrap_or_default();
         let mut sim_views: Vec<CameraPeople> = Vec::new();

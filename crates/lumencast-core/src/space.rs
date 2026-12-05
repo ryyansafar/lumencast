@@ -20,10 +20,21 @@ use serde::{Deserialize, Serialize};
 use crate::calib::{self, CalibError, LensPrior, Match};
 use crate::project::{Placement, Projector};
 
+/// The main wall's width (metres) when it has not been measured (`Space::wall_size`). The 3D
+/// practice room centres a wall this wide ([`ROOM_ORIGIN`]), and the people simulation, the
+/// virtual cameras and "Aim at the room" assume it too, so everything lines up.
+pub const DEFAULT_ROOM_WALL: f32 = crate::scene::DEFAULT_WALL_WIDTH;
+
 /// Where the room frame's origin (the main wall's bottom-left corner on the floor) is in the 3D
-/// practice room: its back wall (z = -3) is the main wall, and a 3 m wide wall from x = 0 is
-/// centred in it.
-pub const ROOM_ORIGIN: Vec3 = Vec3::new(-1.5, 0.0, -3.0);
+/// practice room: its back wall (z = -3) is the main wall, and a [`DEFAULT_ROOM_WALL`] wide wall
+/// from x = 0 is centred in it.
+pub const ROOM_ORIGIN: Vec3 = Vec3::new(-DEFAULT_ROOM_WALL / 2.0, 0.0, -3.0);
+
+/// Where a camera looks to see people in front of a `width` wide main wall: waist height, 1.8 m
+/// out from the middle of the wall.
+pub fn room_target(width: f32) -> Vec3 {
+    Vec3::new(width * 0.5, 0.9, 1.8)
+}
 
 /// A room point (metres) in the 3D practice room's world coordinates.
 pub fn world_from_room(p: Vec3) -> Vec3 {
@@ -392,6 +403,11 @@ impl Space {
 
     pub fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// The main wall's width: measured, or [`DEFAULT_ROOM_WALL`].
+    pub fn wall_width(&self) -> f32 {
+        self.wall_size.map_or(DEFAULT_ROOM_WALL, |s| s.x)
     }
 
     /// A few lines on what is calibrated, for `list`, agents and the panel.

@@ -51,6 +51,8 @@ A cue records a people look like any other and can fade between looks.
 - **Video as a camera.** Record yourself once with **Record test clip**, then **Add clip as camera** and choose that camera in the effect. The clip loops all day through the same pipeline as the webcam.
 - **Simulate people.** In the Cameras panel, tick **Simulate people**, choose how many (1 to 6) and what they do (Mixed, Walk, Stand, Wave, Touch the wall, Crouch, Jump, Turn). Mannequins move in the 3D room and a **virtual camera** sees them exactly as a calibrated real camera would: keypoints, silhouette mask, room positions, and triangulation with a second virtual camera (**Add virtual camera**). While simulating, the virtual camera stands in for **Default camera** when no real camera delivers pictures. **Through the real models** feeds the virtual camera's rendered picture to the pose and segmentation models instead of the exact keypoints. Simulated people are marked SIM and never reach the locked Show view unless **Allow simulation in Show** is ticked. The Room view draws them as stick figures with their ids.
 
+The mannequins walk in front of the main wall: its measured width (see [Calibration](13-calibration.md)), or 3 m, the wall the 3D room centres, when it has not been measured. The first virtual camera stands at the back facing the middle of that wall; **Add virtual camera** puts the next ones 1 m to either side, aimed at the room, and **Aim at the room** turns a camera to the floor in front of the wall's middle.
+
 Command: `simulate on 3 walk`, `simulate off`.
 
 ## Several cameras and sensors

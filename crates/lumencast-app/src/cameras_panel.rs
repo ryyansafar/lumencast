@@ -8,7 +8,6 @@
 use std::collections::HashMap;
 
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Stroke, Vec2};
-use glam::Vec3;
 use lumencast_core::people::{camera_project_floor, CameraPeople, SKELETON};
 use lumencast_core::people_setup::{SimMotion, TrackMode, VirtualCamera, MAX_SIM_PEOPLE, VIDEO_CAMERA, VIRTUAL_CAMERA};
 use lumencast_core::source::store_media;
@@ -194,6 +193,7 @@ impl App {
             });
             ui.horizontal(|ui| {
                 let mut sim = self.st.project.people.sim.clone();
+                let wall = self.st.project.space.wall_width();
                 ui.checkbox(&mut sim.enabled, "Simulate people").on_hover_text("Mannequins in the 3D room, seen by virtual cameras");
                 ui.add_enabled_ui(sim.enabled, |ui| {
                     ui.add(egui::DragValue::new(&mut sim.people).range(1..=MAX_SIM_PEOPLE).suffix(" people"));
@@ -203,15 +203,13 @@ impl App {
                         }
                     });
                     if ui.button("Add virtual camera").clicked() {
-                        let mut cam = VirtualCamera { name: sim.next_name(), ..Default::default() };
-                        cam.position.x = 0.5 + 1.0 * sim.cameras.len() as f32;
-                        cam.aim_at(Vec3::new(2.0, 1.0, 1.5));
+                        let cam = VirtualCamera::for_wall(sim.next_name(), wall, sim.cameras.len());
                         sim.cameras.push(cam);
                     }
                 });
                 if sim != self.st.project.people.sim {
                     if sim.cameras.is_empty() {
-                        sim.cameras.push(VirtualCamera::default());
+                        sim.cameras.push(VirtualCamera::for_wall("Cam 1".into(), wall, 0));
                     }
                     self.st.checkpoint();
                     self.st.project.people.sim = sim;
@@ -482,8 +480,7 @@ impl App {
                     .on_hover_text("Look at the middle of the floor in front of the wall")
                     .clicked()
                 {
-                    let width = self.st.project.space.wall_size.map_or(4.0, |s| s.x);
-                    cam.aim_at(Vec3::new(width * 0.5, 0.9, 1.8));
+                    cam.aim_at(lumencast_core::space::room_target(self.st.project.space.wall_width()));
                 }
                 remove = self.st.project.people.sim.cameras.len() > 1 && ui.button("Remove").clicked();
             });

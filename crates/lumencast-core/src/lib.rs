@@ -16,6 +16,7 @@ pub mod cue;
 pub mod cue_player;
 pub mod effects;
 pub mod error;
+pub mod hand_tip;
 pub mod homography;
 pub mod people;
 pub mod people_mask;
@@ -29,6 +30,7 @@ pub mod source;
 pub mod space;
 pub mod surface;
 pub mod tap;
+pub mod touch_align;
 
 pub use command::Command;
 pub use command_cue::NEEDS_PLAYER;

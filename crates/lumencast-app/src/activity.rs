@@ -77,7 +77,9 @@ mod mac {
     pub fn options(level: Level) -> NSActivityOptions {
         let base = match level {
             Level::Editing => NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
-            Level::Show => NSActivityOptions::UserInitiated,
+            // During a show neither the computer nor the displays may sleep: a sleeping display
+            // would blank the projector mid-show.
+            Level::Show => NSActivityOptions::UserInitiated | NSActivityOptions::IdleDisplaySleepDisabled,
         };
         base | NSActivityOptions::LatencyCritical
     }
@@ -112,8 +114,9 @@ mod tests {
                 let o = mac::options(level);
                 assert!(o.contains(O::LatencyCritical), "{level:?}: timers stay on time");
                 assert!(o.contains(O::UserInitiatedAllowingIdleSystemSleep), "{level:?}: no App Nap");
-                assert!(!o.contains(O::IdleDisplaySleepDisabled), "{level:?}: the display may sleep");
             }
+            assert!(mac::options(Level::Show).contains(O::IdleDisplaySleepDisabled), "the projector never blanks");
+            assert!(!mac::options(Level::Editing).contains(O::IdleDisplaySleepDisabled), "displays may sleep");
             assert!(mac::options(Level::Show).contains(O::IdleSystemSleepDisabled));
             assert!(!mac::options(Level::Editing).contains(O::IdleSystemSleepDisabled));
         }

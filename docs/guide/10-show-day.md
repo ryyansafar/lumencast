@@ -54,7 +54,7 @@ Operators usually keep the editor behind another app (a script, QLab, a chat) wi
 - `lumencast-cli send`, scripts and AI agents (MCP) get their answers at once, snapshots included.
 - The Show lock holds: while locked, these still only read, play cues and use Blackout.
 
-While it runs, Lumencast tells macOS not to put it to sleep in the background (App Nap), so its timers stay on time. In the Show view it also keeps the computer from going to sleep when idle.
+While it runs, Lumencast tells macOS not to put it to sleep in the background (App Nap), so its timers stay on time. In the Show view it also keeps the computer and the displays from going to sleep when idle, so the projector never blanks on its own.
 
 To check it, put another app in front and run `lumencast-cli send status`. The reply ends with the window's state and each output's frame rate, for example `editor window covered (0 fps); output P1 60 fps`. The `0 fps` is the editor window itself, which is not drawn while covered.
 
@@ -63,7 +63,7 @@ To check it, put another app in front and run `lumencast-cli send status`. The r
 - **Keys go to the app in front.** **Space**, **B** and **⌘B** only reach Lumencast when one of its windows is active. Click the editor or a projector window first, or use a remote.
 - **Minimising the editor caps the outputs at about 65 fps.** That is fine for a 60 Hz projector. For a 120 Hz output, or a heavy show, leave the editor behind another window instead of minimising it.
 - **A locked screen covers the projector too.** macOS shows its lock screen on every display, the projector included. Remotes, `send` and agents still work, and the cue list still moves on, so after unlocking the outputs show the cue the show reached. Never lock the screen during a show.
-- **The display can still sleep.** Lumencast keeps the computer awake in Show, but not the display, and a sleeping display blanks the projector as well. Set the display never to turn off for the show (see the [checklist](#pre-show-checklist)).
+- **Outside Show the display can still sleep.** While you are editing, the usual sleep settings apply. Switch to Show before the audience arrives, and still set a screen saver and screen lock off (see the [checklist](#pre-show-checklist)), since Lumencast cannot stop a lock you start yourself.
 - **A file dialog pauses everything.** While an **Open…** or **Choose image…** dialog is open (never in the Show view), the outputs hold their picture and commands wait. Close the dialog.
 
 ## Blackout

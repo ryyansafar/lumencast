@@ -78,6 +78,8 @@ Everything can be undone with **⌘Z**.
 
 In Advanced, **Load 3D model…** loads a `.glb` or `.gltf` file, for example a model of a stage or building. **Remove model** goes back to the default room. A model error is shown under the buttons. Model files are not copied into the project, so keep them with it.
 
+For the real venue, import a LiDAR scan instead (**File ▸ Import Scan…**): it is aligned with the room frame and used to calibrate projectors and cameras. See [Calibration](13-calibration.md).
+
 ## Rendering a picture of the room
 
 Without opening the editor you can save the room as a picture: `lumencast-cli render show.ron --out room.png --room`. See [Command line](11-command-line.md#render).

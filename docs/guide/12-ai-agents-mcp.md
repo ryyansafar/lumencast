@@ -62,7 +62,7 @@ Positions are fractions of the projector picture: x and y run from 0 to 1, (0,0)
 
 | Tool | What it does |
 |---|---|
-| `get_project` | The whole project as JSON. |
+| `get_project` | The whole project as JSON. When the room is scanned or calibrated it also has `space` (the scan's path and alignment, the main wall's size, projector and camera calibrations, surfaces drawn on the scan; room metres) and `space_summary`, a few lines on what is calibrated and how well. Never meshes or pictures. See [Calibration](13-calibration.md). |
 | `list` | A short text summary with every id. |
 | `add_projector`, `remove_projector` | Add a projector, or delete one and its surfaces. |
 | `set_output` | Where a projector's image goes: `virtual`, `room` or `display` (with a display name). |

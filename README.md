@@ -20,6 +20,7 @@
   - a **virtual window** on your own screen that shows exactly what the projector would show,
   - or **only the 3D room**.
 - **3D practice room.** Place virtual projectors in a room (or load your own `.glb` model of a building or stage), see their beams, and **edit surfaces directly in 3D** — drag points across the walls and the image follows.
+- **Scan & calibration.** Import a LiDAR scan of the venue (GLB, glTF, OBJ or PLY from Polycam, Scaniverse, 3D Scanner App or RoomPlan apps), align it with three floor clicks and two wall clicks, then calibrate each projector (6 to 12 projected dots, per-dot error) and each camera (four floor marks with a laptop webcam, points matched to the scan, or projected dots the camera finds), with a tap mode (a hand or feet held on the target, or a printed AprilTag) and a live check. Surfaces drawn on the scan are mapped from where the projector really is. See [docs/guide/13-calibration.md](docs/guide/13-calibration.md).
 - **Simple by default, Advanced when you need it.** Advanced mode adds exact numbers, resolutions, lens shift, room lighting and a command console.
 - **AI agents (MCP).** Run `lumencast-cli mcp` and connect Claude, Cursor or any MCP client: agents can list projectors, draw surfaces, change looks and get a rendered snapshot back to check their work. Local only; agent edits land on the editor's undo stack. See [crates/lumencast-mcp/README.md](crates/lumencast-mcp/README.md).
 - **Command language and CLI.** Everything can be controlled with plain text commands, from the editor's console or the `lumencast-cli` lite player.
@@ -93,7 +94,7 @@ See [crates/lumencast-cli/README.md](crates/lumencast-cli/README.md) for the ful
 ## Roadmap
 
 - **v0.1 (Dec 2026):** surfaces, multiple projectors, virtual/real outputs, 3D practice room with 3D editing, CLI player, webcam interaction.
-- **Next:** webcam-driven effects and automatic surface detection, visuals made by your own AI provider inside the editor, video files, mesh warp, edge blending, structured-light calibration.
+- **Next:** webcam-driven effects and automatic surface detection, visuals made by your own AI provider inside the editor, video files, mesh warp, edge blending, multi-camera triangulation of people.
 - **v1.6 / v2:** iOS and Android apps.
 
 ## Contributing

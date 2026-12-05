@@ -8,7 +8,9 @@
 
 **Guides (projector guides).** Lines the projector draws on the wall while you edit: the outline of the selected surface, a ring on each point and a crosshair through the point you are moving. Switch them with **Guides on projector** or G. Never shown in Show or during Blackout. See [Tutorial: your first wall](02-tutorial-first-wall.md#5-fit-the-corners-to-the-wall).
 
-**Homography.** The mathematical rule that maps one flat four-sided area onto another in perspective. It is what a corner pin does, and what the planned camera calibration uses to relate the camera's picture to the projector's.
+**Homography.** The mathematical rule that maps one flat four-sided area onto another in perspective. It is what a corner pin does, and what the camera's floor calibration uses to relate the camera's picture to the floor. See [Calibration](13-calibration.md).
+
+**LiDAR scan.** A 3D model of the venue made with an iPhone or iPad Pro's depth sensor (Polycam, Scaniverse, 3D Scanner App, RoomPlan apps), exported as GLB, OBJ or PLY in metres. Lumencast calibrates projectors and cameras against it. See [Calibration](13-calibration.md#with-a-lidar-scan).
 
 **Lens shift.** A projector lens feature that moves the picture up or down without tilting the projector, so the picture stays square. In Lumencast it is the vertical shift in picture heights (-0.6 to 0.6), an Advanced setting. See [The 3D practice room](09-3d-practice-room.md#throw-ratio-and-lens-shift).
 
@@ -19,6 +21,8 @@
 **Projector.** In Lumencast, one picture of a fixed size with its own surfaces, sent to a real projector, a preview window, or only the 3D room. Called P1, P2 and so on. Also called an output. See [Projectors and outputs](03-projectors-and-outputs.md).
 
 **Raster.** The whole rectangle of pixels a projector sends out, for example 1920×1080. The canvas shows the raster, and surfaces sit on it. The test card is drawn over the raster so you can see its edges on the wall.
+
+**Room frame.** The one set of coordinates, in metres, that calibration uses: x along the main wall from its bottom-left corner, y up, z out of the wall. See [Calibration](13-calibration.md#the-room-frame).
 
 **Show lock.** The Show view. It locks the project against changes during a performance; only Blackout, cues (GO, Back, jump), looking and saving still work. See [Show day](10-show-day.md#the-show-view-lock).
 

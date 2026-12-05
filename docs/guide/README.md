@@ -14,7 +14,7 @@ Every page marks features like this:
 | **Coming before the show** | Planned for the 15 Dec 2026 show. Not in the app yet. The wording of labels may change. |
 | **Later** | On the roadmap, not planned for the show. |
 
-**Coming before the show:** effects that follow people, with camera calibration.
+**Coming before the show:** effects that follow people (camera and projector calibration is in: see [Calibration](13-calibration.md)).
 
 **Later:** video playback, Spout / Syphon / NDI, OSC, installers.
 
@@ -26,6 +26,7 @@ Pick the line that matches you.
 - **I want the wall to react to the audience.** Do the first-wall tutorial, then [Tutorial: react to the audience with the camera](06-tutorial-interactive-camera.md). Then read [Following people](07-following-people.md) to see what is coming.
 - **I want depth illusions (a hole in the wall, a window into space).** Read [Trompe-l'œil](08-trompe-loeil.md).
 - **I have no projector.** Open Lumencast, choose "This screen", and practise in a preview window or the [3D practice room](09-3d-practice-room.md).
+- **I want Lumencast to know where things are in the room** (a scan of the venue, where the projector and camera really are). Read [Calibration](13-calibration.md).
 - **It is show day.** Go straight to [Show day](10-show-day.md). Print its checklist.
 - **My show has several moments.** Record them as [cues](14-cues.md) and step through them with GO.
 - **I want to script it or connect another program.** Read [Command line](11-command-line.md) and [Agents and MCP](12-ai-agents-mcp.md).
@@ -47,6 +48,7 @@ Pick the line that matches you.
 | [10 Show day](10-show-day.md) | The locked Show view, Blackout, autosave, backups, recovery, checklist and runbook. |
 | [11 Command line](11-command-line.md) | `lumencast-cli`, the text command language, controlling a running editor. |
 | [12 Agents and MCP](12-ai-agents-mcp.md) | The MCP server, what other programs can and cannot do. |
+| [13 Calibration](13-calibration.md) | Teach Lumencast the room: a MacBook-webcam walkthrough, importing and aligning a LiDAR scan, projector and camera calibration, tap mode and the live check. |
 | [14 Cues](14-cues.md) | Making cues, fades, running a show with GO, OSC / WebSocket, MIDI and the phone remote. |
 | [Shortcuts](shortcuts.md) | One printable keyboard and mouse reference. |
 | [Troubleshooting](troubleshooting.md) | Fixes for the problems people hit most. |

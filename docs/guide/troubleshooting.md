@@ -84,6 +84,16 @@ The editor, and the live player (`lumencast-cli run`), listen on a local control
 - **A menu item shows a letter in brackets** (macOS, for example **Hide / Show (H)**). That is its key: macOS menus cannot use a key without ⌘, so the key is shown in the title and works on the canvas as usual.
 - **Make Mask says Make Content.** Every selected surface is a mask already; choosing it turns them back into normal surfaces.
 
+## Calibration is off
+
+- **One dot or point has a red error.** Click **Redo** next to it and click it again, zoomed in. One bad click spoils the whole solve.
+- **"Every dot is on one plane, so the lens shift comes from the placement."** Put two or three dots on the floor or a box and solve again, or set the throw ratio from the projector's spec sheet first.
+- **The scan is huge or tiny.** The app exported centimetres or millimetres: pick the unit under **Scan units**.
+- **The marker is beside your feet, not under them.** The camera or projector moved since calibrating, or the floor marks were measured from the wrong corner (the origin is the main wall's bottom-left corner). Calibrate again.
+- **"Pose model: pose model 'rtmo-s-640.onnx' not found".** Run `scripts/fetch-models.sh` once, or use a printed tag or Capture instead.
+
+See [Calibration](13-calibration.md).
+
 ## Other things people hit
 
 - **Everything is locked and nothing changes.** You are in the Show view. Hold **Hold to unlock** or press ⌘L.

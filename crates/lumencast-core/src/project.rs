@@ -354,6 +354,14 @@ impl Project {
         out
     }
 
+    /// One warning per folded or collapsed surface outline (`validate` prints them; `--strict`
+    /// fails on them).
+    pub fn shape_warnings(&self) -> Vec<String> {
+        self.surfaces()
+            .filter_map(|s| s.shape.problem().map(|problem| format!("S{} '{}': {}", s.id, s.name, problem.describe())))
+            .collect()
+    }
+
     /// One warning per image file that cannot be found (masks never show theirs). `base` is the
     /// project file's folder.
     pub fn media_warnings(&self, base: Option<&Path>) -> Vec<String> {

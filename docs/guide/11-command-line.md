@@ -44,7 +44,7 @@ lumencast-cli new show.ron --force            # overwrite an existing file
 
 ## validate
 
-Checks a project and prints what is in it. It warns on standard error about projectors whose display is not connected, and about image files that cannot be found.
+Checks a project and prints what is in it. It warns on standard error about projectors whose display is not connected, image files that cannot be found, and surfaces whose outline crosses itself (folded) or encloses almost no area (collapsed), for example `warning: S2 'Wall': the outline crosses itself (folded), so part of it may not show`.
 
 ```bash
 lumencast-cli validate show.ron
@@ -59,7 +59,7 @@ projector 3 'Projector 2' 1920x1080 -> virtual window
     4  Surface 1        quad         Rings        opacity 1.00
 ```
 
-Use `validate --strict` on the show computer before a show: it fails if a display or image is missing.
+Use `validate --strict` on the show computer before a show: it fails if a display or image is missing, or an outline is folded or collapsed.
 
 ## exec
 
@@ -136,6 +136,7 @@ The same language is used by `exec`, the player's keyboard, `send`, the control 
 
 This list is the program's own `help` text. `lumencast-cli exec show.ron help` prints the first group; a running editor or player adds the agent, editor and player groups:
 
+<!-- BEGIN GENERATED HELP -->
 ```text
 commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separately;
           write ids as 2 or P2 / S2; values outside a range are rejected):
@@ -149,27 +150,76 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                points are x y pairs, -0.5..1.5 (0..1 is the image)
   remove <surface>             delete a surface
   show <surface> | hide <surface>  enable or disable a surface
+  lock <surface> on|off        a locked surface ignores mouse drags in the editor
   opacity <surface> <0..1>     set surface opacity
   pattern <surface> <name>     testcard, solid, plasma, rings, stripes, pulse, grid
   color <surface> <r> <g> <b>  primary colour, 0..1 each
   color2 <surface> <r> <g> <b> secondary colour, 0..1 each
   speed <surface> <0..10>      animation speed (0 = frozen, 1 = normal)
   scale <surface> <0.05..10>   pattern size (1 = normal)
-  source <surface> pattern|image <file>|camera [name]
+  source <surface> pattern|image <file>|video <file>|camera [name]|scene <scene>
                                what a surface shows: its pattern, a PNG or JPEG file
-                               (relative to the project's folder) or a live camera
-                               (no name = the first camera found)
+                               (relative to the project's folder), an MP4 or MOV
+                               movie, a live camera (no name = the first camera
+                               found) or a trompe-l'oeil scene: window, tunnel,
+                               cubes, room or bricks
+  source <surface> silhouette [style]|follow-spot|footsteps|drawing
+                               effects that follow people; silhouette styles:
+                               liquid, echoes, neon, ripples, reveal, particles
+  video <surface> speed <0.1..4> | loop loop|once|pingpong
+  play|pause|restart <surface>, seek <surface> <seconds>
+                               video transport (live, not saved)
+  silhouette <surface> style|palette <name> | <setting> <0..1> | echo|outline|
+                     cutout|distort on|off | lines 1..3 | trail <0.3..3 s> |
+                     backdrop pattern|image <file>|video <file>
+                               settings: flow-speed flow-scale motion hue echo-fade
+                               thickness glow cycle wave-speed damping strength
+                               edge-glow amount size drift feather threshold
+  fx <surface> camera <name>|default | mirror|flip on|off | crop x0 y0 x1 y1 |
+               fit fill|stretch | space auto|picture|room | size|softness|
+               intensity|spacing|fade|brush|reach|hold <value> | at body|feet|head
+                               camera view and Follow spot / Footsteps / Drawable
+                               wall settings
+  clear <surface>              wipe a Drawable wall (live)
+  people                       list the people the cameras see (live)
+  learn-background [camera]    learn the empty room now (live)
+  tracking [camera] on|off     follow people in that camera's picture
+  pose [camera] on|off         body keypoints (heads, hands, feet) for that camera
+  simulate on|off [1..6] [motion]
+                               simulated people in the 3D room, seen by virtual
+                               cameras (mixed, walk, stand, wave, touch, crouch,
+                               jump, turn)
+  react-input <surface> movement|people|nearest
+                               what drives React: movement, people count or how
+                               close the nearest person is
+  follow-viewer <surface> on|off
+                               a scene follows the primary viewer's head
+  scene <surface> depth|punch|light <value>
+                               depth 0..1 (how deep the illusion goes), punch 0..1
+                               (extra contrast for cheap projectors), light 0..360
+                               (degrees the light comes from: 0 right, 90 above)
+  viewer <surface> <distance> <height> [offset]
+                               where the viewer's eyes are, in metres: distance from
+                               the wall (0.3..30), height above the surface's bottom
+                               edge (-10..10), right of its centre (-30..30, default 0)
+  size <surface> <width> <height>|auto
+                               the surface's real size in metres (0.1..50 each);
+                               auto = 3 m wide, as tall as its shape suggests
+  role <surface> mask|content  a mask is pure black over every surface of its
+                               projector (keeps light off objects in front)
   mirror <surface> on|off      flip a camera picture left to right
   react <surface> off|on [brightness|speed|size]
                                movement seen by the camera changes the brightness,
-                               pattern speed or pattern size (patterns and cameras)
+                               speed or size (scenes: punch, speed and depth too)
   sensitivity <surface> <0..1> how little movement gives the full effect
   rest <surface> <0..1>        the level when nothing moves (0 = dark/still, 1 = full)
   react-camera <surface> <name>|default
                                the camera that watches a pattern surface for movement
   corner <surface> <0-3> <x> <y>  move one corner of a quad (0=TL 1=TR 2=BR 3=BL)
   point <surface> <index> <x> <y> move one point of any surface
-  points <surface> <x> <y> ... replace all points (quad: exactly 4 in TL TR BR BL order)
+  points <surface> <x> <y> ... replace all points (quad: exactly 4 in TL TR BR BL order;
+                               an outline with almost no area is refused, one that
+                               crosses itself is kept with a warning)
   move <surface> <dx> <dy>     move a whole surface (all points must stay in -0.5..1.5)
   output <projector> virtual|room|display <name>
                                where a projector's image goes (quotes around the
@@ -189,6 +239,15 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
   calibrate projector <projector> clear
                                forget the projector's calibration
   camera-calibration <name> clear  forget a camera's calibration
+  go                           the next cue (the first one before any has gone)
+  back                         the cue before the current one
+  cue <number>                 jump to that cue, e.g. cue 2.5
+  release                      stop the follow timers until the next go
+  cues                         list the cues (> marks the current one in a running show)
+  cue-record [number] [name]   record a cue from every surface's current look
+                               (no number: after the last cue)
+  cue-update <number>          record every surface's current look into that cue
+  cue-fade <number> <seconds>  how long that cue's fade takes (0..30, 0 = a cut)
   help                         this text
 
 agent commands:
@@ -202,12 +261,17 @@ agent commands:
 editor commands:
   guides on|off                show the shape being edited on the projectors: its outline,
                                points and a crosshair (never in Show or during Blackout)
+  select <surface> ...         select these surfaces, e.g. select 1 2 3 (one projector at a
+                               time; the last one is the primary the Look section shows)
+  select all|none|invert       every surface of the projector being edited, none, or the
+                               others; 'select' alone lists the selection (never saved)
 
 player commands:
   save                         write the project back to its file
   reload                       re-read the project file
   quit                         stop the player
 ```
+<!-- END GENERATED HELP -->
 
 Differences between the command language and the editor you may notice:
 

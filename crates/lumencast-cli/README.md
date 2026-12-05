@@ -93,8 +93,10 @@ off objects in front of the wall: they are drawn black over every other surface 
 projector, whatever the list order. `size P1 1920 1080` still sets a projector's resolution.
 
 Image paths are relative to the project file's folder (or absolute); only PNG and JPEG files are
-accepted. `validate` and `exec` warn about image files that cannot be found, and
-`validate --strict` fails on them.
+accepted. `validate` and `exec` warn about image files that cannot be found and about outlines
+that cross themselves (folded) or enclose almost no area (collapsed), and `validate --strict`
+fails on them. `points` and `add-surface` refuse a collapsed outline and accept a folded one with
+a warning in the reply.
 
 The live player also accepts `save`, `reload` and `quit`.
 
@@ -279,7 +281,9 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                the camera that watches a pattern surface for movement
   corner <surface> <0-3> <x> <y>  move one corner of a quad (0=TL 1=TR 2=BR 3=BL)
   point <surface> <index> <x> <y> move one point of any surface
-  points <surface> <x> <y> ... replace all points (quad: exactly 4 in TL TR BR BL order)
+  points <surface> <x> <y> ... replace all points (quad: exactly 4 in TL TR BR BL order;
+                               an outline with almost no area is refused, one that
+                               crosses itself is kept with a warning)
   move <surface> <dx> <dy>     move a whole surface (all points must stay in -0.5..1.5)
   output <projector> virtual|room|display <name>
                                where a projector's image goes (quotes around the

@@ -2,8 +2,7 @@
 //! the first-light path (§6.2) and, in Advanced, a numeric readout on the right.
 
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Vec2};
-use glam::Vec2 as V2;
-use lumencast_core::{Project, Projector};
+use lumencast_core::{Project, Projector, ShapeProblem};
 
 use crate::app::App;
 use crate::icons;
@@ -27,7 +26,8 @@ pub struct HintInput {
     pub has_surfaces: bool,
     /// How many surfaces are selected.
     pub selected: usize,
-    pub folded: bool,
+    /// A selected surface's outline is folded or collapsed.
+    pub shape: Option<ShapeProblem>,
     pub blackout: bool,
 }
 
@@ -42,8 +42,14 @@ pub fn hint(i: &HintInput) -> (&'static str, Tone) {
             Tone::Normal,
         );
     }
-    if i.folded {
-        return ("This outline crosses itself. Move the highlighted point.", Tone::Warn);
+    match i.shape {
+        Some(ShapeProblem::Folded) => {
+            return ("This outline crosses itself, so part of it may not show. Move the highlighted point.", Tone::Warn)
+        }
+        Some(ShapeProblem::Collapsed) => {
+            return ("This outline has almost no area, so it shows nothing. Drag its points apart.", Tone::Warn)
+        }
+        None => {}
     }
     let text = match i.tool {
         Tool::Rect => "Drag from one corner of your object to the opposite corner.",
@@ -60,34 +66,6 @@ pub fn hint(i: &HintInput) -> (&'static str, Tone) {
         Tool::Select => "Drag a coloured corner to fit · drag inside to move · Tab picks a point · arrows nudge",
     };
     (text, Tone::Normal)
-}
-
-fn cross(a: V2, b: V2, c: V2) -> f32 {
-    (b - a).perp_dot(c - a)
-}
-
-/// True if two edges of the closed outline `pts` that do not share a point cross each other
-/// (a bow-tie quad or a folded polygon).
-pub fn crosses_itself(pts: &[V2]) -> bool {
-    let n = pts.len();
-    if n < 4 {
-        return false;
-    }
-    let edge = |i: usize| (pts[i], pts[(i + 1) % n]);
-    for i in 0..n {
-        for j in i + 1..n {
-            if j == i + 1 || (i == 0 && j == n - 1) {
-                continue;
-            }
-            let ((a, b), (c, d)) = (edge(i), edge(j));
-            let (d1, d2) = (cross(a, b, c), cross(a, b, d));
-            let (d3, d4) = (cross(c, d, a), cross(c, d, b));
-            if d1 * d2 < 0.0 && d3 * d4 < 0.0 {
-                return true;
-            }
-        }
-    }
-    false
 }
 
 /// Corner names for the readout and the points table: TL TR BR BL for quads, 1..n otherwise.
@@ -193,7 +171,8 @@ impl App {
             pen_points: self.canvas.pen_points(),
             has_surfaces: !current.surfaces.is_empty(),
             selected: selected.len(),
-            folded: selected.iter().any(|s| crosses_itself(s.shape.points())),
+            // Folded is the more useful hint when one surface is folded and another collapsed.
+            shape: selected.iter().filter_map(|s| s.shape.problem()).min_by_key(|p| *p != ShapeProblem::Folded),
             blackout: self.st.blacked_out(current),
         };
         let (base, tone) = hint(&input);
@@ -254,7 +233,7 @@ mod tests {
             pen_points: 0,
             has_surfaces: true,
             selected: 1,
-            folded: false,
+            shape: None,
             blackout: false,
         }
     }
@@ -270,7 +249,16 @@ mod tests {
         assert!(hint(&HintInput { has_surfaces: false, ..input() }).0.starts_with("No surfaces yet."));
         assert_eq!(hint(&HintInput { tool: Tool::Pen, ..input() }).0, "Click to place the first point.");
         assert!(hint(&HintInput { tool: Tool::Pen, pen_points: 2, ..input() }).0.starts_with("Keep clicking"));
-        assert_eq!(hint(&HintInput { folded: true, ..input() }).1, Tone::Warn);
+        let folded = hint(&HintInput { shape: Some(ShapeProblem::Folded), ..input() });
+        assert_eq!(
+            folded,
+            ("This outline crosses itself, so part of it may not show. Move the highlighted point.", Tone::Warn)
+        );
+        let collapsed = hint(&HintInput { shape: Some(ShapeProblem::Collapsed), ..input() });
+        assert_eq!(
+            collapsed,
+            ("This outline has almost no area, so it shows nothing. Drag its points apart.", Tone::Warn)
+        );
         assert!(hint(&HintInput { view: View::Room, ..input() }).0.starts_with("Drag to orbit"));
         let (text, tone) = hint(&HintInput { blackout: true, view: View::Room, ..input() });
         assert_eq!((text, tone), ("Blackout is on. Press B to bring the light back.", Tone::Danger));
@@ -278,7 +266,8 @@ mod tests {
 
     #[test]
     fn bow_ties_and_folded_outlines_are_found() {
-        let v = V2::new;
+        use lumencast_core::surface::crosses_itself;
+        let v = glam::Vec2::new;
         assert!(!crosses_itself(&[v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0), v(0.0, 1.0)]));
         assert!(crosses_itself(&[v(0.0, 0.0), v(1.0, 0.0), v(0.0, 1.0), v(1.0, 1.0)]));
         assert!(!crosses_itself(&[v(0.0, 0.0), v(1.0, 0.0), v(0.5, 1.0)]));

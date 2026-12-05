@@ -82,7 +82,7 @@ Cmd on macOS, Ctrl on Windows and Linux. No shortcut fires while a text field (r
 
 Locked surfaces ignore clicks, drags, nudges, the marquee, side handles and the transform box on the stage (clicks go through to what is below); select them from the list, or right-click them, to unlock. Masks are drawn over every content surface, so they are hit first and the marquee picks them like any surface; a locked mask lets clicks through to the content below. Make Mask / Make Content is in the surface menu and Surface menu (and Look shows Make content for a mask); duplicate, copy and paste keep the role, the scene placement and the lock. In the Room view, Shift/Cmd/Ctrl-click adds or removes and right-click works on surfaces, projector lenses and empty space. In Show, right-click offers only Blackout and Unlock.
 
-The tables below are generated from the registry (`shortcuts::markdown`); `docs/guide/shortcuts.md` has the same ones. After changing the registry run `LUMENCAST_WRITE_DOCS=1 cargo test -p lumencast-app shortcuts` to rewrite both (the test fails until they match).
+The tables below are generated from the registry (`shortcuts::markdown`); `docs/guide/shortcuts.md` has the same ones. After changing the registry run `LUMENCAST_WRITE_DOCS=1 cargo test -p lumencast-app shortcuts` to rewrite both (the test fails until they match). The command-language reference in `crates/lumencast-cli/README.md` and `docs/guide/11-command-line.md` is generated the same way from the help texts: after changing a command, run `LUMENCAST_UPDATE_README=1 cargo test -p lumencast-cli readme`.
 
 <!-- shortcuts:begin (generated from crates/lumencast-app/src/actions.rs) -->
 #### Global

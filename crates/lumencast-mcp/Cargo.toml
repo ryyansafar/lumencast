@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 lumencast-core = { path = "../lumencast-core" }
+glam.workspace = true
 lumencast-render = { path = "../lumencast-render" }
 lumencast-control = { path = "../lumencast-control" }
 rmcp = { version = "=3.12.0", default-features = false, features = ["base64", "macros", "server", "transport-io"] }

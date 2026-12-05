@@ -108,7 +108,8 @@ pub struct SetPoints {
     /// Surface id.
     pub surface: u32,
     /// New outline as [[x, y], ...], 0..1 of the projector image, (0,0) top-left. A quad needs
-    /// exactly 4 points (TL, TR, BR, BL); a polygon 3 to 256.
+    /// exactly 4 points (TL, TR, BR, BL); a polygon 3 to 256. An outline with almost no area is
+    /// refused; one that crosses itself is kept with a warning.
     pub points: Vec<[f32; 2]>,
 }
 
@@ -394,6 +395,12 @@ fn check_points(kind: SurfaceKind, pts: &[[f32; 2]]) -> Result<String, String> {
         check_range(&format!("point {i} x"), *x, COORD_MIN, COORD_MAX)?;
         check_range(&format!("point {i} y"), *y, COORD_MIN, COORD_MAX)?;
         out.push(format!("{x} {y}"));
+    }
+    // A collapsed outline would show nothing: refused here with the reason. A folded one goes
+    // through and the reply carries the host's warning.
+    let shape = lumencast_core::Shape::Polygon { points: pts.iter().map(|[x, y]| glam::Vec2::new(*x, *y)).collect() };
+    if shape.problem() == Some(lumencast_core::ShapeProblem::Collapsed) {
+        return Err(format!("{}; spread the points out", lumencast_core::ShapeProblem::Collapsed.describe()));
     }
     Ok(out.join(" "))
 }
@@ -700,6 +707,18 @@ mod tests {
         assert_eq!(add_surface(&poly).unwrap(), format!("add-surface {pid} polygon 0.1 0.1 0.4 0.1 0.25 0.5"));
         let id = reply_id(&applies(&add_surface(&poly).unwrap(), &mut p)).unwrap();
         assert!(matches!(p.surface(id).unwrap().shape, Shape::Polygon { ref points } if points.len() == 3));
+    }
+
+    #[test]
+    fn collapsed_outlines_are_refused_and_folded_ones_warn() {
+        let zero = AddSurface { projector: 1, name: None, kind: SurfaceKind::Quad, points: Some(vec![[0.2, 0.2]; 4]) };
+        assert!(add_surface(&zero).unwrap_err().contains("almost no area"));
+        let line = SetPoints { surface: 1, points: vec![[0.1, 0.5], [0.5, 0.5], [0.9, 0.5]] };
+        assert!(set_points(&line).unwrap_err().contains("almost no area"));
+        let bow = SetPoints { surface: 1, points: vec![[0.1, 0.1], [0.4, 0.4], [0.4, 0.1], [0.1, 0.4]] };
+        let mut p = Project::default();
+        let reply = applies(&set_points(&bow).unwrap(), &mut p);
+        assert!(reply.contains("warning: the outline crosses itself"), "{reply}");
     }
 
     #[test]

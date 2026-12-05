@@ -73,11 +73,13 @@ pub fn project_dir(path: &Path) -> Option<PathBuf> {
     path.parent().map(Path::to_path_buf)
 }
 
-/// Prints a warning on stderr for every projector whose display is not connected right now and
-/// every image file that cannot be found. Returns how many there were.
+/// Prints a warning on stderr for every projector whose display is not connected right now,
+/// every image file that cannot be found and every folded or collapsed outline. Returns how many
+/// there were.
 fn print_warnings(project: &Project, path: &Path) -> usize {
     let mut warnings = project.display_warnings(&host::connected_displays());
     warnings.extend(project.media_warnings(project_dir(path).as_deref()));
+    warnings.extend(project.shape_warnings());
     for w in &warnings {
         eprintln!("warning: {w}");
     }

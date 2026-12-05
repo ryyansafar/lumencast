@@ -27,7 +27,7 @@ use lumencast_core::{Projector, Shape, Surface};
 use lumencast_render::guides::{label_size, unit, Guide, GuideSet, Guides, Rgba};
 
 use crate::guide_fx::{self, Effects, Kind, Target};
-use crate::hint::{crosses_itself, point_name};
+use crate::hint::point_name;
 use crate::state::{EditorState, Tool, View};
 use crate::theme::*;
 
@@ -368,10 +368,10 @@ fn readout_label(st: &EditorState, p: &Projector, pointer: &Pointer, at: Vec2, t
 }
 
 /// A selected surface's outline: accent, the primary brighter and thicker, warning colour when
-/// it crosses itself.
+/// it crosses itself or has collapsed.
 fn selected_outline(g: &mut Vec<Guide>, s: &Surface, primary: bool, hovered: bool) {
     let points = s.shape.points().to_vec();
-    let (mut width, color) = match (crosses_itself(&points), primary) {
+    let (mut width, color) = match (s.shape.problem().is_some(), primary) {
         (true, _) => (GUIDE_PRIMARY_OUTLINE, WARN),
         (false, true) => (GUIDE_PRIMARY_OUTLINE, ACCENT),
         (false, false) => (GUIDE_OUTLINE, GUIDE_SELECTED),

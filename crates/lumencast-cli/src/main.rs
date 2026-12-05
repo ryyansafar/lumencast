@@ -54,11 +54,14 @@ enum Cmd {
     },
     /// Check that a project file is valid and print what is in it.
     ///
-    /// Also warns (on stderr) about every projector whose display is not connected right now.
+    /// Also warns (on stderr) about every projector whose display is not connected right now,
+    /// every missing image or video and every outline that crosses itself (folded) or encloses
+    /// almost no area (collapsed).
     Validate {
         /// The project file to check.
         path: PathBuf,
-        /// Exit with status 1 if there are any warnings (e.g. a display is not connected).
+        /// Exit with status 1 if there are any warnings (e.g. a display is not connected, or an
+        /// outline is folded or collapsed).
         #[arg(long)]
         strict: bool,
     },

@@ -19,6 +19,60 @@ pub const SPEED_MAX: f32 = 10.0;
 pub const SCALE_MIN: f32 = 0.05;
 pub const SCALE_MAX: f32 = 10.0;
 
+/// A shape enclosing less than this share of its projector's image (1 = the whole image) has
+/// collapsed: about 10 × 10 pixels on a 1920 × 1080 projector.
+pub const MIN_SHAPE_AREA: f32 = 5e-5;
+
+/// What is wrong with an outline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShapeProblem {
+    /// Two edges cross (a bow-tie quad, a polygon with its points in the wrong order): part of
+    /// it may not show.
+    Folded,
+    /// Its points lie on a line or on top of each other: it shows nothing.
+    Collapsed,
+}
+
+impl ShapeProblem {
+    /// `the outline crosses itself (folded), so part of it may not show`.
+    pub fn describe(self) -> &'static str {
+        match self {
+            ShapeProblem::Folded => "the outline crosses itself (folded), so part of it may not show",
+            ShapeProblem::Collapsed => {
+                "the outline encloses almost no area (its points lie on a line or on top of each other), so it shows nothing"
+            }
+        }
+    }
+}
+
+fn cross(a: Vec2, b: Vec2, c: Vec2) -> f32 {
+    (b - a).perp_dot(c - a)
+}
+
+/// True if two edges of the closed outline `pts` that do not share a point cross each other
+/// (a bow-tie quad or a folded polygon).
+pub fn crosses_itself(pts: &[Vec2]) -> bool {
+    let n = pts.len();
+    if n < 4 {
+        return false;
+    }
+    let edge = |i: usize| (pts[i], pts[(i + 1) % n]);
+    for i in 0..n {
+        for j in i + 1..n {
+            if j == i + 1 || (i == 0 && j == n - 1) {
+                continue;
+            }
+            let ((a, b), (c, d)) = (edge(i), edge(j));
+            let (d1, d2) = (cross(a, b, c), cross(a, b, d));
+            let (d3, d4) = (cross(c, d, a), cross(c, d, b));
+            if d1 * d2 < 0.0 && d3 * d4 < 0.0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Returns `v` if it is a number within `lo..=hi`, otherwise an error naming the range.
 /// Typed and agent input is checked with this instead of being clamped silently.
 pub fn check_range(what: &str, v: f32, lo: f32, hi: f32) -> Result<f32, String> {
@@ -247,6 +301,24 @@ impl Shape {
             j = i;
         }
         inside
+    }
+
+    /// The enclosed area (shoelace) as a share of the projector image.
+    pub fn area(&self) -> f32 {
+        let pts = self.points();
+        let n = pts.len();
+        (0..n).map(|i| pts[i].perp_dot(pts[(i + 1) % n])).sum::<f32>().abs() * 0.5
+    }
+
+    /// Folded (edges cross) or collapsed (almost no area), if either.
+    pub fn problem(&self) -> Option<ShapeProblem> {
+        if crosses_itself(self.points()) {
+            Some(ShapeProblem::Folded)
+        } else if self.area() < MIN_SHAPE_AREA {
+            Some(ShapeProblem::Collapsed)
+        } else {
+            None
+        }
     }
 
     pub fn is_valid(&self) -> bool {

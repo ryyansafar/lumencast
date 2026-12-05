@@ -19,7 +19,8 @@ use crate::project::{OutputTarget, Project, MAX_OUTPUT_SIZE, MIN_OUTPUT_SIZE};
 use crate::scene::{SceneParam, Viewer};
 use crate::source::{ReactTarget, SourceKind};
 use crate::surface::{
-    check_range, clamp_point, Pattern, Role, Shape, COORD_MAX, COORD_MIN, SCALE_MAX, SCALE_MIN, SPEED_MAX, SPEED_MIN,
+    check_range, clamp_point, Pattern, Role, Shape, ShapeProblem, COORD_MAX, COORD_MIN, SCALE_MAX, SCALE_MIN,
+    SPEED_MAX, SPEED_MIN,
 };
 
 /// Most points one surface may have (keeps command lines and files small).
@@ -105,7 +106,9 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                the camera that watches a pattern surface for movement
   corner <surface> <0-3> <x> <y>  move one corner of a quad (0=TL 1=TR 2=BR 3=BL)
   point <surface> <index> <x> <y> move one point of any surface
-  points <surface> <x> <y> ... replace all points (quad: exactly 4 in TL TR BR BL order)
+  points <surface> <x> <y> ... replace all points (quad: exactly 4 in TL TR BR BL order;
+                               an outline with almost no area is refused, one that
+                               crosses itself is kept with a warning)
   move <surface> <dx> <dy>     move a whole surface (all points must stay in -0.5..1.5)
   output <projector> virtual|room|display <name>
                                where a projector's image goes (quotes around the
@@ -544,11 +547,15 @@ impl Command {
                 Ok(format!("added surface {id}"))
             }
             Command::AddSurface { projector, name, shape } => {
+                let warning = refuse_collapsed(shape, "the new surface")?;
                 let id = match shape {
                     Shape::Quad { corners } => project.add_quad(*projector, name, *corners)?,
                     Shape::Polygon { points } => project.add_polygon(*projector, name, points.clone())?,
                 };
-                Ok(format!("added surface {id}"))
+                Ok(match warning {
+                    Some(w) => format!("added surface {id} ({w})"),
+                    None => format!("added surface {id}"),
+                })
             }
             Command::SetOutput { projector, target } => {
                 project.projector_mut(*projector).ok_or(CoreError::NoProjector(*projector))?.target = target.clone();
@@ -645,7 +652,9 @@ impl Command {
             | Command::SetRole { .. } => apply_scene(self, s, id)?,
             Command::SetPoints { points, .. } => {
                 let kind = if matches!(s.shape, Shape::Quad { .. }) { "quad" } else { "polygon" };
-                s.shape = shape_from(kind, points.clone())?;
+                let shape = shape_from(kind, points.clone())?;
+                refuse_collapsed(&shape, &format!("surface {id}"))?;
+                s.shape = shape;
             }
             Command::SetPoint { index, pos, .. } => {
                 let pts = s.shape.points_mut();
@@ -678,12 +687,31 @@ impl Command {
             Command::SetSource { .. } | Command::SetReact { on: true, .. } => {
                 scene_note(self, s, id).or_else(|| react_note(s).map(str::to_string))
             }
+            // A changed outline that folds or collapses is kept, with a warning.
+            Command::SetPoints { .. } | Command::SetPoint { .. } => {
+                s.shape.problem().map(|p| format!("warning: {}", p.describe()))
+            }
             _ => scene_note(self, s, id),
         };
         Ok(match note {
             Some(note) => format!("ok surface {id} ({note})"),
             None => format!("ok surface {id}"),
         })
+    }
+}
+
+/// Refuses an outline that has collapsed (it would show nothing); a folded one is allowed and
+/// returns its warning for the reply.
+fn refuse_collapsed(shape: &Shape, what: &str) -> Result<Option<String>, CoreError> {
+    match shape.problem() {
+        Some(ShapeProblem::Collapsed) => Err(CoreError::Invalid(format!(
+            "{what} would not show: {}; spread the points out",
+            ShapeProblem::Collapsed.describe()
+        ))),
+        Some(ShapeProblem::Folded) => {
+            Ok(Some(format!("warning: {}; check the point order", ShapeProblem::Folded.describe())))
+        }
+        None => Ok(None),
     }
 }
 

@@ -358,3 +358,46 @@ fn lock_command_is_saved_and_older_files_load_unlocked() {
     let old = include_str!("fixtures/format2_patterns_only.ron");
     assert!(Project::from_ron(old).unwrap().surfaces().all(|s| !s.locked), "files without the field load unlocked");
 }
+
+#[test]
+fn folded_and_collapsed_outlines_are_found() {
+    use crate::ShapeProblem;
+    let v = Vec2::new;
+    let quad = |c: [Vec2; 4]| Shape::Quad { corners: c };
+    assert_eq!(quad(Shape::default_quad_corners()).problem(), None);
+    // Priya's mistyped order: TL, BR, TR, BL makes a bow-tie with no net area.
+    let bow = quad([v(0.1, 0.1), v(0.4, 0.4), v(0.4, 0.1), v(0.1, 0.4)]);
+    assert_eq!(bow.problem(), Some(ShapeProblem::Folded));
+    assert_eq!(quad([Vec2::ZERO; 4]).problem(), Some(ShapeProblem::Collapsed));
+    let line = Shape::Polygon { points: vec![v(0.1, 0.5), v(0.5, 0.5), v(0.9, 0.5)] };
+    assert_eq!(line.problem(), Some(ShapeProblem::Collapsed));
+    let sliver = quad([v(0.0, 0.5), v(1.0, 0.5), v(1.0, 0.50001), v(0.0, 0.50001)]);
+    assert_eq!(sliver.problem(), Some(ShapeProblem::Collapsed), "0.01 px tall");
+    let small = quad([v(0.5, 0.5), v(0.51, 0.5), v(0.51, 0.52), v(0.5, 0.52)]);
+    assert_eq!(small.problem(), None, "a 19 x 22 px surface is fine");
+    assert!((quad(Shape::default_quad_corners()).area() - 0.64).abs() < 1e-6);
+}
+
+#[test]
+fn commands_refuse_collapsed_and_warn_on_folded_outlines() {
+    let mut p = Project::default();
+    let s = first_surface(&p);
+    let before = p.clone();
+    let err = run(&mut p, &format!("points {s} 0 0 0 0 0 0 0 0")).unwrap_err().to_string();
+    assert!(err.contains("would not show") && err.contains("almost no area"), "{err}");
+    let err = run(&mut p, "add-surface 1 polygon 0.1 0.5 0.5 0.5 0.9 0.5").unwrap_err().to_string();
+    assert!(err.contains("the new surface would not show"), "{err}");
+    assert_eq!(p, before, "nothing changed");
+    let reply = run(&mut p, &format!("points {s} 0.1 0.1 0.4 0.4 0.4 0.1 0.1 0.4")).unwrap();
+    assert!(reply.starts_with(&format!("ok surface {s} (warning: the outline crosses itself")), "{reply}");
+    let reply = run(&mut p, "add-surface 1 quad 0.1 0.1 0.4 0.4 0.4 0.1 0.1 0.4 Bow").unwrap();
+    assert!(reply.contains("(warning: the outline crosses itself"), "{reply}");
+    assert_eq!(p.shape_warnings().len(), 2);
+    assert!(p.shape_warnings()[0].starts_with(&format!("S{s} 'Surface 1': the outline crosses itself")));
+    let reply = run(&mut p, &format!("points {s} 0.1 0.1 0.9 0.1 0.9 0.9 0.1 0.9")).unwrap();
+    assert_eq!(reply, format!("ok surface {s}"));
+    let reply = run(&mut p, &format!("corner {s} 2 0.5 0.5")).unwrap();
+    assert_eq!(reply, format!("ok surface {s}"), "a dented quad is still a shape");
+    let reply = run(&mut p, &format!("corner {s} 2 0.1 0.1")).unwrap();
+    assert!(reply.contains("warning: the outline encloses almost no area"), "one point at a time is kept: {reply}");
+}

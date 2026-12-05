@@ -37,7 +37,7 @@ pub use people::PeopleFrame;
 pub use project::{OutputTarget, Placement, Project, Projector, RoomConfig};
 pub use scene::{QuickPlacement, SceneParam, ScenePreset, Viewer};
 pub use source::{React, ReactInput, ReactTarget, Source, SourceKind};
-pub use surface::{clamp_point, Pattern, Role, Shape, Surface};
+pub use surface::{clamp_point, Pattern, Role, Shape, ShapeProblem, Surface};
 
 #[cfg(test)]
 mod tests;

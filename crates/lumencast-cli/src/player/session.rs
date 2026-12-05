@@ -263,30 +263,35 @@ mod tests {
         std::fs::remove_file(path).ok();
     }
 
-    /// The command reference in README.md is generated from the real help texts, so it cannot
-    /// drift. Run `LUMENCAST_UPDATE_README=1 cargo test -p lumencast-cli readme` to refresh it.
+    /// The command reference in README.md and in the guide's command-line page is generated from
+    /// the real help texts, so it cannot drift. Run
+    /// `LUMENCAST_UPDATE_README=1 cargo test -p lumencast-cli readme` to refresh both.
     #[test]
     fn readme_command_reference_matches_help() {
         const BEGIN: &str = "<!-- BEGIN GENERATED HELP -->\n";
         const END: &str = "<!-- END GENERATED HELP -->";
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md");
-        let readme = std::fs::read_to_string(&path).unwrap();
-        let start = readme.find(BEGIN).expect("README.md has the BEGIN GENERATED HELP marker") + BEGIN.len();
-        let end = readme.find(END).expect("README.md has the END GENERATED HELP marker");
         let want = format!(
             "```text\n{}\n\n{HOST_HELP}\n\n{}\n\n{PLAYER_HELP}\n```\n",
             lumencast_core::command::HELP,
             host::EDITOR_HELP
         );
-        if std::env::var("LUMENCAST_UPDATE_README").as_deref() == Ok("1") {
-            std::fs::write(&path, format!("{}{want}{}", &readme[..start], &readme[end..])).unwrap();
-            return;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for path in [root.join("README.md"), root.join("../../docs/guide/11-command-line.md")] {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let name = path.display();
+            let start = text.find(BEGIN).unwrap_or_else(|| panic!("{name} has no BEGIN GENERATED HELP marker"));
+            let start = start + BEGIN.len();
+            let end = text.find(END).unwrap_or_else(|| panic!("{name} has no END GENERATED HELP marker"));
+            if std::env::var("LUMENCAST_UPDATE_README").as_deref() == Ok("1") {
+                std::fs::write(&path, format!("{}{want}{}", &text[..start], &text[end..])).unwrap();
+                continue;
+            }
+            assert_eq!(
+                text[start..end],
+                want,
+                "the command reference in {name} is out of date: run LUMENCAST_UPDATE_README=1 cargo test -p lumencast-cli readme"
+            );
         }
-        assert_eq!(
-            readme[start..end],
-            want,
-            "README.md command reference is out of date: run LUMENCAST_UPDATE_README=1 cargo test -p lumencast-cli readme"
-        );
     }
 
     #[test]

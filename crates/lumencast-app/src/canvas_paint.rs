@@ -9,7 +9,6 @@ use lumencast_core::Shape;
 
 use crate::canvas::{Canvas, Drag, Frame, Look, CLOSE_RADIUS, GRAB_RADIUS, HANDLE_HOVER_RADIUS, HANDLE_RADIUS};
 use crate::guide_fx::Kind;
-use crate::hint::crosses_itself;
 use crate::icons;
 use crate::state::EditorState;
 use crate::testcard;
@@ -53,7 +52,8 @@ impl Canvas {
             if s.is_mask() {
                 crate::masks::paint_mask(painter, &pts);
             }
-            let folded = crosses_itself(s.shape.points());
+            // Folded and collapsed outlines are amber, as in the hint row and the projector guides.
+            let folded = s.shape.problem().is_some();
             if moving && selected && !s.locked {
                 fill(painter, &pts, ACCENT.gamma_multiply(0.18));
             }

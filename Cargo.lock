@@ -3214,6 +3214,7 @@ name = "lumencast-mcp"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "glam 0.30.10",
  "log",
  "lumencast-control",
  "lumencast-core",

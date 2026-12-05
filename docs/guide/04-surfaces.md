@@ -145,9 +145,13 @@ Surfaces are drawn in list order: lower rows first, so **later rows appear on to
 
 Where surfaces overlap, a surface on top covers the ones below it, scaled by its Brightness. To keep light off an object in front of a wall, use a [mask](#masks): masks are always drawn on top, whatever their place in the list.
 
-## Folded outlines
+## Folded and collapsed outlines
 
-If two edges of a surface cross (a "bow-tie" rectangle, or a folded shape), its outline turns amber, its points get an amber halo, and the hint says "This outline crosses itself. Move the highlighted point." Move the point that has crossed.
+If two edges of a surface cross (a "bow-tie" rectangle, or a folded shape), its outline turns amber, its points get an amber halo, and the hint says "This outline crosses itself, so part of it may not show. Move the highlighted point." Move the point that has crossed.
+
+If a surface's points end up on a line or on top of each other, it encloses almost no area and shows nothing. Its outline turns amber too, and the hint says "This outline has almost no area, so it shows nothing. Drag its points apart."
+
+The command line and agents are stricter: `points` and `add-surface` refuse an outline with almost no area (nothing is changed), and accept a folded one with a warning in the reply. `lumencast-cli validate` warns about both, and `validate --strict` fails on both. See [the command line](11-command-line.md#validate).
 
 ## Masks
 

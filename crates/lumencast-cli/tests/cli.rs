@@ -127,6 +127,29 @@ fn missing_displays_warn_and_fail_validate_strict() {
 }
 
 #[test]
+fn folded_outlines_warn_and_collapsed_ones_are_refused() {
+    let (path, p) = new_project("shapes", "1");
+    let o = run(&["exec", &p, "points 1 0 0 0 0 0 0 0 0"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).contains("almost no area") && stderr(&o).contains("nothing was saved"), "{}", stderr(&o));
+    assert!(run(&["validate", &p, "--strict"]).status.success());
+    let o = run(&["exec", &p, "points 1 0.1 0.1 0.4 0.4 0.4 0.1 0.1 0.4"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains("ok surface 1 (warning: the outline crosses itself"), "{}", stdout(&o));
+    assert!(stderr(&o).contains("warning: S1 'Surface 1': the outline crosses itself"), "{}", stderr(&o));
+    let o = run(&["validate", &p, "--strict"]);
+    assert_eq!(o.status.code(), Some(1), "--strict fails on a folded outline");
+    assert!(stderr(&o).contains("crosses itself"), "{}", stderr(&o));
+    // A collapsed outline written into the file by hand still loads, and --strict fails on it.
+    let text = std::fs::read_to_string(&path).unwrap();
+    let collapsed = text.replacen("(0.4, 0.4)", "(0.1, 0.1)", 1).replacen("(0.1, 0.4)", "(0.4, 0.1)", 1);
+    std::fs::write(&path, collapsed).unwrap();
+    let o = run(&["validate", &p, "--strict"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).contains("almost no area"), "{}", stderr(&o));
+}
+
+#[test]
 fn blackout_is_not_saved() {
     let (path, p) = new_project("blackout", "2");
     let o = run(&["exec", &p, "blackout on", "blackout on 2", "status"]);

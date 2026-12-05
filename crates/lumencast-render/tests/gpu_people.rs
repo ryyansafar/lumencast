@@ -293,3 +293,92 @@ fn an_aligned_silhouette_lands_where_the_alignment_says() {
     assert_eq!(mirrored, 0, "not at the mirrored picture position");
     assert!(lit_fraction(&r.rgba) < 0.2, "only the person lights up");
 }
+
+/// A person whose right forearm points up-right with its tip at `tip` (camera picture), seen by
+/// camera `key`.
+fn pointing(key: &str, tip: Vec2) -> CameraPeople {
+    use lumencast_core::people::RIGHT_ELBOW;
+    let mut k = [Keypoint::default(); KEYPOINTS];
+    // Forearm 0.1 tall; the tip is 0.7 of it past the wrist.
+    let wrist = tip - Vec2::new(0.0, -0.07);
+    k[RIGHT_ELBOW] = Keypoint::new(wrist.x, wrist.y + 0.1, 0.9);
+    k[RIGHT_WRIST] = Keypoint::new(wrist.x, wrist.y, 0.9);
+    let person = Person2D {
+        id: 1,
+        bbox: [Vec2::new(0.3, 0.1), Vec2::new(0.7, 0.95)],
+        keypoints: Some(k),
+        confidence: 0.9,
+        ..Default::default()
+    };
+    CameraPeople { key: Some(key.into()), aspect: 16.0 / 9.0, people: vec![person], ..Default::default() }
+}
+
+fn lit_near(run: &Run, at: Vec2, radius: f32) -> f32 {
+    let (w, h) = (run.size[0] as f32, run.size[1] as f32);
+    let mut lit = 0;
+    let mut all = 0;
+    for y in 0..run.size[1] {
+        for x in 0..run.size[0] {
+            let d = Vec2::new(x as f32 / w - at.x, (y as f32 / h - at.y) * h / w).length();
+            if d < radius {
+                all += 1;
+                let p = &run.rgba[((y * run.size[0] + x) * 4) as usize..][..3];
+                lit += usize::from(p.iter().any(|v| *v > 60));
+            }
+        }
+    }
+    lit as f32 / all.max(1) as f32
+}
+
+#[test]
+fn the_drawing_camera_paints_where_the_hand_is_on_the_wall_from_a_steep_angle() {
+    use glam::DVec2;
+    use lumencast_core::homography::{Homography, UNIT_SQUARE};
+    use lumencast_core::people_mask::{AlignPoint, CameraAlignment};
+    let Some((device, queue)) = device() else { return };
+    // The camera is far to the left: projector image → camera picture is a steep trapezoid.
+    let cam = [DVec2::new(0.10, 0.40), DVec2::new(0.90, 0.10), DVec2::new(0.92, 0.90), DVec2::new(0.12, 0.60)];
+    let to_camera = Homography::from_points(&UNIT_SQUARE, &cam).unwrap();
+    let mut p = project(&["source 1 drawing", "fx 1 brush 0.06", "fx 1 draw-camera Wall cam", "fx 1 cursor off"]);
+    let mut a = CameraAlignment::new(1, Some("Wall cam".into()));
+    a.points = UNIT_SQUARE
+        .iter()
+        .zip(cam)
+        .map(|(pr, c)| AlignPoint { camera: c.as_vec2(), projector: pr.as_vec2() })
+        .collect();
+    a.solve((960, 540)).unwrap();
+    p.space.alignments.push(a);
+    let target = Vec2::new(0.7, 0.3);
+    let tip = to_camera.apply(target.as_dvec2()).unwrap().as_vec2();
+    // Another camera sees someone holding still where the wall camera's picture would put the
+    // middle of the wall: they must not paint.
+    let elsewhere = Vec2::new(0.3, 0.7);
+    let frame = |t: f32, _: u64| PeopleFrame {
+        time: f64::from(t),
+        cameras: vec![pointing("Wall cam", tip), pointing("Other cam", elsewhere)],
+        ..Default::default()
+    };
+    let drawn = run(&device, &queue, &p, 1.0, frame);
+    save(&drawn, "drawing_camera.png");
+    assert!(lit_near(&drawn, target, 0.02) > 0.8, "painted at the hand: {}", lit_near(&drawn, target, 0.02));
+    let elsewhere_on_wall = to_camera.inverse().unwrap().apply(elsewhere.as_dvec2()).unwrap().as_vec2();
+    for spot in [elsewhere, elsewhere_on_wall, Vec2::new(0.2, 0.2)] {
+        assert!(lit_near(&drawn, spot, 0.03) < 0.01, "nothing painted at {spot}");
+    }
+    assert!(lit_fraction(&drawn.rgba) < 0.02, "one dot only: {}", lit_fraction(&drawn.rgba));
+    // With the cursor on, a hovering hand shows a magenta ring and paints nothing.
+    let p = project(&["source 1 drawing", "fx 1 draw-camera Wall cam"]);
+    let hover = run(&device, &queue, &p, 0.2, |t, _| PeopleFrame {
+        time: f64::from(t),
+        cameras: vec![pointing("Wall cam", Vec2::new(0.5, 0.5))],
+        ..Default::default()
+    });
+    save(&hover, "drawing_cursor.png");
+    // The cursor takes the colour furthest from both paint colours, never mistaken for paint.
+    use lumencast_render::people_draw::{cursor_colour, CURSOR_COLOURS};
+    let src = &p.projectors[0].surfaces[0].source;
+    let want = CURSOR_COLOURS[cursor_colour(src.color_a, src.color_b)].map(|c| c * 255.0);
+    let near = |px: &[u8]| (0..3).all(|i| (f32::from(px[i]) - want[i]).abs() < 50.0);
+    let ring = hover.rgba.chunks(4).filter(|px| near(px)).count();
+    assert!(ring > 50, "a cursor ring: {ring} px");
+}

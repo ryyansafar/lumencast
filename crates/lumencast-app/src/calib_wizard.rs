@@ -184,6 +184,7 @@ impl App {
             }
         }
         let Some(tap) = &mut w.tap else { return };
+        tap.source.share(self.pipeline_pose(&tap.camera));
         let pic = self.cameras.frame(Some(&tap.camera)).map(|f| Picture {
             width: f.width,
             height: f.height,

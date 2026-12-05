@@ -202,6 +202,15 @@ impl PeopleHub {
         self.workers.get(key)
     }
 
+    /// The pose model running on the camera `is_camera` picks out, if any, for the calibration
+    /// wizards' tap mode and live check (so one camera never runs two pose models).
+    pub fn shared_pose(&self, is_camera: impl Fn(Option<&str>) -> bool) -> Option<crate::tap_source::SharedPose> {
+        self.workers.iter().filter(|(k, _)| is_camera(k.as_deref())).find_map(|(_, w)| {
+            let p = w.pose.as_ref()?;
+            Some(crate::tap_source::SharedPose { status: p.status(), latest: p.latest() })
+        })
+    }
+
     /// Why a movie played as a camera cannot play, if it cannot.
     pub fn video_error(&self, key: &str) -> Option<String> {
         self.videos.get(key).and_then(|v| v.error.clone())

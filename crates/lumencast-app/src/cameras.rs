@@ -212,6 +212,13 @@ impl Cameras {
         }
     }
 
+    /// True if `a` and `b` name the same running camera (e.g. a name and `None`, the first
+    /// camera found, when that is the camera with that name).
+    pub fn same_device(&self, a: Option<&str>, b: Option<&str>) -> bool {
+        let Some(hub) = self.hub.as_ref() else { return false };
+        matches!((hub.get(a), hub.get(b)), (Some(x), Some(y)) if std::ptr::eq(x, y))
+    }
+
     /// The newest picture of the camera called `device`, if it is running.
     pub fn frame(&self, device: Option<&str>) -> Option<std::sync::Arc<lumencast_camera::Frame>> {
         self.hub.as_ref()?.get(device)?.latest_frame()

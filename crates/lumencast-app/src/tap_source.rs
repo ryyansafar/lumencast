@@ -7,8 +7,9 @@
 //! * Space / Capture: the newest candidate right away (the projector wizard), or a frozen
 //!   picture to click in (the camera wizard).
 //!
-//! The pose model here runs only while tap mode asks for it; when the people pipeline runs its
-//! own workers it can feed its keypoints through [`TapSource::feed`] instead.
+//! The pose model here runs only while tap mode asks for it, and only when the people pipeline
+//! does not already run one on the same camera: then its results are handed over each frame
+//! ([`TapSource::share`]) so one camera never runs two pose models.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -18,7 +19,7 @@ use glam::Vec2;
 use lumencast_camera::detect::Luma;
 use lumencast_camera::tags::{self, TagFinder};
 use lumencast_core::tap::DwellSet;
-use lumencast_pose::{PoseConfig, PoseFrame, PoseWorker, TrackedPose, TrackerConfig, WorkerStatus};
+use lumencast_pose::{PoseConfig, PoseFrame, PoseResult, PoseWorker, TrackedPose, TrackerConfig, WorkerStatus};
 
 use crate::theme::*;
 
@@ -44,6 +45,14 @@ pub enum TapBody {
     Hand,
     /// The feet standing on a floor target.
     Feet,
+}
+
+/// The people pipeline's pose model on the camera tap mode watches (it already runs one there).
+#[derive(Clone, Debug)]
+pub struct SharedPose {
+    pub status: WorkerStatus,
+    /// Its newest result (`None` while loading).
+    pub latest: Option<Arc<PoseResult>>,
 }
 
 /// Keys of the candidates, so the dwell tells joints and people apart.
@@ -94,6 +103,8 @@ pub struct TapSource {
     tags: Option<Result<TagFinder, String>>,
     tag_seen: u64,
     pose: Option<PoseWorker>,
+    /// The people pipeline's pose model on this camera this frame, used instead of `pose`.
+    shared: Option<SharedPose>,
     pose_submitted: u64,
     pose_frame: u64,
     dwell: DwellSet,
@@ -112,6 +123,7 @@ impl TapSource {
             tags: None,
             tag_seen: 0,
             pose: None,
+            shared: None,
             pose_submitted: 0,
             pose_frame: 0,
             dwell: DwellSet::default(),
@@ -123,6 +135,22 @@ impl TapSource {
     /// True if anything watches the pictures.
     pub fn watching(&self) -> bool {
         self.use_tag || self.use_pose
+    }
+
+    /// Hands over the people pipeline's pose model on this camera for this frame (`None`: it
+    /// runs none there, so tap mode starts its own when it needs one).
+    pub fn share(&mut self, shared: Option<SharedPose>) {
+        self.shared = shared;
+    }
+
+    /// The people the pose model sees right now, for the live check: tap mode's own (or the
+    /// people pipeline's, handed over) while finding hands or feet, else the people pipeline's
+    /// when it runs pose on this camera anyway. `None` when no pose model watches.
+    pub fn tracked(&self) -> Option<&[TrackedPose]> {
+        if self.use_pose {
+            return Some(&self.people);
+        }
+        self.shared.as_ref()?.latest.as_deref().map(|r| r.people.as_slice())
     }
 
     /// Looks at the newest picture; returns a point held still for a second.
@@ -157,40 +185,43 @@ impl TapSource {
         self.dwell.update(&self.candidates, now)
     }
 
-    /// Hands the picture to the pose model and reads its newest result; true if it is new.
+    /// Reads the newest pose result (the people pipeline's, else this source's own model, which
+    /// gets the picture); true if it is new.
     fn pose_tick(&mut self, pic: Option<&Picture>) -> bool {
-        let worker = self
-            .pose
-            .get_or_insert_with(|| PoseWorker::start("calibration", PoseConfig::default(), TrackerConfig::default()));
-        if let Some(p) = pic.filter(|p| p.counter != self.pose_submitted) {
-            self.pose_submitted = p.counter;
-            worker.submit(PoseFrame {
-                width: p.width,
-                height: p.height,
-                rgba: p.rgba.clone(),
-                counter: p.counter,
-                timestamp: Instant::now(),
-            });
-        }
-        let Some(result) = worker.latest().filter(|r| r.frame != self.pose_frame) else { return false };
+        let latest = match &self.shared {
+            Some(shared) => {
+                // The people pipeline already runs pose on this camera: no second model.
+                self.pose = None;
+                shared.latest.clone()
+            }
+            None => {
+                let worker = self.pose.get_or_insert_with(|| {
+                    PoseWorker::start("calibration", PoseConfig::default(), TrackerConfig::default())
+                });
+                if let Some(p) = pic.filter(|p| p.counter != self.pose_submitted) {
+                    self.pose_submitted = p.counter;
+                    worker.submit(PoseFrame {
+                        width: p.width,
+                        height: p.height,
+                        rgba: p.rgba.clone(),
+                        counter: p.counter,
+                        timestamp: Instant::now(),
+                    });
+                }
+                worker.latest()
+            }
+        };
+        let Some(result) = latest.filter(|r| r.frame != self.pose_frame) else { return false };
         self.pose_frame = result.frame;
         self.people = result.people.clone();
         self.feed(&pose_candidates(&self.people, self.body));
         true
     }
 
-    /// Replaces the pose candidates (from this source's model or the people pipeline).
+    /// Replaces the pose candidates (from this source's model or the people pipeline's).
     pub fn feed(&mut self, points: &[(u64, Vec2)]) {
         self.candidates.retain(|c| c.0 >= KEY_TAG);
         self.candidates.extend_from_slice(points);
-    }
-
-    /// Body points from the people pipeline for this picture; returns one held still for a
-    /// second.
-    pub fn offer(&mut self, points: &[(u64, Vec2)], now: f64) -> Option<Vec2> {
-        self.feed(points);
-        // A capture fires once; the point has to move away before it can fire again.
-        self.dwell.update(&self.candidates, now)
     }
 
     /// The candidate to take when Space / Capture is pressed.
@@ -205,11 +236,15 @@ impl TapSource {
 
     /// The pose model's state in words, when it is on.
     pub fn pose_status(&self) -> Option<String> {
-        let w = self.pose.as_ref()?;
-        Some(match w.status() {
+        let (status, whose) = match (&self.shared, &self.pose) {
+            (Some(s), _) if self.use_pose => (s.status.clone(), "the people pipeline's"),
+            (None, Some(w)) => (w.status(), "running"),
+            _ => return None,
+        };
+        Some(match status {
             WorkerStatus::Loading => "Loading the pose model…".into(),
             WorkerStatus::Ready { ms } => {
-                format!("Pose model running ({ms:.0} ms a picture), {} people", self.people.len())
+                format!("Pose model {whose} ({ms:.0} ms a picture), {} people", self.people.len())
             }
             WorkerStatus::Error(e) => format!("Pose model: {e} (scripts/fetch-models.sh downloads it)"),
         })
@@ -290,16 +325,46 @@ mod tests {
         assert!(pose_candidates(&[lost], TapBody::Feet).is_empty(), "predicted people don't tap");
     }
 
+    /// A people pipeline result for picture `frame` with these people.
+    fn shared(frame: u64, people: Vec<TrackedPose>) -> SharedPose {
+        SharedPose {
+            status: WorkerStatus::Ready { ms: 20.0 },
+            latest: Some(Arc::new(PoseResult {
+                frame,
+                timestamp: Instant::now(),
+                wall_time: std::time::SystemTime::now(),
+                width: 640,
+                height: 360,
+                inference_ms: 20.0,
+                detections: people.iter().map(|t| t.pose).collect(),
+                people,
+                dropped: 0,
+            })),
+        }
+    }
+
     #[test]
-    fn a_fed_point_held_still_is_captured_once() {
+    fn the_people_pipelines_pose_is_used_and_a_point_held_still_is_captured_once() {
         let mut s = TapSource::new(TapBody::Feet);
         assert_eq!(s.tick(None, 0.0), None, "nothing watched");
+        assert!(s.tracked().is_none(), "no pose model watches");
+        let p = person(9, Vec2::new(0.4, 0.4), 0.1, false);
         let at = Vec2::new(0.4, 0.6);
-        assert_eq!(s.offer(&[(9, at)], 0.0), None);
+        // The pipeline runs pose on this camera: the live check can follow people for free.
+        s.share(Some(shared(1, vec![p])));
+        assert_eq!(s.tracked().map(<[TrackedPose]>::len), Some(1));
+        s.use_pose = true;
+        assert_eq!(s.tick(None, 0.0), None);
+        assert!(s.pose.is_none() && s.shared.is_some(), "no second pose model on the same camera");
+        assert!(s.pose_status().unwrap().contains("people pipeline"));
         assert_eq!(s.capture_now(), Some(at), "Space takes the newest candidate");
-        assert_eq!(s.offer(&[(9, at + Vec2::splat(0.001))], 0.5), None);
-        let got = s.offer(&[(9, at)], 1.1).expect("held for a second");
+        assert_eq!(s.tick(None, 0.5), None, "the same result again is not new");
+        s.share(Some(shared(2, vec![p])));
+        assert_eq!(s.tick(None, 0.5), None);
+        s.share(Some(shared(3, vec![p])));
+        let got = s.tick(None, 1.1).expect("held for a second");
         assert!(got.distance(at) < 0.01);
-        assert_eq!(s.offer(&[(9, at)], 1.2), None, "captured once; it has to move away first");
+        s.share(Some(shared(4, vec![p])));
+        assert_eq!(s.tick(None, 1.2), None, "captured once; it has to move away first");
     }
 }

@@ -216,9 +216,9 @@ impl App {
         self.st.project.space.cameras.last().map(|c| c.camera.clone()).or_else(|| names.first().cloned())
     }
 
-    /// For the people pipeline: a room point (the primary person's feet or hand) the projectors
-    /// mark, so you can see the calibration is right ("the marker sits under your feet").
-    #[allow(dead_code)]
+    /// A room point (the feet of the person the pose model follows, or a click on them) the
+    /// projectors mark, so you can see the calibration is right ("the marker sits under your
+    /// feet").
     pub(crate) fn set_check_marker(&mut self, room: Option<Vec3>) {
         self.space.check_marker = room;
     }

@@ -11,9 +11,11 @@
 //!
 //! Tap mode marks a picture point without a mouse at the camera: Space (or Capture) freezes the
 //! picture 3 s later (a chime), and you click your hand or foot in it; a printed AprilTag held
-//! still on the spot for a second is captured by itself; the people pipeline can feed pose
-//! keypoints the same way (`App::feed_tap_points`). The live check draws the room's floor grid
-//! and main wall into the picture, and a click on your feet makes every projector mark that spot.
+//! still on the spot for a second is captured by itself; when the people pipeline already runs a
+//! pose model on the camera, tap mode uses its results instead of starting a second one
+//! (`App::pipeline_pose`). The live check draws the room's floor grid and main wall into the
+//! picture, and a click on your feet (or the feet the pose model sees) makes every projector
+//! mark that spot.
 
 use eframe::egui;
 use glam::{DVec2, Quat, Vec2, Vec3};
@@ -28,7 +30,7 @@ use lumencast_render::guides::Guide;
 use crate::app::App;
 use crate::space_ui::{chime, target_guides, SpaceTool, Target};
 pub use crate::tap_source::Picture;
-use crate::tap_source::{primary_feet, TapBody, TapSource};
+use crate::tap_source::{primary_feet, SharedPose, TapBody, TapSource};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -192,17 +194,11 @@ impl App {
         }
     }
 
-    /// For the people pipeline: candidate points this frame in the calibrating camera's picture
-    /// (normalised, as the camera sees it), keyed by person and joint (a raised wrist, the
-    /// feet). One held still for a second is captured as a tap.
-    #[allow(dead_code)]
-    pub(crate) fn feed_tap_points(&mut self, points: &[(u64, Vec2)]) {
-        let now = self.now;
-        if let Some(SpaceTool::Camera(w)) = &mut self.space.tool {
-            if let Some(uv) = w.tap.offer(points, now).filter(|_| !w.check) {
-                w.mark(uv);
-            }
-        }
+    /// The people pipeline's pose model on `camera`, when it runs one there (the camera by
+    /// name, or "the first camera found" when that is the same device), so tap mode and the
+    /// live check use it instead of starting a second pose model on the same camera.
+    pub(crate) fn pipeline_pose(&self, camera: &str) -> Option<SharedPose> {
+        self.people.shared_pose(|key| key == Some(camera) || self.cameras.same_device(key, Some(camera)))
     }
 
     /// Once a frame: the countdown, the tag watcher and the projected-dots sequence.
@@ -216,16 +212,18 @@ impl App {
                 self.st.status = "Picture frozen: click your hand or foot in it".into();
             }
         }
+        w.tap.share(self.pipeline_pose(&w.camera));
         if w.frozen.is_none() {
             if let Some(uv) = w.tap.tick(pic.as_ref(), self.now).filter(|_| !w.check) {
                 w.mark(uv);
             }
         }
         // The live check follows the person the pose model sees (their feet on the floor).
-        if w.check && w.tap.use_pose {
+        if w.check {
             let cal = self.st.project.space.camera(&w.camera);
-            if let Some(room) = primary_feet(&w.tap.people).and_then(|uv| cal?.floor_point(uv)) {
-                self.space.check_marker = Some(room);
+            let feet = w.tap.tracked().and_then(primary_feet);
+            if let Some(room) = feet.and_then(|uv| cal?.floor_point(uv)) {
+                self.set_check_marker(Some(room));
             }
         }
         let Some(a) = &mut w.auto else { return };

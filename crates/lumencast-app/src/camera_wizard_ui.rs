@@ -250,7 +250,7 @@ impl App {
             }
         });
         w.tap.ui(ui, self.now, w.method == Method::Match);
-        if w.check && w.tap.use_pose {
+        if w.check && w.tap.tracked().is_some() {
             ui.label(
                 RichText::new("The marker follows the feet of the person nearest the camera.").small().color(TEXT_2),
             );

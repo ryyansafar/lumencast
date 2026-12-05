@@ -10,6 +10,11 @@ struct CrossfadeU {
     b: vec4<f32>,
     // x = mix (0 = a, 1 = b)
     mix: vec4<f32>,
+    // Soft edges, see soft_edge.wgsl (appended).
+    soft: vec4<f32>,
+    scale: vec4<f32>,
+    edges: array<vec4<f32>, 256>,
+    corners: array<vec4<f32>, 512>,
 };
 
 @group(0) @binding(0) var<uniform> u: CrossfadeU;
@@ -48,5 +53,5 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     let alpha = wa + wb;
     if alpha <= 1e-5 { discard; }
     let rgb = (sample_layer(tex_a, c, u.a) * wa + sample_layer(tex_b, c, u.b) * wb) / alpha;
-    return vec4<f32>(rgb, alpha);
+    return vec4<f32>(rgb, alpha * soft_level(in.uv));
 }

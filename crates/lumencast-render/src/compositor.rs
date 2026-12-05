@@ -8,7 +8,8 @@
 //! blending. Masks come last, whatever the list order, as pure black. The surface pass uses 4x
 //! MSAA (resolved into the output) so slanted surface edges are smooth, not stair-stepped.
 //! A surface in a cue crossfade also renders its incoming look and is drawn mixing both (see
-//! [`crate::crossfade`]).
+//! [`crate::crossfade`]). Soft edges fade a surface towards its outline in the surface shader
+//! ([`crate::soft_edge`]); a projector's edge fade is drawn last ([`crate::edge_fade`]).
 
 use std::collections::HashMap;
 
@@ -17,9 +18,11 @@ use lumencast_core::surface::SCALE_MIN;
 use lumencast_core::{Pattern, Projector, ReactTarget, SourceKind, Surface};
 
 use crate::crossfade::{CrossfadePass, CrossfadeUniform, Crossfades};
+use crate::edge_fade::EdgeFadePass;
 use crate::geometry::{output_to_content, triangulate};
 use crate::gpu::{self, DepthMode, PipelineDesc, RenderTarget, COLOR_FORMAT};
 use crate::media::{ImageStatus, LiveInputs, Media};
+use crate::soft_edge::{reference_size, SoftCache, SoftUniform};
 use crate::trompe::{SceneLook, ScenePass, SceneUniform};
 
 pub const CONTENT_SIZE: [u32; 2] = [1024, 576];
@@ -48,6 +51,7 @@ struct GenUniform {
 struct SurfaceUniform {
     inv_h: [[f32; 4]; 4],
     params: [f32; 4],
+    soft: SoftUniform,
 }
 
 #[repr(C)]
@@ -83,6 +87,8 @@ struct SurfaceGpu {
     media_bind: Option<(u64, wgpu::BindGroup)>,
     vertices: wgpu::Buffer,
     vertex_count: u32,
+    /// Soft edges as the shader needs them (rebuilt when the outline or settings change).
+    soft: SoftCache,
     /// A mask's triangles with their opacity (made the first time the surface is a mask).
     mask_vertices: Option<wgpu::Buffer>,
     scene_uniform: wgpu::Buffer,
@@ -125,6 +131,8 @@ pub struct Compositor {
     /// Masks: black with a per-vertex opacity (Feather), in the same pass after the content.
     mask_pipeline: wgpu::RenderPipeline,
     crossfade: CrossfadePass,
+    /// Projector edge fades, drawn last in each projector's pass.
+    edge_fade: EdgeFadePass,
     surfaces: HashMap<u32, SurfaceGpu>,
     /// Incoming looks of surfaces in a crossfade.
     layers: HashMap<u32, LayerGpu>,
@@ -171,7 +179,7 @@ impl Compositor {
         let msaa_ok =
             COLOR_FORMAT.guaranteed_format_features(device.features()).flags.sample_count_supported(MSAA_SAMPLES);
         let samples = if msaa_ok { MSAA_SAMPLES } else { 1 };
-        let surf_module = device.create_shader_module(wgpu::include_wgsl!("shaders/surface.wgsl"));
+        let surf_module = crate::soft_edge::shader_module(device, "surface", include_str!("shaders/surface.wgsl"));
         let surf_layout = gpu::bind_layout(device, true);
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: 8,
@@ -237,6 +245,7 @@ impl Compositor {
             },
             surf_pipeline,
             crossfade: CrossfadePass::new(device, vertex_layout, samples),
+            edge_fade: EdgeFadePass::new(device, samples),
             surfaces: HashMap::new(),
             layers: HashMap::new(),
             samples,
@@ -310,6 +319,7 @@ impl Compositor {
     /// Drops the multisampled textures of projectors that no longer exist.
     pub fn retain_projectors(&mut self, alive: impl Fn(u32) -> bool) {
         self.msaa.retain(|id, _| alive(*id));
+        self.edge_fade.retain(alive);
     }
 
     /// Renders one projector's surfaces into its output texture.
@@ -346,7 +356,7 @@ impl Compositor {
             }
             let (brightness, mirror) =
                 self.passes.draw_content(device, queue, enc, &mut self.media, g, s, aspect, info);
-            write_surface(queue, g, s, brightness, mirror);
+            write_surface(queue, g, s, (brightness, mirror), aspect);
             let Some(xf) = incoming(s) else { continue };
             let layer = self.layers.entry(s.id).or_insert_with(|| LayerGpu {
                 gpu: self.passes.make_surface_gpu(device),
@@ -364,6 +374,7 @@ impl Compositor {
                 a: [alpha(s), brightness.clamp(0.0, 1.0), flag(mirror), 0.0],
                 b: [alpha(b), b_brightness.clamp(0.0, 1.0), flag(b_mirror), 0.0],
                 mix: [xf.mix, 0.0, 0.0, 0.0],
+                soft: g.soft.get(s, reference_size(aspect)),
             };
             queue.write_buffer(&layer.uniform, 0, bytemuck::bytes_of(&u));
             let sampler = &self.passes.sampler;
@@ -376,6 +387,7 @@ impl Compositor {
             let view = gpu::msaa_view(device, output.size, self.samples);
             self.msaa.insert(projector.id, (output.size, view));
         }
+        let fade = self.edge_fade.prepare(device, queue, projector);
         let mut pass = match self.msaa.get(&projector.id).filter(|_| self.samples > 1) {
             Some((_, msaa)) => gpu::begin_resolve_pass(enc, msaa, &output.view, wgpu::Color::BLACK),
             None => gpu::begin_pass(enc, &output.view, None, Some(wgpu::Color::BLACK)),
@@ -403,6 +415,9 @@ impl Compositor {
                 _ => pass.set_vertex_buffer(0, g.vertices.slice(..)),
             }
             pass.draw(0..g.vertex_count, 0..1);
+        }
+        if fade {
+            self.edge_fade.draw(&mut pass, projector.id);
         }
     }
 }
@@ -434,6 +449,7 @@ impl Passes {
             media_bind: None,
             vertices,
             vertex_count: 0,
+            soft: SoftCache::default(),
             mask_vertices: None,
             scene_uniform,
             scene_bind,
@@ -715,13 +731,16 @@ fn write_mask(device: &wgpu::Device, queue: &wgpu::Queue, g: &mut SurfaceGpu, s:
     g.vertex_count = mesh.len() as u32;
 }
 
-fn write_surface(queue: &wgpu::Queue, g: &mut SurfaceGpu, s: &Surface, brightness: f32, mirror: bool) {
+/// Writes a surface's uniforms (`look` = brightness and mirror; `aspect` measures soft edges)
+/// and triangles.
+fn write_surface(queue: &wgpu::Queue, g: &mut SurfaceGpu, s: &Surface, (brightness, mirror): (f32, bool), aspect: f32) {
     // A degenerate shape gets a zero matrix, which the shader discards entirely.
     let inv_h = output_to_content(&s.shape).map_or([[0.0; 4]; 4], |h| h.to_gpu());
     // A mask is opaque black: its content times a brightness of 0.
     let (opacity, brightness) = if s.is_mask() { (1.0, 0.0) } else { (s.opacity, brightness) };
     let params = [opacity.clamp(0.0, 1.0), brightness.clamp(0.0, 1.0), f32::from(u8::from(mirror)), 0.0];
-    queue.write_buffer(&g.surf_uniform, 0, bytemuck::bytes_of(&SurfaceUniform { inv_h, params }));
+    let soft = g.soft.get(s, reference_size(aspect));
+    queue.write_buffer(&g.surf_uniform, 0, bytemuck::bytes_of(&SurfaceUniform { inv_h, params, soft }));
 
     let mut tris = triangulate(s.shape.points());
     tris.truncate(MAX_VERTS - MAX_VERTS % 3);

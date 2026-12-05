@@ -5,6 +5,7 @@ pub mod bvh;
 pub mod compositor;
 pub mod crossfade;
 pub mod displays;
+mod edge_fade;
 pub mod engine;
 pub mod geometry;
 pub mod gpu;
@@ -25,6 +26,7 @@ pub mod scan_fixture;
 mod scan_gpu;
 pub mod scene;
 pub mod snapshot;
+pub mod soft_edge;
 pub mod trompe;
 pub mod video;
 

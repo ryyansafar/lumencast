@@ -100,8 +100,12 @@ impl PhoneCamera {
         Some(url(self.ip.unwrap_or_else(local_ip), server.addr.port()))
     }
 
-    /// Phones that started sending since the last call and were not seen before.
+    /// Phones that started sending since the last call and were not seen before (none while
+    /// the server is off).
     fn newly_sending(&mut self) -> Vec<PhoneSender> {
+        if !self.running() {
+            return Vec::new();
+        }
         let fresh: Vec<PhoneSender> =
             phone_senders().into_iter().filter(|s| s.sending() && !self.seen.contains(&s.name)).collect();
         self.seen.extend(fresh.iter().map(|s| s.name.clone()));
@@ -109,16 +113,13 @@ impl PhoneCamera {
     }
 
     /// One line for `status` and `people`: `phone camera on (https://…:9103/camera), 1 phone
-    /// sending: Stage left`, or `None` while it is off and no phone ever sent.
+    /// sending: Stage left`, or `None` while it is off.
     pub fn describe(&self) -> Option<String> {
+        let url = self.url()?;
         let senders = phone_senders();
         let sending: Vec<&str> = senders.iter().filter(|s| s.sending()).map(|s| s.name.as_str()).collect();
         let stopped: Vec<&str> = senders.iter().filter(|s| !s.sending()).map(|s| s.name.as_str()).collect();
-        let mut line = match self.url() {
-            Some(url) => format!("phone camera on ({url})"),
-            None if senders.is_empty() => return None,
-            None => "phone camera off".to_string(),
-        };
+        let mut line = format!("phone camera on ({url})");
         match sending.len() {
             0 => line.push_str(", no phone sending"),
             1 => line.push_str(&format!(", 1 phone sending: {}", sending[0])),
@@ -167,10 +168,9 @@ impl App {
             }
         }
         let pc = &self.remote.phone_camera;
-        match (pc.describe(), pc.running()) {
-            (Some(line), true) => format!("{line}; PIN {}", self.prefs.phone_pin),
-            (Some(line), false) => line,
-            (None, _) => "phone camera off".into(),
+        match pc.describe() {
+            Some(line) => format!("{line}; PIN {}", self.prefs.phone_pin),
+            None => "phone camera off".into(),
         }
     }
 
@@ -205,7 +205,8 @@ impl App {
                     }
                 }
             }
-            for s in phone_senders() {
+            let senders = if self.remote.phone_camera.running() { phone_senders() } else { Vec::new() };
+            for s in senders {
                 let (text, color) = if s.sending() {
                     (format!("{}: sending", s.name), LIVE)
                 } else {

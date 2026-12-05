@@ -205,7 +205,9 @@ impl Cameras {
     pub fn device_names(&mut self) -> Vec<String> {
         let mut names: Vec<String> =
             self.hub().map(|h| h.devices().into_iter().map(|d: DeviceInfo| d.name).collect()).unwrap_or_default();
-        names.extend(lumencast_camera::phone_senders().into_iter().map(|s| lumencast_camera::phone_key(&s.name)));
+        if !self.offline {
+            names.extend(lumencast_camera::phone_senders().into_iter().map(|s| lumencast_camera::phone_key(&s.name)));
+        }
         names
     }
 

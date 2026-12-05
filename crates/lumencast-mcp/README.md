@@ -126,6 +126,12 @@ with `run_command` `role 2 mask`) and `world` (`size`: `null` or `[width, height
 Camera access is always granted by a person in the editor (or when the player starts); an agent
 can switch a surface to a camera, but it shows a dim test card until access is granted.
 
+Phones as cameras: `run_command` `phone-camera on` turns on the editor's phone camera page and
+replies with its address and PIN (a person scans the QR code in Cameras ▸ Add phone camera and
+taps Start camera on the phone); `phone-camera` alone lists the phones sending, and `list_people`
+and `status` mention them too. A phone sending under the name `Stage left` is the camera
+`phone:Stage left` in every tool that takes a `camera`.
+
 ## Example prompts
 
 - "Map the left window of the facade and make it pulse blue."
@@ -137,6 +143,7 @@ can switch a surface to a camera, but it shows a dim test card until access is g
 - "Show /Users/me/show/poster.png on the wall surface."
 - "Put the webcam on surface 2, mirrored, and make surface 1 pulse brighter when people move."
 - "Black out everything."
+- "Turn on the phone camera and put the phone's picture on surface 3."
 
 A typical agent loop is: `list` → `add_surface` / `set_points` → `set_look` →
 `render_snapshot` → adjust the points → `render_snapshot` again.

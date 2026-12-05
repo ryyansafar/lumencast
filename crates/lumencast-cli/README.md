@@ -255,6 +255,9 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                auto uses it when there is one)
   clear <surface>              wipe a Drawable wall (live)
   people                       list the people the cameras see (live)
+  phone-camera [on|off]        the phone camera page: phones send their camera to
+                               Lumencast over Wi-Fi (live; alone: its address,
+                               PIN and the phones sending)
   learn-background [camera]    learn the empty room now (live)
   tracking [camera] on|off     follow people in that camera's picture
   pose [camera] on|off         body keypoints (heads, hands, feet) for that camera

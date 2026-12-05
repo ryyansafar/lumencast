@@ -54,15 +54,30 @@ pub struct MeshData {
 }
 
 impl MeshData {
-    /// Floor (y = 0), back wall (z = -3), left wall (x = -4) and a 1 m box. Units: metres.
+    /// Floor (y = 0), back wall (z = -3) and left wall (x = -4). Units: metres. Objects the
+    /// project has (its box) are added with [`Self::add_box`].
     pub fn room() -> Self {
         let mut m = Self::default();
         let wall = [0.85, 0.85, 0.82];
         m.quad(Vec3::new(-4.0, 0.0, 3.0), Vec3::X * 8.0, Vec3::NEG_Z * 6.0, Vec3::Y, [0.55; 3]);
         m.quad(Vec3::new(-4.0, 0.0, -3.0), Vec3::X * 8.0, Vec3::Y * 3.5, Vec3::Z, wall);
         m.quad(Vec3::new(-4.0, 0.0, 3.0), Vec3::NEG_Z * 6.0, Vec3::Y * 3.5, Vec3::X, wall);
-        m.cuboid(Vec3::new(0.9, 0.5, -1.6), Vec3::splat(0.5), [0.9; 3]);
         m
+    }
+
+    /// The room with the project's box, if it has one.
+    pub fn room_with(room_box: Option<&lumencast_core::project::RoomBox>) -> Self {
+        let mut m = Self::room();
+        if let Some(b) = room_box {
+            m.add_box(b);
+        }
+        m
+    }
+
+    /// A box standing on the floor: six faces, each once, each on its own plane.
+    pub fn add_box(&mut self, b: &lumencast_core::project::RoomBox) {
+        let (lo, hi) = b.world_bounds();
+        self.cuboid((lo + hi) * 0.5, (hi - lo) * 0.5, [0.9; 3]);
     }
 
     fn quad(&mut self, corner: Vec3, u: Vec3, v: Vec3, n: Vec3, color: [f32; 3]) {
@@ -163,5 +178,44 @@ impl GpuMesh {
             indices: buffer("scene indices", bytemuck::cast_slice(&data.indices), wgpu::BufferUsages::INDEX),
             count: data.indices.len() as u32,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumencast_core::project::RoomBox;
+
+    #[test]
+    fn the_room_has_only_the_box_the_project_has_with_each_face_once_on_its_plane() {
+        let walls = MeshData::room();
+        assert_eq!(walls.vertices.len(), 12, "floor and two walls, no box of its own");
+        let b = RoomBox { x: -0.5, z: 2.0, size: [1.2, 0.8, 0.6] };
+        let m = MeshData::room_with(Some(&b));
+        let faces = &m.vertices[12..];
+        assert_eq!(faces.len(), 24, "six faces, four corners each");
+        let (lo, hi) = b.world_bounds();
+        assert!((lo - Vec3::new(-1.1, 0.0, -1.3)).length() < 1e-6 && (hi - Vec3::new(0.1, 0.8, -0.7)).length() < 1e-6);
+        let centre = (lo + hi) * 0.5;
+        for face in faces.chunks(4) {
+            let n = Vec3::from(face[0].normal);
+            let axis = n.abs().max_position();
+            let plane = if n[axis] > 0.0 { hi[axis] } else { lo[axis] };
+            for v in face {
+                assert!((v.pos[axis] - plane).abs() < 1e-6, "every corner on the face's own plane");
+            }
+            let mid = face.iter().map(|v| Vec3::from(v.pos)).sum::<Vec3>() / 4.0;
+            assert!((mid - centre).dot(n) > 0.0, "the normal points out of the box");
+        }
+        let mut planes: Vec<(usize, bool)> = faces
+            .chunks(4)
+            .map(|f| {
+                let n = Vec3::from(f[0].normal);
+                (n.abs().max_position(), n.max_element() > 0.0)
+            })
+            .collect();
+        planes.sort();
+        planes.dedup();
+        assert_eq!(planes.len(), 6, "no face drawn twice");
     }
 }

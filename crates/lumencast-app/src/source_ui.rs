@@ -169,8 +169,27 @@ fn camera_combo(ui: &mut egui::Ui, salt: (&str, u32), device: &mut Option<String
     });
 }
 
-/// One line about the camera, in the wording of the design spec, with its one action.
+/// One line about the camera, in the wording of the design spec, with its one action. A new
+/// problem scrolls the panel so its message and buttons are in full view.
 fn camera_state_line(ui: &mut egui::Ui, cameras: &mut Cameras, device: Option<&str>) {
+    let state = cameras.state(device);
+    let key = format!("{state:?}");
+    let seen_id = ui.scope_id().with(("camera-state-seen", device));
+    let fresh = ui.data_mut(|d| {
+        let seen = d.get_temp_mut_or_default::<String>(seen_id);
+        let fresh = *seen != key;
+        *seen = key;
+        fresh
+    });
+    let top = ui.cursor().top();
+    camera_state_body(ui, cameras, state);
+    let shown = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.min_rect().bottom());
+    if fresh && shown.height() > 1.0 {
+        ui.scroll_to_rect(shown, Some(egui::Align::Max));
+    }
+}
+
+fn camera_state_body(ui: &mut egui::Ui, cameras: &mut Cameras, state: CameraState) {
     let (warn, error) = (ui.visuals().warn_fg_color, ui.visuals().error_fg_color);
     let settings_button = |ui: &mut egui::Ui| {
         if ui.button("Open system settings").clicked() {
@@ -179,7 +198,7 @@ fn camera_state_line(ui: &mut egui::Ui, cameras: &mut Cameras, device: Option<&s
             }
         }
     };
-    match cameras.state(device) {
+    match state {
         CameraState::NeedsAccess => {
             ui.label("Lumencast needs to use the camera.");
             if ui.button("Allow camera").clicked() {
@@ -229,9 +248,10 @@ pub fn camera_controls(ui: &mut egui::Ui, s: &mut Surface, env: &mut SourceEnv) 
         ui.label("Camera");
         camera_combo(ui, ("camera-device", s.id), device, &names);
     });
+    // The camera's state (and its buttons) right under the camera it is about.
+    let name = device.clone();
+    camera_state_line(ui, env.cameras, name.as_deref());
     ui.checkbox(mirror, "Mirror").on_hover_text("Flip the picture left to right, like a mirror");
-    let device = device.clone();
-    camera_state_line(ui, env.cameras, device.as_deref());
 }
 
 /// "React to movement": the switch, and when on the camera, meter, sensitivity and target.

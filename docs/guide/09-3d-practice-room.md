@@ -12,9 +12,15 @@ Contents: [Practising without a projector](#practising-without-a-projector) · [
 
 1. On the first-run screen, choose **This screen**, or in a projector's output popover choose **Preview window (this screen)** or **3D room only**.
 2. Draw surfaces in the **Map** view as usual.
-3. Switch to **Room** to see them on the walls and a box in a virtual room.
+3. Switch to **Room** to see them on the walls of a virtual room.
 
 With **3D room only**, the projector has no window at all and only shows in the room.
+
+## A box in the room
+
+The room only has the objects your project has. The "Boxes and wall" sample has a box for its box faces; other projects start with an empty room. With nothing selected in the Room view, the panel's **Box in the room** section has **Add a box**, and for a project with a box: **Left / right**, **From the wall** (from the back wall to the box's middle), **Width**, **Height**, **Depth** (metres) and **Remove box**. The box is saved with the project.
+
+Light is blocked by the box like by a real one: what lands on the box does not also appear on the wall behind it, so a face that does not land on the box shows where it really goes.
 
 ## Moving around the room
 

@@ -116,11 +116,56 @@ pub struct RoomConfig {
     pub ambient: f32,
     #[serde(default)]
     pub model_path: Option<String>,
+    /// A box standing in the 3D room (an object to map onto). Only projects that have one show
+    /// one; older files have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_box: Option<RoomBox>,
 }
 
 impl Default for RoomConfig {
     fn default() -> Self {
-        Self { ambient: 0.08, model_path: None }
+        Self { ambient: 0.08, model_path: None, room_box: None }
+    }
+}
+
+/// A box on the floor of the 3D room, in the room view's metres: `x` left / right of the room's
+/// middle, `z` the distance of its centre from the back wall; `size` is width, height, depth.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RoomBox {
+    pub x: f32,
+    pub z: f32,
+    pub size: [f32; 3],
+}
+
+/// Box sizes and positions the Room panel and files accept, in metres.
+pub const ROOM_BOX_SIZE: (f32, f32) = (0.1, 3.0);
+pub const ROOM_BOX_X: (f32, f32) = (-3.5, 3.5);
+pub const ROOM_BOX_Z: (f32, f32) = (0.1, 5.5);
+
+impl Default for RoomBox {
+    /// A 1 m cube 1.4 m out from the back wall, a little right of the middle.
+    fn default() -> Self {
+        Self { x: 0.9, z: 1.4, size: [1.0; 3] }
+    }
+}
+
+impl RoomBox {
+    /// The box's corners with the lowest and the highest coordinates, in the 3D room's world
+    /// frame (the back wall is at z = -3).
+    pub fn world_bounds(&self) -> (glam::Vec3, glam::Vec3) {
+        let [w, h, d] = self.size;
+        let centre = glam::Vec3::new(self.x, h * 0.5, -3.0 + self.z);
+        let half = glam::Vec3::new(w, h, d) * 0.5;
+        (centre - half, centre + half)
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        check_range("room box left / right (m)", self.x, ROOM_BOX_X.0, ROOM_BOX_X.1)?;
+        check_range("room box distance from the wall (m)", self.z, ROOM_BOX_Z.0, ROOM_BOX_Z.1)?;
+        for v in self.size {
+            check_range("room box size (m)", v, ROOM_BOX_SIZE.0, ROOM_BOX_SIZE.1)?;
+        }
+        Ok(())
     }
 }
 
@@ -351,6 +396,9 @@ impl Project {
                 s.mask_edge.check(&format!("surface {}", s.id)).map_err(CoreError::Invalid)?;
                 s.source.kind.check(&format!("surface {}", s.id)).map_err(CoreError::Invalid)?;
             }
+        }
+        if let Some(b) = &self.room.room_box {
+            b.check().map_err(CoreError::Invalid)?;
         }
         self.people.check().map_err(CoreError::Invalid)?;
         self.cues.validate().map_err(CoreError::Invalid)

@@ -22,10 +22,13 @@ pub fn empty(name: &str) -> Project {
     p
 }
 
-/// "Boxes and wall": one wall quad showing the test card and two box faces (the default 3D room
-/// already contains a box), so the first-light path has something to fit straight away.
+/// "Boxes and wall": one wall quad showing the test card and two box faces, with the box itself
+/// standing in the 3D room, so the first-light path has something to fit straight away.
 pub fn boxes_and_wall() -> Project {
     let mut p = empty("Boxes and wall");
+    // Where the "Box front" quad lands from the default projector: its front face 0.75 m out
+    // from the wall, 1 m wide and 0.84 m tall.
+    p.room.room_box = Some(crate::project::RoomBox { x: 1.24, z: 0.45, size: [1.0, 0.84, 0.6] });
     let pid = p.projectors[0].id;
     let v = Vec2::new;
     let quads = [

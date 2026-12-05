@@ -7,6 +7,7 @@ use std::sync::mpsc::Receiver;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat3, Mat4, Vec2, Vec3};
+use lumencast_core::project::RoomBox;
 use lumencast_core::space::ScanRef;
 use lumencast_core::{Project, Projector, RoomConfig};
 
@@ -60,6 +61,10 @@ struct SceneUniform {
     proj_vp: [[f32; 4]; 4],
     proj_pos: [f32; 4],
     params: [f32; 4],
+    /// The room's box (xyz min, w = 1 when there is one) and max: it throws a shadow, so light
+    /// that lands on it never also reaches the wall behind it.
+    box_min: [f32; 4],
+    box_max: [f32; 4],
 }
 
 struct ProjectorGpu {
@@ -120,7 +125,7 @@ pub struct Playground {
     pub target: RenderTarget,
     /// Projector whose frustum is highlighted.
     pub selected_projector: Option<u32>,
-    loaded_model: Option<Option<String>>,
+    loaded_model: Option<(Option<String>, Option<RoomBox>)>,
     cpu_mesh: MeshData,
     mesh: GpuMesh,
     lines: wgpu::Buffer,
@@ -354,11 +359,12 @@ impl Playground {
 
     /// Loads the room's 3D model if it changed. Returns a status message on change.
     pub fn sync_model(&mut self, device: &wgpu::Device, room: &RoomConfig) -> Option<Result<String, String>> {
-        if self.loaded_model.as_ref() == Some(&room.model_path) {
+        let wanted = (room.model_path.clone(), room.room_box);
+        if self.loaded_model.as_ref() == Some(&wanted) {
             return None;
         }
-        self.loaded_model = Some(room.model_path.clone());
-        let mut data = MeshData::room();
+        self.loaded_model = Some(wanted);
+        let mut data = MeshData::room_with(room.room_box.as_ref());
         let result = match room.model_path.as_deref() {
             None => Ok("Room only".to_string()),
             Some(path) => data.append_glb(path).map(|t| format!("Loaded {t} triangles")),
@@ -453,12 +459,21 @@ impl Playground {
         for (i, p) in project.projectors.iter().enumerate() {
             let Some(g) = self.projectors.get(&p.id) else { continue };
             let model = ProjectorModel { placement: &p.placement, aspect: p.aspect() };
+            let (box_min, box_max) = match &project.room.room_box {
+                Some(b) => {
+                    let (lo, hi) = b.world_bounds();
+                    (lo.extend(1.0), hi.extend(0.0))
+                }
+                None => (glam::Vec4::ZERO, glam::Vec4::ZERO),
+            };
             let u = SceneUniform {
                 cam_vp,
                 proj_vp: model.view_proj().to_cols_array_2d(),
                 proj_pos: model.pos().extend(p.placement.brightness).to_array(),
                 // Only the first pass adds the room's ambient light (and the scan's own light).
                 params: [if i == 0 { project.room.ambient } else { 0.0 }, 3.0, if i == 0 { 1.0 } else { 0.0 }, 0.0],
+                box_min: box_min.to_array(),
+                box_max: box_max.to_array(),
             };
             queue.write_buffer(&g.uniform, 0, bytemuck::bytes_of(&u));
         }

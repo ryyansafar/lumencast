@@ -6,7 +6,22 @@ struct Scene {
     proj_vp: mat4x4<f32>,
     proj_pos: vec4<f32>, // xyz = projector position, w = brightness
     params: vec4<f32>,   // x = ambient, y = falloff reference distance (full brightness)
+    box_min: vec4<f32>,  // the room's box: xyz min corner, w = 1 when there is a box
+    box_max: vec4<f32>,
 };
+
+// True if the segment from `p` to the projector at `q` passes through the room's box (slab
+// test), so `p` is in its shadow. Points on the box's own faces start just off them.
+fn in_box_shadow(p: vec3<f32>, q: vec3<f32>) -> bool {
+    if u.box_min.w < 0.5 { return false; }
+    let d = q - p;
+    let inv = 1.0 / select(d, vec3<f32>(1e-6), abs(d) < vec3<f32>(1e-6));
+    let t0 = (u.box_min.xyz - p) * inv;
+    let t1 = (u.box_max.xyz - p) * inv;
+    let near = max(max(min(t0.x, t1.x), min(t0.y, t1.y)), min(t0.z, t1.z));
+    let far = min(min(max(t0.x, t1.x), max(t0.y, t1.y)), max(t0.z, t1.z));
+    return near < far && far > 1e-3 && near < 1.0 && near > 1e-3;
+}
 
 @group(0) @binding(0) var<uniform> u: Scene;
 @group(0) @binding(1) var projected: texture_2d<f32>;
@@ -49,7 +64,7 @@ fn fs_scene(in: VOut) -> @location(0) vec4<f32> {
         let to_proj = u.proj_pos.xyz - in.world;
         let dist = length(to_proj);
         let facing = dot(n, to_proj / dist);
-        if inside && facing > 0.0 {
+        if inside && facing > 0.0 && !in_box_shadow(in.world, u.proj_pos.xyz) {
             let tex = textureSampleLevel(projected, samp, uv, 0.0).rgb;
             let falloff = min(1.0, (u.params.y * u.params.y) / (dist * dist));
             light = tex * in.color * facing * falloff * u.proj_pos.w;

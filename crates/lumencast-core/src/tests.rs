@@ -401,3 +401,16 @@ fn commands_refuse_collapsed_and_warn_on_folded_outlines() {
     let reply = run(&mut p, &format!("corner {s} 2 0.1 0.1")).unwrap();
     assert!(reply.contains("warning: the outline encloses almost no area"), "one point at a time is kept: {reply}");
 }
+
+#[test]
+fn only_projects_with_a_box_have_one_in_the_room() {
+    use crate::project::RoomBox;
+    assert_eq!(Project::default().room.room_box, None);
+    assert!(!Project::default().to_ron().unwrap().contains("room_box"), "older readers see nothing new");
+    let sample = crate::sample::boxes_and_wall();
+    assert!(sample.room.room_box.is_some(), "the sample's box faces have their box");
+    assert_eq!(Project::from_ron(&sample.to_ron().unwrap()).unwrap(), sample);
+    let mut bad = sample.clone();
+    bad.room.room_box = Some(RoomBox { size: [0.0, 1.0, 1.0], ..RoomBox::default() });
+    assert!(bad.validate().unwrap_err().to_string().contains("room box size"));
+}

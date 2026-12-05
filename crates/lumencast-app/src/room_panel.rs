@@ -95,11 +95,37 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, status: &str) {
             ui.label(RichText::new(status).small().color(TEXT_2));
         }
     }
+    box_section(ui, &mut room);
     let changed = pl != current.placement || room != st.project.room;
     if changed {
         st.checkpoint_gesture(ui.input(|i| i.pointer.any_down()));
         st.current_mut().placement = pl;
         st.project.room = room;
+    }
+}
+
+/// BOX IN THE ROOM: the project's box (an object to map onto), with where it stands and its
+/// size, or a button to add one. The room shows no box unless the project has one.
+fn box_section(ui: &mut egui::Ui, room: &mut lumencast_core::RoomConfig) {
+    use lumencast_core::project::{RoomBox, ROOM_BOX_SIZE, ROOM_BOX_X, ROOM_BOX_Z};
+    widgets::hairline(ui, GAP_12);
+    widgets::overline(ui, "Box in the room");
+    let Some(b) = room.room_box.as_mut() else {
+        ui.label(RichText::new("A box to practise mapping onto an object.").small().color(TEXT_2));
+        if ui.button("Add a box").clicked() {
+            room.room_box = Some(RoomBox::default());
+        }
+        return;
+    };
+    let size = ROOM_BOX_SIZE.0..=ROOM_BOX_SIZE.1;
+    widgets::slider_row(ui, "Left / right (m)", egui::Slider::new(&mut b.x, ROOM_BOX_X.0..=ROOM_BOX_X.1));
+    widgets::slider_row(ui, "From the wall (m)", egui::Slider::new(&mut b.z, ROOM_BOX_Z.0..=ROOM_BOX_Z.1))
+        .on_hover_text("From the back wall to the middle of the box");
+    widgets::slider_row(ui, "Width (m)", egui::Slider::new(&mut b.size[0], size.clone()));
+    widgets::slider_row(ui, "Height (m)", egui::Slider::new(&mut b.size[1], size.clone()));
+    widgets::slider_row(ui, "Depth (m)", egui::Slider::new(&mut b.size[2], size));
+    if ui.button("Remove box").clicked() {
+        room.room_box = None;
     }
 }
 

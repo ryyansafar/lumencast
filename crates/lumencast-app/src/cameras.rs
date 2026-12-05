@@ -63,6 +63,7 @@ impl Default for Cameras {
 }
 
 /// What the Look section says about one camera.
+#[derive(Debug)]
 pub enum CameraState {
     /// Camera access has not been asked for yet: offer the button.
     NeedsAccess,

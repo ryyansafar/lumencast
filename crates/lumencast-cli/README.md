@@ -12,7 +12,7 @@ lumencast-cli <subcommand> --help      # details for each subcommand
 
 Add `-v` (info) or `-vv` (debug) to any subcommand for more log output, or set `RUST_LOG`.
 Every subcommand exits with status `1` and prints `error: ...` to stderr when something goes
-wrong.
+wrong (`send` has its own statuses, below).
 
 ## Subcommands
 
@@ -156,12 +156,19 @@ $ lumencast-cli send save
 $ lumencast-cli send quit
 ```
 
-`send` exits with status `1` if the player replies with an error or cannot be reached.
+`send` waits up to 15 seconds for the answer (`--timeout <seconds>` changes it). Its exit status:
+`0` done, `1` the program answered with an error, `2` refused (`refused: …`, e.g. a locked show),
+`3` no answer in time (`no answer from <addr> within 15 s; is the editor busy or minimised?`),
+`4` nothing listens at that address.
+
+In `exec` (and MCP with `--project`) `blackout on|off` replies
+`blackout on (runtime only, not saved)`: Blackout only exists while a show plays, and it never
+rewrites the file.
 
 `send` also drives the editor (`lumencast`), which listens on the first free port from
 `127.0.0.1:7878` to `7889`. While the editor's **Show** view is locked, every command that would
 change the project or the file is refused with `refused: show is locked; unlock in the editor`
-(exit status `1`); reads (`list`, `status`, `get-project`, `displays`), `snapshot` and
+(exit status `2`); reads (`list`, `status`, `get-project`, `displays`), `snapshot` and
 `blackout on|off [projector]` still work. In the editor, `blackout on` / `off` without a
 projector switch the editor's global Blackout (the same as its Blackout button and the `B` key).
 `guides on` / `off` switch the editor's projector guides (its "Guides on projector" switch and

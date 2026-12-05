@@ -7,8 +7,8 @@ use anyhow::{anyhow, bail, Context, Result};
 use lumencast_core::{Command, CoreError, OutputTarget, Project, Shape};
 use lumencast_render::{displays, snapshot, Engine};
 
+use lumencast_control as control;
 use lumencast_control::host;
-use lumencast_control::server as control;
 
 /// Loads and validates a project with a message that names the file.
 pub fn load_project(path: &Path) -> Result<Project> {
@@ -111,11 +111,12 @@ pub fn exec(path: &Path, commands: &[String]) -> Result<()> {
             bail!("'{verb}' only works in the live player (lumencast-cli run / send); nothing was saved");
         }
         let reply = Command::parse(line)
-            .and_then(|c| host::apply(&mut project, &[c]))
+            .and_then(|c| host::apply_to_file(&mut project, &[c]))
             .map_err(|e| anyhow!("command '{line}' failed: {e}; nothing was saved"))?;
         println!("{reply}");
     }
-    if project != original {
+    // Blackout is runtime state: it alone never rewrites the file.
+    if !project.same_file(&original) {
         save_project(&project, path)?;
         println!("saved {}", path.display());
     }
@@ -182,19 +183,59 @@ pub fn parse_size(s: &str) -> Result<[u32; 2], String> {
     Ok(size)
 }
 
-pub fn send(addr: &str, command: &str) -> Result<()> {
-    let lines = control::request(addr, command, Duration::from_secs(15)).map_err(|e| {
-        anyhow!(
-            "could not talk to a player at {addr}: {e} (is `lumencast-cli run` running with that --control address?)"
-        )
+/// Exit statuses of `send` (and 1 for every other failure).
+pub mod exit {
+    /// The program answered with an error (`error: …`).
+    pub const ERROR: u8 = 1;
+    /// The program refused the command (`refused: show is locked; …`).
+    pub const REFUSED: u8 = 2;
+    /// Connected, but no answer within the timeout (a busy or minimised editor).
+    pub const NO_ANSWER: u8 = 3;
+    /// Nothing listens at that address.
+    pub const NO_CONNECTION: u8 = 4;
+}
+
+/// An error that ends the program with its own exit status.
+#[derive(Debug)]
+pub struct Exit {
+    pub code: u8,
+    pub message: String,
+}
+
+impl std::fmt::Display for Exit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Exit {}
+
+fn exit(code: u8, message: String) -> anyhow::Error {
+    Exit { code, message }.into()
+}
+
+pub fn send(addr: &str, command: &str, timeout: Duration) -> Result<()> {
+    let lines = control::request_checked(addr, command, timeout).map_err(|e| match e {
+        control::RequestError::NoAnswer(t) => exit(
+            exit::NO_ANSWER,
+            format!("no answer from {addr} within {} s; is the editor busy or minimised?", t.as_secs()),
+        ),
+        control::RequestError::Connect(e) => exit(
+            exit::NO_CONNECTION,
+            format!(
+                "could not connect to {addr}: {e} (is the editor, or `lumencast-cli run` with that --control address, running?)"
+            ),
+        ),
+        control::RequestError::Broken(e) => exit(exit::NO_CONNECTION, format!("the connection to {addr} broke: {e}")),
     })?;
     for l in &lines {
         println!("{l}");
     }
     match lines.first() {
         // `refused: …` comes from an editor whose show is locked.
-        Some(first) if first.starts_with("error") || first.starts_with("refused") => {
-            bail!("the player rejected the command")
+        Some(first) if first.starts_with("refused") => Err(exit(exit::REFUSED, first.clone())),
+        Some(first) if first.starts_with("error") => {
+            Err(exit(exit::ERROR, "the program answered with an error (see above)".into()))
         }
         _ => Ok(()),
     }

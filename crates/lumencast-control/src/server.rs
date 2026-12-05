@@ -208,12 +208,45 @@ pub fn serve(stream: TcpStream, handler: &Handler, busy: &AtomicUsize) -> io::Re
 
 /// Client side: sends one command line and returns the reply lines (without the end marker).
 pub fn request(addr: &str, line: &str, timeout: Duration) -> io::Result<Vec<String>> {
+    request_checked(addr, line, timeout).map_err(|e| match e {
+        RequestError::Connect(e) | RequestError::Broken(e) => e,
+        RequestError::NoAnswer(_) => io::Error::new(io::ErrorKind::TimedOut, e.to_string()),
+    })
+}
+
+/// Why a [`request`] failed: no connection, no answer in time, or a connection that broke.
+#[derive(Debug)]
+pub enum RequestError {
+    /// Nothing listens at the address (or it is not a valid address).
+    Connect(io::Error),
+    /// Connected, but the reply did not come within the timeout.
+    NoAnswer(Duration),
+    /// Connected, then the connection broke or closed before the reply ended.
+    Broken(io::Error),
+}
+
+impl std::fmt::Display for RequestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RequestError::Connect(e) | RequestError::Broken(e) => write!(f, "{e}"),
+            RequestError::NoAnswer(t) => write!(f, "no answer within {} s", t.as_secs_f32()),
+        }
+    }
+}
+
+impl std::error::Error for RequestError {}
+
+/// Like [`request`], telling a refused connection, a timeout and a broken connection apart.
+pub fn request_checked(addr: &str, line: &str, timeout: Duration) -> Result<Vec<String>, RequestError> {
     if line.contains('\n') || line.len() > MAX_LINE {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "command must be one line of at most 4096 bytes"));
+        return Err(RequestError::Connect(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "command must be one line of at most 4096 bytes",
+        )));
     }
     let mut last_err = io::Error::new(io::ErrorKind::NotFound, format!("'{addr}' is not a valid address"));
     let mut stream = None;
-    for a in addr.to_socket_addrs()? {
+    for a in addr.to_socket_addrs().map_err(RequestError::Connect)? {
         match TcpStream::connect_timeout(&a, timeout) {
             Ok(s) => {
                 stream = Some(s);
@@ -222,21 +255,25 @@ pub fn request(addr: &str, line: &str, timeout: Duration) -> io::Result<Vec<Stri
             Err(e) => last_err = e,
         }
     }
-    let mut stream = stream.ok_or(last_err)?;
-    stream.set_read_timeout(Some(timeout))?;
-    stream.write_all(format!("{line}\n").as_bytes())?;
+    let stream = stream.ok_or(RequestError::Connect(last_err))?;
+    let timed_out = |e: io::Error| match e.kind() {
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => RequestError::NoAnswer(timeout),
+        _ => RequestError::Broken(e),
+    };
+    stream.set_read_timeout(Some(timeout)).map_err(RequestError::Broken)?;
+    (&stream).write_all(format!("{line}\n").as_bytes()).map_err(timed_out)?;
     let mut reader = BufReader::new(stream);
     let mut lines = Vec::new();
     loop {
-        match read_line_capped(&mut reader, MAX_REPLY_LINE)? {
+        match read_line_capped(&mut reader, MAX_REPLY_LINE).map_err(timed_out)? {
             Line::Text(l) if l == "." => return Ok(lines),
             Line::Text(l) => lines.push(l.strip_prefix('.').map(str::to_string).unwrap_or(l)),
             Line::TooLong | Line::NotUtf8 => lines.push("<unreadable reply line>".into()),
             Line::Eof => {
-                return Err(io::Error::new(
+                return Err(RequestError::Broken(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
                     "the connection was closed before the reply ended",
-                ))
+                )))
             }
         }
     }

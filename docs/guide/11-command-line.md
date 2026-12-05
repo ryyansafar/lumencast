@@ -12,7 +12,7 @@ lumencast-cli --help                        # overview
 lumencast-cli <subcommand> --help           # details
 ```
 
-Add `-v` (information) or `-vv` (debug) to any subcommand for more log output. Every subcommand exits with status 1 and prints `error: …` when something goes wrong.
+Add `-v` (information) or `-vv` (debug) to any subcommand for more log output. Every subcommand prints `error: …` and exits with status 1 when something goes wrong; `send` has its own statuses for a refusal, a timeout and no connection (see [send](#send)).
 
 ## displays
 
@@ -71,6 +71,8 @@ lumencast-cli exec show.ron list          # read-only commands do not rewrite th
 lumencast-cli exec show.ron help          # every command
 ```
 
+Blackout only exists while a show plays, so in a file it replies `blackout on (runtime only, not saved)` (or `blackout on for P2 'Wall' (runtime only, not saved)`) and never rewrites the file. The same goes for MCP with `--project`.
+
 ## render
 
 Saves a frame as a PNG without opening a window. It needs a graphics driver but no screen.
@@ -124,7 +126,19 @@ lumencast-cli send save
 lumencast-cli send quit                     # the player only
 ```
 
-It exits with status 1 if the program replies with an error or cannot be reached. Default address: `127.0.0.1:7878`.
+Default address: `127.0.0.1:7878`. `--timeout 30` waits longer for the answer (default 15 seconds).
+
+Exit status of `send`:
+
+| Status | Meaning | stderr |
+|---|---|---|
+| 0 | done | |
+| 1 | the program answered with an error (`error: …`, printed above) | `error: the program answered with an error (see above)` |
+| 2 | refused, for example while the editor's show is locked | `error: refused: show is locked; unlock in the editor` |
+| 3 | connected, but no answer in time | `error: no answer from 127.0.0.1:7878 within 15 s; is the editor busy or minimised?` |
+| 4 | nothing listens at that address | `error: could not connect to 127.0.0.1:7878: …` |
+
+Every other subcommand exits with status 1 on any error.
 
 ## mcp
 
@@ -295,7 +309,7 @@ lumencast-cli exec show.ron "output 1 display EPSON PJ" "resolution 1 1920 1080"
 
 `send` also drives the editor (`lumencast`), which listens on the first free port from `127.0.0.1:7878` to `7889` (see the address in the bottom bar in Advanced mode). Start the editor with `--no-control` to turn this off.
 
-- While the **Show** view is locked, every command that would change the project, or the file, is refused with `refused: show is locked; unlock in the editor` (exit status 1). **Reads** (`list`, `status`, `get-project`, `displays`), `snapshot`, and `blackout on|off [projector]` still work.
+- While the **Show** view is locked, every command that would change the project, or the file, is refused with `refused: show is locked; unlock in the editor` (exit status 2). **Reads** (`list`, `status`, `get-project`, `displays`), `snapshot`, and `blackout on|off [projector]` still work.
 - `blackout on` or `off` without a projector switches the editor's global Blackout (the button and the B key).
 - `guides on` / `off` switches the projector guides (the **Guides on projector** switch and the G key). Guides never appear in Show, during Blackout, in `render`, in the player, or in a `snapshot` unless the line ends with `guides`.
 - `snapshot 1 /tmp/p1.png` saves what projector 1 shows (an absolute path ending in `.png`).

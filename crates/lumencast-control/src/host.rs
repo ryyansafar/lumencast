@@ -187,6 +187,32 @@ pub fn apply(project: &mut Project, cmds: &[Command]) -> Result<String, CoreErro
     apply_with_displays(project, cmds, connected_displays)
 }
 
+/// What a project file says after `blackout`: it only exists while a show plays.
+pub const RUNTIME_ONLY: &str = "(runtime only, not saved)";
+
+/// Like [`apply`], for a project file that nothing is playing (`exec`, MCP `--project`):
+/// Blackout is runtime state, so its reply says it is not saved, e.g.
+/// `blackout on (runtime only, not saved)`. If any command fails, `project` is unchanged.
+pub fn apply_to_file(project: &mut Project, cmds: &[Command]) -> Result<String, CoreError> {
+    let mut next = project.clone();
+    let mut replies = Vec::with_capacity(cmds.len());
+    for c in cmds {
+        let reply = apply(&mut next, std::slice::from_ref(c))?;
+        replies.push(match c {
+            Command::Blackout { on, projector } => {
+                let state = if *on { "on" } else { "off" };
+                match projector.and_then(|id| next.projector(id)) {
+                    Some(p) => format!("blackout {state} for {} {RUNTIME_ONLY}", p.label()),
+                    None => format!("blackout {state} {RUNTIME_ONLY}"),
+                }
+            }
+            _ => reply,
+        });
+    }
+    *project = next;
+    Ok(replies.join("\n"))
+}
+
 /// Names of the displays connected right now.
 pub fn connected_displays() -> Vec<String> {
     displays::list().into_iter().map(|d| d.name).collect()

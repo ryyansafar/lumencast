@@ -155,8 +155,10 @@ fn blackout_is_not_saved() {
     let o = run(&["exec", &p, "blackout on", "blackout on 2", "status"]);
     assert!(o.status.success(), "{}", stderr(&o));
     let out = stdout(&o);
-    assert!(out.contains("blackout on: all projectors") && out.contains("blackout on: P2 'Projector 2'"), "{out}");
+    assert!(out.contains("blackout on (runtime only, not saved)\n"), "{out}");
+    assert!(out.contains("blackout on for P2 'Projector 2' (runtime only, not saved)"), "{out}");
     assert!(out.contains("2 blacked out"), "{out}");
+    assert!(!out.contains("saved /"), "blackout alone does not rewrite the file: {out}");
     assert!(!std::fs::read_to_string(&path).unwrap().contains("blackout"));
     let o = run(&["validate", &p]);
     assert!(!stdout(&o).contains("blackout"), "{}", stdout(&o));
@@ -189,8 +191,48 @@ fn invalid_project_file_is_reported() {
 fn send_without_a_player_fails_helpfully() {
     // Port 9 on localhost (discard) is essentially never listening.
     let o = run(&["send", "status", "--addr", "127.0.0.1:9"]);
-    assert_eq!(o.status.code(), Some(1));
-    assert!(stderr(&o).contains("could not talk to a player"), "{}", stderr(&o));
+    assert_eq!(o.status.code(), Some(4), "no connection: exit 4");
+    assert!(stderr(&o).contains("could not connect to 127.0.0.1:9"), "{}", stderr(&o));
+}
+
+/// A fake program on a free local port that answers every line with `reply` (or never, for
+/// `None`). Returns its address.
+fn fake_program(reply: Option<&'static str>) -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut line = String::new();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let _ = reader.read_line(&mut line);
+            match reply {
+                Some(r) => {
+                    let _ = (&stream).write_all(format!("{r}\n.\n").as_bytes());
+                }
+                None => std::thread::sleep(std::time::Duration::from_secs(5)),
+            }
+        }
+    });
+    addr
+}
+
+#[test]
+fn send_tells_refusal_timeout_and_errors_apart() {
+    let ok = run(&["send", "status", "--addr", &fake_program(Some("1 projector(s)"))]);
+    assert!(ok.status.success(), "{}", stderr(&ok));
+    assert_eq!(stdout(&ok), "1 projector(s)\n");
+    let refused =
+        run(&["send", "remove 1", "--addr", &fake_program(Some("refused: show is locked; unlock in the editor"))]);
+    assert_eq!(refused.status.code(), Some(2), "refused: exit 2");
+    assert!(stderr(&refused).contains("error: refused: show is locked"), "{}", stderr(&refused));
+    let error = run(&["send", "frob", "--addr", &fake_program(Some("error: unknown command 'frob'"))]);
+    assert_eq!(error.status.code(), Some(1), "an error answer: exit 1");
+    let addr = fake_program(None);
+    let silent = run(&["send", "status", "--addr", &addr, "--timeout", "1"]);
+    assert_eq!(silent.status.code(), Some(3), "no answer: exit 3");
+    let want = format!("no answer from {addr} within 1 s; is the editor busy or minimised?");
+    assert!(stderr(&silent).contains(&want), "{}", stderr(&silent));
 }
 
 #[test]

@@ -119,10 +119,11 @@ enum Cmd {
         #[arg(long)]
         watch: bool,
     },
-    /// Send one command to a running player (`lumencast-cli run`) and print its reply.
+    /// Send one command to a running player (`lumencast-cli run`) or editor and print its reply.
     ///
-    /// Example: lumencast-cli send "opacity 2 0.5". Exits with status 1 if the player reports
-    /// an error.
+    /// Example: lumencast-cli send "opacity 2 0.5". Exit status: 0 done; 1 the program answered
+    /// with an error; 2 refused (the editor's show is locked); 3 no answer in time (a busy or
+    /// minimised editor); 4 nothing is listening at that address.
     Send {
         /// The command to send (several words are joined with spaces).
         #[arg(required = true, num_args = 1..)]
@@ -130,6 +131,9 @@ enum Cmd {
         /// Address of the player's control port.
         #[arg(long, default_value = DEFAULT_CONTROL)]
         addr: String,
+        /// Seconds to wait for the answer.
+        #[arg(long, default_value_t = 15, value_parser = clap::value_parser!(u64).range(1..=600))]
+        timeout: u64,
     },
     /// Let AI agents (Claude, Cursor, ...) drive lumencast through MCP over stdin/stdout.
     ///
@@ -167,7 +171,9 @@ fn main() -> ExitCode {
         Cmd::Run { path, control, no_stdin, watch } => {
             player::run(player::RunOptions { path, control, stdin: !no_stdin, watch })
         }
-        Cmd::Send { command, addr } => commands::send(&addr, &command.join(" ")),
+        Cmd::Send { command, addr, timeout } => {
+            commands::send(&addr, &command.join(" "), std::time::Duration::from_secs(timeout))
+        }
         Cmd::Mcp { connect, project } => {
             let mode = match (project, connect) {
                 (Some(path), _) => lumencast_mcp::Mode::Project(path),
@@ -181,7 +187,10 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e:#}");
-            ExitCode::FAILURE
+            match e.downcast_ref::<commands::Exit>() {
+                Some(exit) => ExitCode::from(exit.code),
+                None => ExitCode::FAILURE,
+            }
         }
     }
 }

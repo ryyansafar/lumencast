@@ -171,11 +171,11 @@ impl Backend for Offline {
             HostCommand::Select(_) => Err(host::SELECT_EDITOR_ONLY.trim_start_matches("error:").trim().into()),
             HostCommand::Core(cmds) => {
                 let mut next = self.project.clone();
-                let reply = host::apply(&mut next, &cmds).map_err(|e| e.to_string())?;
-                if next != self.project {
+                let reply = host::apply_to_file(&mut next, &cmds).map_err(|e| e.to_string())?;
+                if !next.same_file(&self.project) {
                     next.save(&self.path).map_err(|e| format!("could not save {}: {e}", self.path.display()))?;
-                    self.project = next;
                 }
+                self.project = next;
                 if verb == "help" || verb == "?" {
                     return Ok(format!("{reply}\n{}", host::HOST_HELP));
                 }
@@ -243,6 +243,9 @@ mod tests {
         let saved = Project::load(&path).unwrap();
         assert_eq!(saved.surface(id).unwrap().opacity, 0.5);
         assert_eq!(serde_json::from_str::<Project>(&b.run("get-project").unwrap()).unwrap(), saved);
+        let before = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(b.run("blackout on").unwrap(), "blackout on (runtime only, not saved)");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before, "blackout never rewrites the file");
         assert!(b.run("quit").is_err());
         assert!(b.run("frobnicate").unwrap_err().starts_with("unknown command"));
         assert!(b.run("help").unwrap().contains("get-project"));

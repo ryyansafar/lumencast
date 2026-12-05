@@ -9,7 +9,7 @@ pub mod host;
 pub mod server;
 
 pub use host::{HostCommand, SnapshotTarget, EDITOR_HELP, HOST_HELP};
-pub use server::{channel_handler, request, ControlServer, Handler, Request};
+pub use server::{channel_handler, request, request_checked, ControlServer, Handler, Request, RequestError};
 
 /// The address hosts listen on unless told otherwise.
 pub const DEFAULT_ADDR: &str = "127.0.0.1:7878";

@@ -167,3 +167,22 @@ fn channel_handler_times_out_when_nobody_answers() {
     let (handler, _rx) = channel_handler(|| {}, Duration::from_millis(50));
     assert!(handler("status").starts_with("error: no answer in time"));
 }
+
+#[test]
+fn request_tells_no_connection_timeout_and_success_apart() {
+    let slow: Handler = Arc::new(|line: &str| {
+        if line.trim() == "slow" {
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+        format!("ok {line}")
+    });
+    let server = ControlServer::spawn("127.0.0.1:0", slow).expect("bind localhost");
+    let addr = server.addr.to_string();
+    let short = Duration::from_millis(300);
+    assert_eq!(request_checked(&addr, "status", TIMEOUT).unwrap(), vec!["ok status"]);
+    assert!(matches!(request_checked(&addr, "slow", short), Err(RequestError::NoAnswer(t)) if t == short));
+    // A port nothing listens on: bind one, note it, let it go.
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    assert!(matches!(request_checked(&free, "status", short), Err(RequestError::Connect(_))));
+    assert!(matches!(request_checked("not an address", "status", short), Err(RequestError::Connect(_))));
+}

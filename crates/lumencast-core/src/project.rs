@@ -172,6 +172,14 @@ impl Project {
         }
     }
 
+    /// True if both would be written to a project file the same way (runtime state such as
+    /// Blackout aside).
+    pub fn same_file(&self, other: &Project) -> bool {
+        let mut a = self.clone();
+        a.keep_blackout_from(other);
+        a == *other
+    }
+
     /// One warning per projector whose target display is not in `connected` (the names from
     /// the host's display list). The core never looks at the OS itself.
     pub fn display_warnings(&self, connected: &[String]) -> Vec<String> {

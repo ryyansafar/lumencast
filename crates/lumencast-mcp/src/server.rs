@@ -242,6 +242,21 @@ impl LumencastServer {
         self.exec(crate::tools_mask::set_people_mask(&p)).await
     }
 
+    #[tool(description = "Shadow outline on a projector: draws around the shadows people cast on the wall, live, \
+        just outside their bodies (past the people mask's grow margin, so it never lights people), with or \
+        without the people mask on. on: true/false (allowed during the locked show). style: glow (soft halo), \
+        neon (crisp line), contours (rings rippling outward), sparks (thrown off the edge, more when people \
+        move) or echo (fading copies of past outlines). color: cycle (default), content (the picture just \
+        outside the edge) or fixed with rgb 0..1. thickness 1..80 projector pixels at 1080 lines, strength \
+        0..1, speed 0..4, fill: wash the shadow with the colour (lights people). Uses the people mask's \
+        camera and alignment. Only the fields you pass change; none: report the settings.")]
+    async fn set_shadow_outline(
+        &self,
+        Parameters(p): Parameters<crate::tools_mask::SetShadowOutline>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.exec(crate::tools_mask::set_shadow_outline(&p)).await
+    }
+
     #[tool(description = "Align a camera's picture to a projector's image (for the people mask and for people \
         effects placed \"aligned\"). action \"start\": the projector shows dots one at a time and the editor finds \
         them in the camera picture (about 10 s; needs the running editor; check the result with get_project or \

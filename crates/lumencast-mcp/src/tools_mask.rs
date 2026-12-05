@@ -1,6 +1,8 @@
-//! The people mask ("Don't light people") and camera alignment tools, as command lines.
+//! The people mask ("Don't light people"), shadow outline and camera alignment tools, as
+//! command lines.
 
 use lumencast_core::people_mask::{FEATHER_RANGE, GROW_RANGE};
+use lumencast_core::shadow_outline::{SPEED_RANGE, THICKNESS_RANGE};
 use lumencast_core::surface::check_range;
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
@@ -39,6 +41,61 @@ pub struct SetPeopleMask {
     /// Dim mode: share of light that still lands on people, 0..1.
     #[serde(default)]
     pub level: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum OutlineStyleArg {
+    /// A soft coloured halo just outside the shadow's edge.
+    Glow,
+    /// A crisp bright line on the edge.
+    Neon,
+    /// Rings rippling outward from the edge.
+    Contours,
+    /// Sparks thrown off the edge, more when people move.
+    Sparks,
+    /// Fading copies of the outlines of the last moments.
+    Echo,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum OutlineColorArg {
+    /// Deep neon colours cycling over time.
+    Cycle,
+    /// The projected picture just outside the edge.
+    Content,
+    /// The fixed `rgb` colour.
+    Fixed,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetShadowOutline {
+    /// Projector id.
+    pub projector: u32,
+    /// Turn the shadow outline on or off (the only change allowed while the show is locked).
+    #[serde(default)]
+    pub on: Option<bool>,
+    #[serde(default)]
+    pub style: Option<OutlineStyleArg>,
+    /// Where the colour comes from (default cycle).
+    #[serde(default)]
+    pub color: Option<OutlineColorArg>,
+    /// The fixed colour, 0..1 each (sets color to fixed).
+    #[serde(default)]
+    pub rgb: Option<[f32; 3]>,
+    /// Line width, halo or spark size, 1..80 projector pixels at 1080 lines (default 8).
+    #[serde(default)]
+    pub thickness: Option<f32>,
+    /// 0..1 (default 0.9).
+    #[serde(default)]
+    pub strength: Option<f32>,
+    /// 0..4: ripples, colour cycling, sparks (default 1; 0 holds it still).
+    #[serde(default)]
+    pub speed: Option<f32>,
+    /// Wash the shadow with the outline's colour (that light lands on people).
+    #[serde(default)]
+    pub fill: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
@@ -98,6 +155,57 @@ pub fn set_people_mask(p: &SetPeopleMask) -> Result<String, String> {
     Ok(batch(lines))
 }
 
+fn style_word(s: OutlineStyleArg) -> &'static str {
+    match s {
+        OutlineStyleArg::Glow => "glow",
+        OutlineStyleArg::Neon => "neon",
+        OutlineStyleArg::Contours => "contours",
+        OutlineStyleArg::Sparks => "sparks",
+        OutlineStyleArg::Echo => "echo",
+    }
+}
+
+fn outline_color(id: u32, p: &SetShadowOutline) -> Result<Option<String>, String> {
+    let rgb = p.rgb.map(|c| c.map(|v| check_range("rgb", v, 0.0, 1.0))).map(|[r, g, b]| Ok::<_, String>([r?, g?, b?]));
+    let rgb = rgb.transpose()?;
+    Ok(match (p.color, rgb) {
+        (Some(OutlineColorArg::Cycle), _) => Some(format!("shadow-outline {id} color cycle")),
+        (Some(OutlineColorArg::Content), _) => Some(format!("shadow-outline {id} color content")),
+        (_, Some([r, g, b])) => Some(format!("shadow-outline {id} color {r} {g} {b}")),
+        (Some(OutlineColorArg::Fixed), None) => Some(format!("shadow-outline {id} color fixed")),
+        (None, None) => None,
+    })
+}
+
+pub fn set_shadow_outline(p: &SetShadowOutline) -> Result<String, String> {
+    let id = p.projector;
+    let mut lines = Vec::new();
+    if let Some(s) = p.style {
+        lines.push(format!("shadow-outline {id} style {}", style_word(s)));
+    }
+    lines.extend(outline_color(id, p)?);
+    if let Some(v) = p.thickness {
+        let v = check_range("thickness", v, THICKNESS_RANGE.0, THICKNESS_RANGE.1)?;
+        lines.push(format!("shadow-outline {id} thickness {v}"));
+    }
+    if let Some(v) = p.strength {
+        lines.push(format!("shadow-outline {id} strength {}", check_range("strength", v, 0.0, 1.0)?));
+    }
+    if let Some(v) = p.speed {
+        lines.push(format!("shadow-outline {id} speed {}", check_range("speed", v, SPEED_RANGE.0, SPEED_RANGE.1)?));
+    }
+    if let Some(f) = p.fill {
+        lines.push(format!("shadow-outline {id} fill {}", if f { "on" } else { "off" }));
+    }
+    if let Some(on) = p.on {
+        lines.push(format!("shadow-outline {id} {}", if on { "on" } else { "off" }));
+    }
+    if lines.is_empty() {
+        return Ok(format!("shadow-outline {id}"));
+    }
+    Ok(batch(lines))
+}
+
 pub fn align_camera(p: &AlignCamera) -> Result<String, String> {
     let action = match p.action {
         AlignAction::Start => "start",
@@ -147,6 +255,49 @@ mod tests {
         assert_eq!(set_people_mask(&only_on).unwrap(), "people-mask 2 off");
         let bad = SetPeopleMask { grow: Some(999.0), ..only_on };
         assert!(set_people_mask(&bad).is_err());
+    }
+
+    #[test]
+    fn shadow_outline_tool_maps_to_commands() {
+        let all = SetShadowOutline {
+            projector: 1,
+            on: Some(true),
+            style: Some(OutlineStyleArg::Sparks),
+            color: None,
+            rgb: Some([1.0, 0.5, 0.0]),
+            thickness: Some(12.0),
+            strength: Some(0.7),
+            speed: Some(2.0),
+            fill: Some(false),
+        };
+        let line = set_shadow_outline(&all).unwrap();
+        assert_eq!(
+            line,
+            "batch shadow-outline 1 style sparks ; shadow-outline 1 color 1 0.5 0 ; shadow-outline 1 thickness 12 ; \
+             shadow-outline 1 strength 0.7 ; shadow-outline 1 speed 2 ; shadow-outline 1 fill off ; shadow-outline 1 on"
+        );
+        let mut project = Project::default();
+        for l in line.trim_start_matches("batch ").split(" ; ") {
+            Command::parse(l).unwrap().apply(&mut project).unwrap();
+        }
+        let o = project.people.outline(1).unwrap();
+        assert!(o.enabled && o.thickness == 12.0 && o.rgb == [1.0, 0.5, 0.0]);
+        let only_on = SetShadowOutline {
+            projector: 2,
+            on: Some(false),
+            style: None,
+            color: None,
+            rgb: None,
+            thickness: None,
+            strength: None,
+            speed: None,
+            fill: None,
+        };
+        assert_eq!(set_shadow_outline(&only_on).unwrap(), "shadow-outline 2 off");
+        let content = SetShadowOutline { color: Some(OutlineColorArg::Content), on: None, ..only_on };
+        assert_eq!(set_shadow_outline(&content).unwrap(), "shadow-outline 2 color content");
+        let bad = SetShadowOutline { thickness: Some(0.0), color: None, ..content };
+        assert!(set_shadow_outline(&bad).is_err());
     }
 
     #[test]

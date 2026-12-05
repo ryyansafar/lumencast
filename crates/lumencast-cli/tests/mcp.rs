@@ -148,6 +148,7 @@ fn offline_session_edits_and_saves_the_project() {
         "set_viewer",
         "set_react",
         "set_people_mask",
+        "set_shadow_outline",
         "align_camera",
         "render_snapshot",
         "list_displays",
@@ -296,5 +297,14 @@ fn the_people_mask_round_trips_through_get_project() {
     assert_eq!(project["space"]["alignments"][0]["points"].as_array().unwrap().len(), 4);
     let start = mcp.call("align_camera", json!({ "projector": 1, "camera": "default", "action": "start" }));
     assert!(is_error(&start) && text_of(&start).contains("running editor"), "{start}");
+    let outline =
+        mcp.call("set_shadow_outline", json!({ "projector": 1, "on": true, "style": "neon", "thickness": 6 }));
+    assert!(!is_error(&outline) && text_of(&outline).contains("shadow outline on: neon"), "{outline}");
+    let project: Value = serde_json::from_str(&text_of(&mcp.call("get_project", json!({})))).unwrap();
+    let o = &project["people"]["outlines"][0];
+    assert_eq!(
+        (o["enabled"].clone(), o["style"].clone(), o["thickness"].clone()),
+        (json!(true), json!("Neon"), json!(6.0))
+    );
     mcp.finish();
 }

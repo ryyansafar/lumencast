@@ -429,6 +429,24 @@ mod tests {
     }
 
     #[test]
+    fn four_floor_taps_seen_by_a_virtual_camera_recover_the_floor() {
+        // The virtual camera's true pose is known, so taps it "sees" must calibrate the floor
+        // exactly (the 4-point floor calibration the tracker uses).
+        use crate::homography::Homography;
+        let cal = VirtualCamera::default().calibration();
+        let taps = [Vec2::new(0.5, 1.0), Vec2::new(3.5, 1.0), Vec2::new(3.5, 3.5), Vec2::new(0.5, 3.5)];
+        let seen = taps.map(|t| camera_project(&cal, Vec3::new(t.x, 0.0, t.y)).unwrap().as_dvec2());
+        let h = Homography::from_points(&seen, &taps.map(|t| t.as_dvec2())).unwrap();
+        for p in [Vec2::new(1.7, 2.2), Vec2::new(3.0, 1.4)] {
+            let uv = camera_project(&cal, Vec3::new(p.x, 0.0, p.y)).unwrap().as_dvec2();
+            let back = h.apply(uv).unwrap().as_vec2();
+            assert!(back.distance(p) < 1e-3, "{back} vs {p}");
+            let ray = cal.floor_point(uv.as_vec2()).unwrap();
+            assert!(Vec2::new(ray.x, ray.z).distance(p) < 1e-3, "the calibration agrees: {ray}");
+        }
+    }
+
+    #[test]
     fn two_virtual_cameras_triangulate_heads_to_a_couple_of_centimetres() {
         let a = VirtualCamera::default();
         let mut b = VirtualCamera { name: "Cam 2".into(), position: Vec3::new(-0.5, 2.4, 3.0), ..Default::default() };

@@ -51,6 +51,7 @@ mod remote;
 mod remote_ui;
 mod room;
 mod room_panel;
+mod room_people;
 mod room_viewer;
 mod scene_ui;
 mod selection;

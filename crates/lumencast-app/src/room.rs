@@ -75,6 +75,7 @@ impl RoomEditor {
         st: &mut EditorState,
         room: &mut Playground,
         tex: egui::TextureId,
+        (people, crowd): (&lumencast_core::PeopleFrame, &[lumencast_core::people_sim::SimPerson]),
     ) -> egui::Response {
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let view = View { rect };
@@ -85,6 +86,7 @@ impl RoomEditor {
             crate::room_viewer::look_from(room, spot);
         }
         crate::room_viewer::paint(&painter, rect, room, &spots);
+        crate::room_people::paint(&painter, rect, room, &st.project, people, crowd);
 
         let handles = surface_handles(st, room, &view);
         let lenses = lens_markers(st, room, &view);

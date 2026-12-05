@@ -126,7 +126,8 @@ impl App {
         self.engine.playground.target.resize(&self.rs.device, size);
         self.engine.playground.selected_projector = Some(self.st.projector);
         let tex = self.tex.target(&self.rs, ("room", 0), &self.engine.playground.target);
-        let resp = self.room.show(ui, &mut self.st, &mut self.engine.playground, tex);
+        let people = (self.people.frame(), self.people.crowd.as_slice());
+        let resp = self.room.show(ui, &mut self.st, &mut self.engine.playground, tex, people);
         let target = self.room.menu_target();
         self.context_menu(&resp, target);
         if self.st.blackout {

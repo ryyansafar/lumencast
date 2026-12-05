@@ -414,7 +414,8 @@ impl App {
         if let Some(status) = workers.map(|w| w.status()).filter(|s| !s.is_empty()) {
             ui.label(RichText::new(status).font(caption()).color(TEXT_3));
         }
-        if key.as_deref().is_some_and(|k| k.starts_with(VIRTUAL_CAMERA)) {
+        if let Some(name) = key.as_deref().and_then(|k| k.strip_prefix(VIRTUAL_CAMERA)) {
+            self.virtual_camera_controls(ui, name);
             return;
         }
         let locked = self.st.locked();
@@ -449,6 +450,60 @@ impl App {
         if setup != self.st.project.people.camera(key.as_deref()) {
             self.st.checkpoint();
             *self.st.project.people.camera_mut(key.as_deref()) = setup;
+        }
+    }
+
+    /// Where a virtual camera stands and looks, and its lens (placed like a projector).
+    fn virtual_camera_controls(&mut self, ui: &mut egui::Ui, name: &str) {
+        let locked = self.st.locked();
+        let sim = &self.st.project.people.sim;
+        let Some(i) = sim.cameras.iter().position(|c| c.name == name) else { return };
+        let mut cam = sim.cameras[i].clone();
+        let mut remove = false;
+        ui.add_enabled_ui(!locked, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("At").color(TEXT_2));
+                for (v, axis) in [(&mut cam.position.x, "x "), (&mut cam.position.y, "y "), (&mut cam.position.z, "z ")]
+                {
+                    ui.add(
+                        egui::DragValue::new(v)
+                            .range(-20.0..=20.0)
+                            .speed(0.02)
+                            .max_decimals(2)
+                            .prefix(axis)
+                            .suffix(" m"),
+                    );
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::DragValue::new(&mut cam.yaw_deg).range(-180.0..=180.0).speed(0.5).prefix("turn ").suffix("°"),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut cam.pitch_deg).range(-89.0..=89.0).speed(0.5).prefix("tilt ").suffix("°"),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut cam.hfov_deg).range(30.0..=120.0).speed(0.5).prefix("lens ").suffix("°"),
+                );
+            });
+            ui.horizontal(|ui| {
+                if ui
+                    .button("Aim at the room")
+                    .on_hover_text("Look at the middle of the floor in front of the wall")
+                    .clicked()
+                {
+                    let width = self.st.project.space.wall_size.map_or(4.0, |s| s.x);
+                    cam.aim_at(Vec3::new(width * 0.5, 0.9, 1.8));
+                }
+                remove = self.st.project.people.sim.cameras.len() > 1 && ui.button("Remove").clicked();
+            });
+        });
+        if remove {
+            self.st.checkpoint();
+            self.st.project.people.sim.cameras.remove(i);
+        } else if cam != self.st.project.people.sim.cameras[i] && cam.check().is_ok() {
+            self.st.checkpoint_gesture(ui.input(|i| i.pointer.any_down()));
+            self.st.project.people.sim.cameras[i] = cam;
         }
     }
 

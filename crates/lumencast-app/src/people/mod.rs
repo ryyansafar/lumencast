@@ -62,6 +62,8 @@ pub struct PeopleHub {
     pub root: Option<std::path::PathBuf>,
     /// A fixed clock for the simulation (tests and screenshots).
     pub frozen_time: Option<f64>,
+    /// The simulated people this frame (empty when not simulating), for the Room view.
+    pub crowd: Vec<lumencast_core::people_sim::SimPerson>,
 }
 
 impl Default for PeopleHub {
@@ -79,6 +81,7 @@ impl Default for PeopleHub {
             panel_masks: false,
             root: None,
             frozen_time: None,
+            crowd: Vec::new(),
         }
     }
 }
@@ -252,6 +255,7 @@ impl PeopleHub {
             Crowd::new(sim, width).at(time as f32)
         });
         self.counter += 1;
+        self.crowd = crowd_people.clone().unwrap_or_default();
         let mut sim_views: Vec<CameraPeople> = Vec::new();
         if let Some(people) = &crowd_people {
             for cam in &sim.cameras {

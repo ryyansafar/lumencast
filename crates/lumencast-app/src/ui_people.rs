@@ -124,6 +124,13 @@ fn ui_snapshots_people() {
         ("36_footsteps.png", "footsteps", "walk", vec!["fx 1 spacing 0.45", "color 1 1 0.5 0.1"]),
         ("37_drawable_wall.png", "drawing", "touch", vec!["fx 1 brush 0.06"]),
     ];
+    {
+        let mut h = people_harness("mixed");
+        h.state_mut().st.view = crate::state::View::Room;
+        command(&mut h, "simulate on 4 mixed");
+        animate(&mut h, 20, 1.0 / 30.0);
+        save(&mut h, "38_room_simulated_people.png");
+    }
     for (name, source, motion, extra) in shots {
         let mut h = people_harness(motion);
         show_source(&mut h, source);

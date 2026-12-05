@@ -291,7 +291,14 @@ impl App {
     /// change what the outputs show, never the project.
     pub fn apply_live(&mut self, cmd: &Command) -> Result<String, String> {
         use lumencast_core::command_people::PeopleCmd;
-        if let Command::AlignCamera { projector, camera, .. } = cmd {
+        if matches!(cmd, Command::Events(lumencast_core::command_events::EventsCmd::Test)) {
+            self.events_out.test(&self.st.project.events.clone(), self.now);
+            return Ok("sent one of every events-out message".into());
+        }
+        if let Command::AlignCamera { projector, camera, step } = cmd {
+            if let lumencast_core::command::AlignStep::Touch { targets } = step {
+                return self.start_touch_align(*projector, camera.clone(), usize::from(*targets));
+            }
             return self.start_camera_align(*projector, camera.clone());
         }
         let Command::People(p) = cmd else { return Err("not a live command".into()) };

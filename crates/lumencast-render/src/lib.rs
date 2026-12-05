@@ -13,6 +13,7 @@ mod guide_shapes;
 pub mod guides;
 pub mod mask_edge;
 pub mod media;
+pub mod people_draw;
 pub mod people_fx;
 pub mod people_mask;
 pub mod playground;

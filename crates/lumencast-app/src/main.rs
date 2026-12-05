@@ -12,6 +12,7 @@ mod bottombar;
 mod calib_wizard;
 mod camera_align;
 mod camera_align_ui;
+mod camera_touch;
 mod camera_wizard;
 mod camera_wizard_ui;
 mod cameras;
@@ -25,9 +26,12 @@ mod control;
 mod cues;
 mod cues_panel;
 mod cues_show;
+mod draw_camera_ui;
 mod dropfiles;
 mod edit;
 mod edit_shape;
+mod events_out;
+mod events_ui;
 mod first_run;
 mod guide_fx;
 mod guides;
@@ -117,6 +121,8 @@ mod ui_selection;
 mod ui_snapshots;
 #[cfg(test)]
 mod ui_space;
+#[cfg(test)]
+mod ui_touch;
 
 use std::path::PathBuf;
 

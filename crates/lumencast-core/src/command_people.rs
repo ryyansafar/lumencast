@@ -125,6 +125,18 @@ pub enum FxSetting {
     Crop([f32; 4]),
     Fit(ViewFit),
     Space(FxSpace),
+    /// The drawing camera of the surface's projector: `None` is Auto, `Some(None)` the first
+    /// camera found.
+    DrawCamera(Option<Option<String>>),
+    DrawWhen(crate::draw_setup::DrawWhen),
+    Cursor(bool),
+}
+
+impl FxSetting {
+    /// Kept per projector (the drawing camera), not on the surface.
+    pub fn is_drawing_camera(&self) -> bool {
+        matches!(self, FxSetting::DrawCamera(_) | FxSetting::DrawWhen(_) | FxSetting::Cursor(_))
+    }
 }
 
 impl PeopleCmd {
@@ -355,11 +367,26 @@ fn parse_fx(line: &str, words: &[&str]) -> Result<PeopleCmd, CoreError> {
             let w = words.get(3).ok_or_else(|| CoreError::Parse("expected auto, picture or room".into()))?;
             FxSetting::Space(FxSpace::parse(w).ok_or_else(|| CoreError::Parse(format!("unknown space '{w}' (auto, aligned, picture or room)")))?)
         }
+        "draw-camera" | "drawing-camera" => {
+            let text = rest_of_line(line, 3).trim();
+            if text.is_empty() {
+                return Err(CoreError::Parse("expected a camera name, default or auto".into()));
+            }
+            FxSetting::DrawCamera((!text.eq_ignore_ascii_case("auto")).then(|| camera_name(text)))
+        }
+        "draw-when" => {
+            let w = words.get(3).ok_or_else(|| CoreError::Parse("expected auto, touching or held".into()))?;
+            FxSetting::DrawWhen(
+                crate::draw_setup::DrawWhen::parse(w)
+                    .ok_or_else(|| CoreError::Parse(format!("unknown draw-when '{w}' (auto, touching or held)")))?,
+            )
+        }
+        "cursor" => FxSetting::Cursor(on_off(words.get(3))?),
         name => match fx_range(name) {
             Some((lo, hi)) => FxSetting::Param(name.to_string(), ranged(words, 3, name, lo, hi)?),
             None => {
                 return Err(CoreError::Parse(format!(
-                    "unknown setting '{name}' (use camera, mirror, flip, crop, fit, space, size, softness, intensity, at, spacing, fade, brush, reach or hold)"
+                    "unknown setting '{name}' (use camera, mirror, flip, crop, fit, space, size, softness, intensity, at, spacing, fade, brush, reach, hold, draw-camera, draw-when or cursor)"
                 )))
             }
         },
@@ -436,6 +463,9 @@ fn apply_fx(kind: &mut SourceKind, id: u32, setting: &FxSetting) -> Result<(), C
         FxSetting::Crop(c) => view.crop = *c,
         FxSetting::Fit(f) => view.fit = *f,
         FxSetting::Space(s) => view.space = *s,
+        FxSetting::DrawCamera(_) | FxSetting::DrawWhen(_) | FxSetting::Cursor(_) => {
+            return Err(CoreError::Invalid("the drawing camera is kept per projector".into()))
+        }
         FxSetting::At(at) => match kind {
             SourceKind::FollowSpot(fx) => fx.at = *at,
             _ => return Err(CoreError::Invalid(format!("'at' is a Follow spot setting; surface {id} is not one"))),
@@ -550,6 +580,7 @@ pub(crate) fn apply_people(cmd: &PeopleCmd, project: &mut Project) -> Result<Str
                 "simulation off".into()
             })
         }
+        PeopleCmd::Fx { id, setting } if setting.is_drawing_camera() => apply_drawing_camera(project, *id, setting),
         _ => {
             let id = cmd.surface().expect("surface command");
             let before = project.surface(id).ok_or(CoreError::NoSurface(id))?.clone();
@@ -569,4 +600,34 @@ pub(crate) fn apply_people(cmd: &PeopleCmd, project: &mut Project) -> Result<Str
             Ok(format!("ok surface {id}{note}"))
         }
     }
+}
+
+/// `fx <S> draw-camera|draw-when|cursor`: the drawing camera of a Drawable wall's projector.
+fn apply_drawing_camera(project: &mut Project, id: u32, setting: &FxSetting) -> Result<String, CoreError> {
+    let s = project.surface(id).ok_or(CoreError::NoSurface(id))?;
+    let SourceKind::Drawing(fx) = &s.source.kind else {
+        return Err(CoreError::Invalid(format!(
+            "surface {id} is not a Drawable wall; use 'source {id} drawing' first"
+        )));
+    };
+    let own_camera = fx.view.camera.clone();
+    let p = project.owner_of(id).ok_or(CoreError::NoSurface(id))?;
+    match setting {
+        FxSetting::DrawCamera(None) => {
+            project.people.drawing.retain(|d| d.projector != p);
+            return Ok(format!("ok P{p} drawing camera: auto (each Drawable wall uses its own camera)"));
+        }
+        FxSetting::DrawCamera(Some(camera)) => project.people.draw_mut(p, camera.clone()).camera = camera.clone(),
+        FxSetting::DrawWhen(w) => project.people.draw_mut(p, own_camera).when = *w,
+        FxSetting::Cursor(on) => project.people.draw_mut(p, own_camera).cursor = *on,
+        _ => {}
+    }
+    let d = project.people.draw(p).cloned().unwrap_or_default();
+    d.check().map_err(CoreError::Invalid)?;
+    let mut reply = format!("ok {} (every Drawable wall on P{p})", d.describe());
+    if project.space.alignment(p, d.camera.as_deref()).is_none() {
+        let cam = d.camera.as_deref().unwrap_or("default");
+        reply.push_str(&format!(" (note: align it first: align-camera {p} {cam} touch)"));
+    }
+    Ok(reply)
 }

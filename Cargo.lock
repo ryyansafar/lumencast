@@ -3206,6 +3206,7 @@ dependencies = [
  "rcgen",
  "rfd",
  "ron",
+ "rosc",
  "rqrr",
  "rustls",
  "serde",
@@ -3265,6 +3266,7 @@ dependencies = [
  "glam 0.30.10",
  "nalgebra",
  "ron",
+ "rosc",
  "serde",
 ]
 

@@ -106,7 +106,11 @@ edge). Ids come from `list` or `get_project`.
 | `set_viewer` | `surface`, `distance`, `height`, `offset?`, `width?` + `wall_height?` | Where the viewer of a scene stands (metres from the wall, eye height above the surface's bottom edge, offset from its centre) and optionally the surface's real size |
 | `set_react` | `surface`, `on`, `target?`: `brightness` / `speed` / `size`, `sensitivity?` (0..1), `rest?` (0..1), `camera?` | React to movement: what the camera sees moving drives the surface |
 | `set_people_mask` | `projector`, `on?`, `camera?`, `grow?` (0..200 px), `feather?` (0..100 px), `mode?`: `black` / `dim`, `level?` (0..1) | "Don't light people": black (or dim) where the camera sees people in front of the projector; `on` also works in Show |
-| `align_camera` | `projector`, `camera`, `action`: `start` / `solve` / `clear` | Maps a camera's picture onto a projector's image: `start` projects dots one at a time and finds them (running editor) |
+| `align_camera` | `projector`, `camera`, `action`: `start` / `touch` / `solve` / `clear`, `targets?` (4 or 9, touch only) | Maps a camera's picture onto a projector's image: `start` projects dots one at a time and finds them, `touch` shows numbered targets a person touches with a hand (running editor; any camera angle). The drawing camera is set with `run_command` `fx <id> draw-camera <name>` |
+| `set_events` | `enabled?`, `osc_host?` + `osc_port?`, `midi?`, `midi_channel?` | Sends people events to music software over OSC and MIDI; `midi` is `off`, `virtual` or a port name |
+| `add_zone` | `name`, `kind`: `floor` / `projector`, `rect`, `projector?` | Adds a people-event zone (floor metres or projector-image coordinates) |
+| `remove_zone` | `name` | Removes a people-event zone |
+| `test_events` | | Sends one of every music-event message (running editor) |
 | `render_snapshot` | `target`: projector id or `"room"`, `guides?` (live editor only) | Returns a PNG image (at most 1280 px wide), without the editor's projector guides unless `guides` is true |
 | `set_guides` | `on` | Editor only: show the shape being edited on the projectors (outline, points, crosshair) |
 | `select_surfaces` | `surfaces?` (ids), `mode?`: `all` / `none` / `invert` | Editor only: select surfaces as if clicked (never saved, not an undo step) |

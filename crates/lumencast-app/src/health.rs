@@ -51,6 +51,8 @@ pub struct Input<'a> {
     pub dirty: bool,
     /// "Don't light people" problems (camera lost, not aligned, covering too much).
     pub people_masks: Vec<String>,
+    /// Music-event output problems (a missing MIDI port, OSC send failures).
+    pub events_out: Vec<String>,
 }
 
 /// Where an output goes when it is not a connected projector.
@@ -124,6 +126,7 @@ pub fn items(i: &Input) -> Vec<Item> {
         out.extend(i.outputs.iter().map(|o| item(output_text(o), None)));
     }
     out.extend(i.people_masks.iter().map(|w| item(w.clone(), None)));
+    out.extend(i.events_out.iter().map(|w| item(w.clone(), None)));
     for (name, surface) in &i.missing_cameras {
         out.push(item(format!("Camera \"{name}\" is not available."), Some(Action::ChooseCamera(*surface))));
     }
@@ -191,6 +194,7 @@ mod tests {
             untitled: false,
             dirty: false,
             people_masks: vec!["People mask on P1: camera lost".into()],
+            events_out: vec![],
         };
         let texts: Vec<String> = items(&input).into_iter().map(|i| i.text).collect();
         assert_eq!(
@@ -236,6 +240,7 @@ mod tests {
             untitled: false,
             dirty: false,
             people_masks: vec![],
+            events_out: vec![],
         }
     }
 

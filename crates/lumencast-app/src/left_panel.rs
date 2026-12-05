@@ -56,6 +56,12 @@ impl App {
                         SourceEnv { image, video, people_status, people_cameras, ..SourceEnv::new(&mut self.cameras) };
                     look::show(ui, &mut self.st, preview, &mut env);
                     let (action, transport) = (env.people_action, env.transport);
+                    if let (Some(SourceKind::Drawing(_)), Some(id)) = (&kind, primary) {
+                        if let Some(owner) = self.st.project.owner_of(id) {
+                            widgets::hairline(ui, GAP_8);
+                            self.drawing_camera_block(ui, owner, "look");
+                        }
+                    }
                     if let (Some(a), Some(id)) = (action, primary) {
                         self.people_action(id, a);
                     }

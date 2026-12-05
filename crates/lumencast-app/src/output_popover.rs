@@ -36,7 +36,14 @@ pub fn popover(
                 ui.set_width(width - 2.0 * GAP_16);
                 ui.spacing_mut().interact_size.y = CONTROL_H_SMALL;
                 ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::new(STROKE_HAIRLINE, LINE_STRONG);
-                add(ui);
+                // Long popovers (a projector with its people settings open) scroll instead of
+                // running off the bottom of the window.
+                let room = (screen.bottom() - anchor.bottom() - 2.0 * GAP_16 - 3.0 * GAP_8).max(160.0);
+                egui::ScrollArea::vertical()
+                    .max_height(room)
+                    .min_scrolled_height(room)
+                    .auto_shrink([true, true])
+                    .show(ui, add);
             });
         });
     let (clicked, pos, time) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.interact_pos(), i.time));

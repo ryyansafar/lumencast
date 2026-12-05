@@ -1,8 +1,10 @@
-//! "Don't light people" in the editor: each frame, for every projector whose people mask is on,
-//! the camera's newest person mask (from the people pipeline's own workers: segmentation, or the
-//! tracker's mask) goes through the core's [`MaskProcessor`] and is handed to the renderer with
-//! the camera ← projector homography. Runs from `feed_engine`, so it keeps updating whenever the
-//! outputs are drawn (the editor in front, or behind with an output window visible).
+//! "Don't light people" in the editor: each frame, for every projector whose people mask (or
+//! shadow outline) is on, the camera's newest person mask (from the people pipeline's own
+//! workers: segmentation, or the tracker's mask) goes through the core's [`MaskProcessor`] and is
+//! handed to the renderer with the camera ← projector homography; the shadow outline
+//! (`shadow_outline_live`) draws from the same processing. Runs from `feed_engine`, so it keeps
+//! updating whenever the outputs are drawn (the editor in front, or behind with an output window
+//! visible).
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -15,8 +17,10 @@ use lumencast_core::people_mask_fx::{MaskHealth, MaskParams, MaskProcessor};
 use lumencast_core::space::{placement_pinhole, ProjectorCalibration};
 use lumencast_core::{Homography, Project};
 use lumencast_render::people_mask::{PeopleMaskInput, PeopleMasks};
+use lumencast_render::shadow_outline::ShadowOutlines;
 
 use crate::background::RateMeter;
+use crate::shadow_outline_live::{LiveOutline, OutlineFrame};
 
 /// One projector's mask at work.
 pub struct LiveMask {
@@ -33,6 +37,10 @@ pub struct LiveMask {
     pub cost_ms: f32,
     /// The camera's models, as the Cameras panel says it (`silhouette 9 ms`).
     pub models: String,
+    /// "Don't light people" is on (the processing may run for the outline alone).
+    pub mask_on: bool,
+    /// The shadow outline, while it is on.
+    pub outline: Option<LiveOutline>,
 }
 
 impl LiveMask {
@@ -46,38 +54,54 @@ impl LiveMask {
             last_counter: None,
             cost_ms: 0.0,
             models: String::new(),
+            mask_on: false,
+            outline: None,
+        }
+    }
+
+    /// What the Health line calls it: the people mask, or the outline when only it is on.
+    fn what(&self) -> &'static str {
+        if self.mask_on {
+            "People mask"
+        } else {
+            "Shadow outline"
         }
     }
 
     /// The Health line for projector `id`, if something is wrong.
     pub fn warning(&self, id: u32) -> Option<String> {
+        let what = self.what();
         if self.camera.is_none() {
-            return Some(format!("People mask on P{id}: no picture from its camera"));
+            return Some(format!("{what} on P{id}: no picture from its camera"));
         }
         if self.mapping.is_none() {
-            return Some(format!("People mask on P{id}: the camera is not aligned to the projector yet"));
+            return Some(format!("{what} on P{id}: the camera is not aligned to the projector yet"));
         }
         let health = self.processor.frame().health;
         let text = match health {
             MaskHealth::CameraLost => "camera lost".to_string(),
             other => other.warning()?.to_string(),
         };
-        Some(format!("People mask on P{id}: {text}"))
+        Some(format!("{what} on P{id}: {text}"))
     }
 
-    /// One line for `status`: state, rate, cost, coverage.
-    pub fn status(&self, id: u32, now: Instant) -> String {
-        let f = self.processor.frame();
-        let state = match (&self.mapping, f.health) {
+    fn state(&self) -> &'static str {
+        match (&self.mapping, self.processor.frame().health) {
             (None, _) => "not aligned",
             (_, MaskHealth::Working) => "working",
             (_, MaskHealth::Waiting) => "waiting for the camera",
             (_, MaskHealth::CameraLost) => "camera lost",
             (_, MaskHealth::TooMuch) => "paused (covers too much)",
-        };
+        }
+    }
+
+    /// The people mask's line: state, rate, cost, coverage.
+    pub fn mask_status(&self, id: u32, now: Instant) -> String {
+        let f = self.processor.frame();
         let source = if self.models.is_empty() { String::new() } else { format!(" [{}]", self.models) };
         format!(
-            "people mask P{id} {state} ({}{source}, {:.0} masks/s, {:.2} ms, covers {:.0}%, strength {:.2})",
+            "people mask P{id} {} ({}{source}, {:.0} masks/s, {:.2} ms, covers {:.0}%, strength {:.2})",
+            self.state(),
             self.camera_label,
             self.rate.rate(now),
             self.cost_ms,
@@ -85,6 +109,29 @@ impl LiveMask {
             f.envelope
         )
     }
+
+    /// The shadow outline's line, while it is on.
+    pub fn outline_status(&self, id: u32) -> Option<String> {
+        let o = self.outline.as_ref()?;
+        Some(format!("shadow outline P{id} {} ({}, {})", self.state(), self.camera_label, o.describe()))
+    }
+
+    /// One line for `status`: the people mask's and the outline's, whichever are on.
+    pub fn status(&self, id: u32, now: Instant) -> String {
+        let mask = self.mask_on.then(|| self.mask_status(id, now));
+        let lines: Vec<String> = mask.into_iter().chain(self.outline_status(id)).collect();
+        if lines.is_empty() {
+            return self.mask_status(id, now);
+        }
+        lines.join("; ")
+    }
+}
+
+/// What the renderer draws over the outputs this frame.
+#[derive(Default)]
+pub struct PeopleLayers {
+    pub masks: PeopleMasks,
+    pub outlines: ShadowOutlines,
 }
 
 /// Every projector's people mask.
@@ -170,6 +217,15 @@ pub fn mapping_for(project: &Project, frame: &PeopleFrame, id: u32, cam: &Camera
     lumencast_core::people_mask::calibrated_mapping(&placed, cam.calibration.as_ref()?, depth.unwrap_or(0.0))
 }
 
+/// One frame's mask processing, for the layers drawn from it.
+struct Step {
+    params: MaskParams,
+    /// Grid cells per projector pixel at 1080 lines.
+    cells_per_px: f32,
+    /// Projector image → camera picture.
+    to_camera: DMat3,
+}
+
 fn matrix_key(m: &DMat3) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for v in m.to_cols_array() {
@@ -179,65 +235,100 @@ fn matrix_key(m: &DMat3) -> u64 {
 }
 
 impl PeopleMaskRuntime {
-    /// One frame: processes every enabled mask and returns what the renderer draws.
-    pub fn update(&mut self, project: &Project, frame: &PeopleFrame, now: f64) -> PeopleMasks {
-        let wall = Instant::now();
-        let enabled: Vec<&PeopleMask> =
-            project.people.masks.iter().filter(|m| m.enabled && project.projector(m.projector).is_some()).collect();
-        self.masks.retain(|id, _| enabled.iter().any(|m| m.projector == *id));
-        let mut out = PeopleMasks::new();
-        for settings in enabled {
-            let id = settings.projector;
-            let Some(p) = project.projector(id) else { continue };
+    /// One frame: processes every projector whose mask or outline is on and returns what the
+    /// renderer draws.
+    pub fn update(&mut self, project: &Project, frame: &PeopleFrame, now: f64) -> PeopleLayers {
+        let watched: Vec<u32> =
+            project.projectors.iter().map(|p| p.id).filter(|id| project.people.watches_shadows(*id)).collect();
+        self.masks.retain(|id, _| watched.contains(id));
+        let mut out = PeopleLayers::default();
+        for id in watched {
+            let settings = project.people.mask(id).cloned().unwrap_or_else(|| PeopleMask::new(id));
+            let outline = project.people.outline(id).filter(|o| o.enabled);
             let live = self.masks.entry(id).or_insert_with(LiveMask::new);
-            let cam = frame.camera(settings.camera.as_deref());
-            live.camera = cam.map(|c| c.key.clone());
-            live.camera_label = cam.map_or_else(
-                || crate::cameras_panel::camera_label(&settings.camera),
-                |c| if c.simulated { crate::cameras_panel::camera_label(&c.key) } else { c.label.clone() },
-            );
-            live.mapping = cam.and_then(|c| mapping_for(project, frame, id, c));
-            let (Some(cam), Some(map)) = (cam, live.mapping.as_ref()) else {
-                live.processor.update(now, None, MaskParams { grow_cells: 0.0, feather_cells: 0.0 });
-                continue;
-            };
-            let Some(to_camera) = map.inverse() else { continue };
-            let mask = cam.mask.as_ref().filter(|_| !self.paused.contains(&id));
-            let started = Instant::now();
-            let grid = mask.map(|m| MaskProcessor::grid_for(m.width, m.height)).or(live.processor.grid());
-            let params = match grid {
-                Some(grid) => {
-                    let k = cells_per_projector_px(&to_camera, (p.width, p.height), grid);
-                    let lines = p.height as f32 / REFERENCE_LINES;
-                    MaskParams { grow_cells: settings.grow * lines * k, feather_cells: settings.feather * lines * k }
-                }
-                None => MaskParams { grow_cells: 0.0, feather_cells: 0.0 },
-            };
-            if live.processor.grid().is_some() {
-                let m = map.matrix;
-                live.processor.set_inside(matrix_key(&m), |uv| {
-                    lumencast_core::people_mask::apply(&m, uv.as_dvec2())
-                        .is_some_and(|q| (0.0..=1.0).contains(&q.x) && (0.0..=1.0).contains(&q.y))
-                });
+            live.mask_on = settings.enabled;
+            if outline.is_none() {
+                live.outline = None;
             }
-            let f = live.processor.update(now, mask, params).clone();
-            if let Some(m) = mask {
-                if live.last_counter != Some(m.counter) {
-                    live.last_counter = Some(m.counter);
-                    live.rate.tick(wall);
-                    live.cost_ms = started.elapsed().as_secs_f32() * 1000.0;
-                }
-            }
+            let Some(step) = self.step(project, frame, now, id, &settings) else { continue };
+            let live = self.masks.get_mut(&id).expect("inserted above");
+            let f = live.processor.frame();
             if f.mask.width == 0 {
                 continue;
             }
-            let h = Homography(to_camera).oriented_at(DVec2::splat(0.5));
-            out.insert(
-                id,
-                PeopleMaskInput { mask: f.mask, cam_from_proj: h.to_gpu(), strength: f.envelope * settings.strength() },
-            );
+            if let Some(o) = outline {
+                let of = OutlineFrame {
+                    now,
+                    frame: f,
+                    params: step.params,
+                    cells_per_px: step.cells_per_px,
+                    to_camera: &step.to_camera,
+                };
+                if let Some(input) = live.outline.get_or_insert_with(LiveOutline::default).update(o, &of) {
+                    out.outlines.insert(id, input);
+                }
+            }
+            if settings.enabled {
+                let h = Homography(step.to_camera).oriented_at(DVec2::splat(0.5));
+                let strength = f.envelope * settings.strength();
+                out.masks.insert(id, PeopleMaskInput { mask: f.mask.clone(), cam_from_proj: h.to_gpu(), strength });
+            }
         }
         out
+    }
+
+    /// Runs projector `id`'s mask processing for this frame; `None` without a camera, a mapping
+    /// or the projector.
+    fn step(
+        &mut self,
+        project: &Project,
+        frame: &PeopleFrame,
+        now: f64,
+        id: u32,
+        settings: &PeopleMask,
+    ) -> Option<Step> {
+        let wall = Instant::now();
+        let p = project.projector(id)?;
+        let live = self.masks.get_mut(&id)?;
+        let cam = frame.camera(settings.camera.as_deref());
+        live.camera = cam.map(|c| c.key.clone());
+        live.camera_label = cam.map_or_else(
+            || crate::cameras_panel::camera_label(&settings.camera),
+            |c| if c.simulated { crate::cameras_panel::camera_label(&c.key) } else { c.label.clone() },
+        );
+        live.mapping = cam.and_then(|c| mapping_for(project, frame, id, c));
+        let (Some(cam), Some(map)) = (cam, live.mapping.as_ref()) else {
+            live.processor.update(now, None, MaskParams { grow_cells: 0.0, feather_cells: 0.0 });
+            return None;
+        };
+        let to_camera = map.inverse()?;
+        let mask = cam.mask.as_ref().filter(|_| !self.paused.contains(&id));
+        let started = Instant::now();
+        let grid = mask.map(|m| MaskProcessor::grid_for(m.width, m.height)).or(live.processor.grid());
+        let (params, cells_per_px) = match grid {
+            Some(grid) => {
+                let lines = p.height as f32 / REFERENCE_LINES;
+                let k = cells_per_projector_px(&to_camera, (p.width, p.height), grid) * lines;
+                (MaskParams { grow_cells: settings.grow * k, feather_cells: settings.feather * k }, k)
+            }
+            None => (MaskParams { grow_cells: 0.0, feather_cells: 0.0 }, 0.0),
+        };
+        if live.processor.grid().is_some() {
+            let m = map.matrix;
+            live.processor.set_inside(matrix_key(&m), |uv| {
+                lumencast_core::people_mask::apply(&m, uv.as_dvec2())
+                    .is_some_and(|q| (0.0..=1.0).contains(&q.x) && (0.0..=1.0).contains(&q.y))
+            });
+        }
+        live.processor.update(now, mask, params);
+        if let Some(m) = mask {
+            if live.last_counter != Some(m.counter) {
+                live.last_counter = Some(m.counter);
+                live.rate.tick(wall);
+                live.cost_ms = started.elapsed().as_secs_f32() * 1000.0;
+            }
+        }
+        Some(Step { params, cells_per_px, to_camera })
     }
 
     /// The "Show mask" texture of projector `id` and its projector → camera map, when the

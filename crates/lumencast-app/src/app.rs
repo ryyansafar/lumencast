@@ -311,7 +311,9 @@ impl App {
             let camera = s.camera().flatten();
             live.movement.insert(s.id, crate::people::people_level(frame, react.input, camera, react.sensitivity));
         }
-        self.engine.people_masks = self.pmask.update(&project, frame, now);
+        let layers = self.pmask.update(&project, frame, now);
+        self.engine.people_masks = layers.masks;
+        self.engine.shadow_outlines = layers.outlines;
         live.people = frame.clone();
         self.engine.live = live;
         for m in self.pmask.masks.values_mut() {

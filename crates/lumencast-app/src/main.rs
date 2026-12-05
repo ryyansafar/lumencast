@@ -64,6 +64,8 @@ mod room_people;
 mod room_viewer;
 mod scene_ui;
 mod selection;
+mod shadow_outline_live;
+mod shadow_outline_ui;
 mod shortcuts;
 mod show_view;
 mod source_ui;
@@ -106,6 +108,8 @@ mod ui_people;
 mod ui_people_mask;
 #[cfg(test)]
 mod ui_selection;
+#[cfg(test)]
+mod ui_shadow_outline;
 #[cfg(test)]
 mod ui_snapshots;
 #[cfg(test)]

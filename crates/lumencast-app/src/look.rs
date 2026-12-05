@@ -44,7 +44,7 @@ fn scene_of(s: &Surface) -> Option<(ScenePreset, f32, f32, f32)> {
 /// (the others have none; "Source" already says they differ).
 pub fn mixed(surfaces: &[&Surface]) -> Vec<&'static str> {
     let differs = |list: &[&Surface], f: LookValue| list.windows(2).any(|w| f(w[0]) != f(w[1]));
-    let checks: [(&'static str, LookValue); 8] = [
+    let checks: [(&'static str, LookValue); 9] = [
         ("Mask", |s| s.is_mask().to_string()),
         ("Source", |s| s.source.kind.label().into()),
         ("Pattern", |s| format!("{:?}", s.source.pattern)),
@@ -53,6 +53,7 @@ pub fn mixed(surfaces: &[&Surface]) -> Vec<&'static str> {
         ("Speed", |s| s.source.speed.to_string()),
         ("Size", |s| s.source.scale.to_string()),
         ("React to movement", |s| format!("{:?}", s.react)),
+        ("Soft edges", |s| format!("{:?}", s.soft_edges)),
     ];
     let scenes: Vec<&Surface> = surfaces.iter().copied().filter(|s| scene_of(s).is_some()).collect();
     let scene_checks: [(&'static str, LookValue); 6] = [
@@ -117,6 +118,7 @@ pub fn apply_change(before: &Surface, after: &Surface, target: &mut Surface) {
     if after.mask_edge.grow != before.mask_edge.grow {
         target.mask_edge.grow = after.mask_edge.grow;
     }
+    crate::soft_edges_ui::apply_change(before, after, target);
     if after.world.size != before.world.size {
         target.world.size = after.world.size;
     }
@@ -271,6 +273,7 @@ pub fn show(ui: &mut egui::Ui, st: &mut EditorState, preview: Option<egui::Textu
     if !picking_file && !matches!(s.source.kind, SourceKind::Image { .. }) {
         source_ui::react_controls(ui, &mut s, env, st.advanced);
     }
+    crate::soft_edges_ui::controls(ui, &mut s, &mixed);
     if st.advanced {
         widgets::hairline(ui, GAP_12);
         widgets::overline(ui, "Advanced");

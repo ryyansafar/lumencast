@@ -68,6 +68,7 @@ mod scene_ui;
 mod selection;
 mod shortcuts;
 mod show_view;
+mod soft_edges_ui;
 mod source_ui;
 mod space_panel;
 mod space_ui;
@@ -110,6 +111,8 @@ mod ui_people_mask;
 mod ui_selection;
 #[cfg(test)]
 mod ui_snapshots;
+#[cfg(test)]
+mod ui_soft_edges;
 #[cfg(test)]
 mod ui_space;
 #[cfg(test)]

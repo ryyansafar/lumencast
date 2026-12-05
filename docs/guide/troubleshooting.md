@@ -107,7 +107,7 @@ See [Calibration](13-calibration.md).
 
 ## The phone camera does not connect
 
-The phone and the computer must be on the same network, and venue Wi-Fi often keeps devices apart: use the phone's hotspot. Open the `https://` address in Chrome and tap **Advanced → Proceed** on the certificate warning. More fixes: [Use your phone as a camera](16-phone-camera.md#troubleshooting).
+The phone and the computer must be on the same network, and venue Wi-Fi often keeps devices apart: use the phone's hotspot. Open the `https://` address in Chrome and tap **Advanced → Proceed** on the certificate warning. More fixes: [Use your phone as a camera](18-phone-camera.md#troubleshooting).
 
 ## Other things people hit
 

@@ -1,6 +1,6 @@
 //! Headless UI test of Add phone camera: the card with the QR code, the address, the PIN and
 //! the one-line steps, and a phone camera's tile while it waits for the phone. With
-//! `LUMENCAST_UI_SNAPSHOTS=1` it also writes `design/screenshots/47_phone_camera.png`.
+//! `LUMENCAST_UI_SNAPSHOTS=1` it also writes `design/screenshots/48_phone_camera.png`.
 
 use std::path::PathBuf;
 
@@ -35,7 +35,7 @@ fn add_phone_camera_shows_the_qr_code_address_and_pin() {
         let img = h.render().expect("rendering the phone camera card");
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../design/screenshots");
         std::fs::create_dir_all(&dir).unwrap();
-        img.save(dir.join("47_phone_camera.png")).unwrap();
-        println!("wrote 47_phone_camera.png");
+        img.save(dir.join("48_phone_camera.png")).unwrap();
+        println!("wrote 48_phone_camera.png");
     }
 }

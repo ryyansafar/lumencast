@@ -29,7 +29,7 @@ Pick the line that matches you.
 - **I want Lumencast to know where things are in the room** (a scan of the venue, where the projector and camera really are). Read [Calibration](13-calibration.md).
 - **It is show day.** Go straight to [Show day](10-show-day.md). Print its checklist.
 - **My show has several moments.** Record them as [cues](14-cues.md) and step through them with GO.
-- **I have no webcam, but an Android phone.** [Use your phone as a camera](16-phone-camera.md).
+- **I have no webcam, but an Android phone.** [Use your phone as a camera](18-phone-camera.md).
 - **People walk through the projection and get dazzled.** Turn on [Don't light people](15-keep-light-off-people.md).
 - **I want to script it or connect another program.** Read [Command line](11-command-line.md) and [Agents and MCP](12-ai-agents-mcp.md).
 - **Something is wrong.** Open [Troubleshooting](troubleshooting.md).
@@ -53,7 +53,7 @@ Pick the line that matches you.
 | [13 Calibration](13-calibration.md) | Teach Lumencast the room: a MacBook-webcam walkthrough, importing and aligning a LiDAR scan, projector and camera calibration, tap mode and the live check. |
 | [14 Cues](14-cues.md) | Making cues, fades, running a show with GO, OSC / WebSocket, MIDI and the phone remote. |
 | [15 Keep light off people](15-keep-light-off-people.md) | Don't light people: a camera next to the lens, Align webcam to projector, Grow, Feather, Black or Dim, the quick webcam setup that puts people effects exactly on people. |
-| [16 Use your phone as a camera](16-phone-camera.md) | Add phone camera: an Android phone's camera over Wi-Fi from a QR code, no app; mounting, power and network troubles. |
+| [18 Use your phone as a camera](18-phone-camera.md) | Add phone camera: an Android phone's camera over Wi-Fi from a QR code, no app; mounting, power and network troubles. |
 | [Shortcuts](shortcuts.md) | One printable keyboard and mouse reference. |
 | [Troubleshooting](troubleshooting.md) | Fixes for the problems people hit most. |
 | [Glossary](glossary.md) | Words used in this guide. |

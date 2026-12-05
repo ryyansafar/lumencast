@@ -410,7 +410,8 @@ impl Project {
     pub fn cameras_in_use(&self) -> Vec<Option<String>> {
         let mut out: Vec<Option<String>> = Vec::new();
         let tracked = self.people.cameras.iter().filter(|c| c.tracking).map(|c| c.camera.as_deref());
-        for cam in self.surfaces().filter_map(Surface::camera).chain(tracked) {
+        let masks = self.people.masks.iter().filter(|m| m.enabled).map(|m| m.camera.as_deref());
+        for cam in self.surfaces().filter_map(Surface::camera).chain(tracked).chain(masks) {
             if !crate::people_setup::is_hub_camera(cam) {
                 continue;
             }

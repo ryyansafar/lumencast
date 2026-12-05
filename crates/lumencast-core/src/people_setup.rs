@@ -346,6 +346,9 @@ pub struct PeopleSetup {
     /// OSC 9000), and merge the people they report.
     pub sensors: bool,
     pub sim: SimSetup,
+    /// "Don't light people" per projector.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub masks: Vec<crate::people_mask::PeopleMask>,
 }
 
 impl PeopleSetup {
@@ -385,7 +388,30 @@ impl PeopleSetup {
                 return Err("a camera name must not be empty and must be on one line".into());
             }
         }
+        for (i, m) in self.masks.iter().enumerate() {
+            m.check()?;
+            if self.masks[..i].iter().any(|o| o.projector == m.projector) {
+                return Err(format!("P{} has two people masks", m.projector));
+            }
+        }
         self.sim.check()
+    }
+
+    /// Projector `id`'s people mask settings, if it has any.
+    pub fn mask(&self, id: u32) -> Option<&crate::people_mask::PeopleMask> {
+        self.masks.iter().find(|m| m.projector == id)
+    }
+
+    /// Projector `id`'s people mask settings, added (off) if missing.
+    pub fn mask_mut(&mut self, id: u32) -> &mut crate::people_mask::PeopleMask {
+        let i = match self.masks.iter().position(|m| m.projector == id) {
+            Some(i) => i,
+            None => {
+                self.masks.push(crate::people_mask::PeopleMask::new(id));
+                self.masks.len() - 1
+            }
+        };
+        &mut self.masks[i]
     }
 }
 

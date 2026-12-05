@@ -1,0 +1,181 @@
+use super::*;
+
+fn mask(w: u32, h: u32, counter: u64, on: impl Fn(u32, u32) -> bool) -> Mask {
+    let alpha = (0..w * h).map(|i| if on(i % w, i / w) { 255 } else { 0 }).collect();
+    Mask { width: w, height: h, alpha: Arc::new(alpha), counter }
+}
+
+const PARAMS: MaskParams = MaskParams { grow_cells: 4.0, feather_cells: 2.0 };
+
+fn at(f: &MaskFrame, x: u32, y: u32) -> u8 {
+    f.mask.alpha[(y * f.mask.width + x) as usize]
+}
+
+#[test]
+fn distance_transform_matches_brute_force() {
+    let (w, h) = (23, 17);
+    let on: Vec<bool> = (0..w * h).map(|i| [5, 77, 200, 391].contains(&i)).collect();
+    let d = distance(&on, w, h);
+    for (i, got) in d.iter().enumerate() {
+        let (x, y) = ((i % w) as f32, (i / w) as f32);
+        let best = (0..w * h)
+            .filter(|j| on[*j])
+            .map(|j| ((j % w) as f32 - x).hypot((j / w) as f32 - y))
+            .fold(f32::MAX, f32::min);
+        assert!((got - best).abs() < 1e-3, "cell {i}: {got} vs {best}");
+    }
+    assert!(distance(&[false; 6], 3, 2).iter().all(|d| *d > 1e4), "nothing on: far everywhere");
+}
+
+#[test]
+fn grows_and_feathers_past_the_body() {
+    let mut p = MaskProcessor::new();
+    // A mask already at the grid size: a body 10 cells wide in the middle.
+    let (w, h) = MaskProcessor::grid_for(320, 180);
+    let m = mask(w, h, 1, |x, _| (100..110).contains(&x));
+    let f = p.update(0.0, Some(&m), PARAMS).clone();
+    let y = h / 2;
+    assert_eq!(at(&f, 105, y), 255, "inside the body");
+    assert_eq!(at(&f, 113, y), 255, "within Grow (4 cells)");
+    assert!((60..200).contains(&at(&f, 114, y)), "the feather ramps: {}", at(&f, 114, y));
+    assert_eq!(at(&f, 116, y), 0, "past Grow + Feather");
+    assert_eq!(at(&f, 96, y), 255, "on both sides");
+    assert_eq!(f.health, MaskHealth::Working);
+}
+
+#[test]
+fn hysteresis_keeps_a_flickering_edge_on() {
+    let mut p = MaskProcessor::new();
+    let (w, h) = MaskProcessor::grid_for(320, 180);
+    let level = |a: u8, c| Mask { width: w, height: h, alpha: Arc::new(vec![a; (w * h) as usize]), counter: c };
+    let zero = MaskParams { grow_cells: 0.0, feather_cells: 0.0 };
+    assert_eq!(at(&p.update(0.0, Some(&level(100, 1)), zero).clone(), 0, 0), 0, "0.39 never turns a cell on");
+    assert_eq!(at(&p.update(0.03, Some(&level(160, 2)), zero).clone(), 0, 0), 255, "0.63 does");
+    assert_eq!(at(&p.update(0.06, Some(&level(100, 3)), zero).clone(), 0, 0), 255, "0.39 keeps it on");
+    // Past the temporal hold, below 0.25 turns it off.
+    assert_eq!(at(&p.update(0.40, Some(&level(40, 4)), zero).clone(), 0, 0), 0, "0.16 turns it off");
+}
+
+#[test]
+fn the_leading_edge_is_pushed_ahead_and_the_trail_is_held() {
+    let mut p = MaskProcessor::new();
+    let (w, h) = MaskProcessor::grid_for(320, 180);
+    let params = MaskParams { grow_cells: 0.0, feather_cells: 0.0 };
+    // A body 20 cells wide moving right 3 cells per frame at 30 fps (90 cells/s).
+    let body = |x0: u32, c: u64| mask(w, h, c, move |x, y| (x0..x0 + 20).contains(&x) && (20..100).contains(&y));
+    let mut f = MaskFrame::default();
+    for i in 0..10u32 {
+        f = p.update(f64::from(i) / 30.0, Some(&body(40 + 3 * i, u64::from(i) + 1)), params).clone();
+    }
+    // Now the body spans 67..87.
+    let lead = 90.0 * LATENCY_S;
+    assert!((lead * 0.6..lead * 1.5).contains(&f.lead_cells), "lead {} cells, expected about {lead}", f.lead_cells);
+    let y = 60;
+    assert_eq!(at(&f, 87 + (lead * 0.6) as u32, y), 255, "ahead of the body: covered");
+    assert_eq!(at(&f, 87 + (lead * 2.0) as u32, y), 0, "not too far ahead");
+    // The trail: masks of the last 150 ms (4 frames back: x0 = 55) are still held.
+    assert_eq!(at(&f, 59, y), 255, "behind the body, within the hold");
+    assert_eq!(at(&f, 50, y), 0, "behind the hold");
+    // Standing still, the lead goes away.
+    for i in 10..20u32 {
+        f = p.update(f64::from(i) / 30.0, Some(&body(67, u64::from(i) + 1)), params).clone();
+    }
+    assert!(f.lead_cells < 0.5, "{}", f.lead_cells);
+    assert_eq!(at(&f, 92, y), 0);
+}
+
+#[test]
+fn a_lost_camera_fades_the_mask_out_over_a_second() {
+    let mut p = MaskProcessor::new();
+    let (w, h) = MaskProcessor::grid_for(320, 180);
+    let m = |c| mask(w, h, c, |x, _| x < 20);
+    assert_eq!(p.update(0.0, None, PARAMS).health, MaskHealth::Waiting);
+    let mut t = 0.0;
+    for c in 1..=20 {
+        t = c as f64 / 30.0;
+        p.update(t, Some(&m(c)), PARAMS);
+    }
+    assert_eq!(p.frame().health, MaskHealth::Working);
+    assert!((p.frame().envelope - 1.0).abs() < 1e-6, "full once working");
+    // The camera stops: the same mask (same counter) or none at all.
+    let mut log = Vec::new();
+    while t < 3.0 {
+        t += 1.0 / 30.0;
+        let f = p.update(t, None, PARAMS);
+        log.push((t, f.envelope, f.health));
+    }
+    let lost_at = 20.0 / 30.0 + LOST_AFTER_S;
+    for (t, env, health) in &log {
+        if *t < lost_at - 0.02 {
+            assert!((env - 1.0).abs() < 1e-6 && *health == MaskHealth::Working, "{t}: {env}");
+        }
+        if *t > lost_at + 0.02 {
+            assert_eq!(*health, MaskHealth::CameraLost);
+            let expected = (1.0 - (*t - lost_at) as f32 / FADE_S).max(0.0);
+            assert!((env - expected).abs() < 0.06, "{t}: {env} vs {expected}");
+        }
+    }
+    assert_eq!(log.last().unwrap().1, 0.0, "gone after a second");
+    // It comes back quickly once pictures arrive again.
+    for c in 21..30 {
+        t += 1.0 / 30.0;
+        p.update(t, Some(&m(c)), PARAMS);
+    }
+    assert_eq!(p.frame().health, MaskHealth::Working);
+    assert!(p.frame().envelope > 0.99);
+}
+
+#[test]
+fn a_mask_covering_most_of_the_image_is_capped_not_blacked_out() {
+    let mut p = MaskProcessor::new();
+    let (w, h) = MaskProcessor::grid_for(320, 180);
+    let mut t = 0.0;
+    for c in 1..10 {
+        t = c as f64 / 30.0;
+        p.update(t, Some(&mask(w, h, c, |x, _| x < 30)), PARAMS);
+    }
+    assert!(p.frame().coverage < 0.3 && p.frame().health == MaskHealth::Working);
+    // The camera suddenly sees everything as "person" (the projection, a light change).
+    let mut c = 10;
+    while t < 2.5 {
+        t += 1.0 / 30.0;
+        c += 1;
+        p.update(t, Some(&mask(w, h, c, |_, _| true)), PARAMS);
+    }
+    let f = p.frame();
+    assert_eq!(f.health, MaskHealth::TooMuch);
+    assert!(f.coverage > COVERAGE_CAP);
+    assert_eq!(f.envelope, 0.0, "faded out: the show stays lit");
+    assert!(MaskHealth::TooMuch.warning().unwrap().contains("paused"));
+    // Back to normal.
+    for _ in 0..20 {
+        t += 1.0 / 30.0;
+        c += 1;
+        p.update(t, Some(&mask(w, h, c, |x, _| x < 30)), PARAMS);
+    }
+    assert_eq!(p.frame().health, MaskHealth::Working);
+    assert!(p.frame().envelope > 0.99);
+}
+
+#[test]
+fn coverage_counts_only_what_lands_on_the_projector() {
+    let mut p = MaskProcessor::new();
+    let (w, h) = MaskProcessor::grid_for(320, 180);
+    p.update(0.0, Some(&mask(w, h, 1, |x, _| x < 10)), PARAMS);
+    // Only the left quarter of the camera picture lands on the projector.
+    p.set_inside(7, |uv| uv.x < 0.25);
+    p.update(0.03, Some(&mask(w, h, 2, |x, _| x < w / 4)), PARAMS);
+    assert!(p.frame().coverage > 0.99, "{}", p.frame().coverage);
+}
+
+#[test]
+fn big_masks_are_averaged_down_to_the_grid() {
+    let m = mask(1280, 720, 1, |x, _| x < 640);
+    let grid = MaskProcessor::grid_for(1280, 720);
+    assert_eq!(grid, (213, 120));
+    let a = resample(&m, grid);
+    assert_eq!(a[0], 1.0);
+    assert_eq!(a[212], 0.0);
+    let mid = a[106];
+    assert!((0.0..=1.0).contains(&mid));
+}

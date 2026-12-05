@@ -9,6 +9,8 @@
 use glam::Vec2;
 
 use crate::command_cue::{apply_cue, parse_cue};
+use crate::command_mask::{apply_align, apply_people_mask, parse_mask};
+pub use crate::command_mask::{AlignStep, MaskChange};
 use crate::command_people::{apply_people, parse_people, PeopleCmd};
 use crate::command_scene::{
     apply_scene, parse_mask_edge, parse_role, parse_scene, parse_viewer, parse_wall_size, scene_note,
@@ -103,6 +105,22 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
   mask <surface> feather <0..100> | grow <-50..50>
                                a mask's soft edge, and how far its edge moves out
                                (or in, below 0), in projector pixels
+  people-mask <projector> on|off
+                               don't light people: black (or dim) where the camera
+                               sees people in front of this projector (on/off also
+                               works in Show)
+  people-mask <projector> camera <name>|default | grow <0..200> |
+              feather <0..100> | mode black|dim <0..1>
+                               the camera that sees them, how far past the body the
+                               mask reaches and its soft edge (projector pixels at
+                               1080 lines), black or dimmed to a level
+  align-camera <projector> <camera> start|solve|clear
+                               map a camera's picture onto a projector's image: start
+                               projects dots one at a time and finds them (running
+                               editor), solve uses the points found, clear forgets it
+  align-camera <projector> <camera> point <cx> <cy> <px> <py>
+                               add a camera picture point and the projector image
+                               point it shows (0..1 each), then solve
   mirror <surface> on|off      flip a camera picture left to right
   react <surface> off|on [brightness|speed|size]
                                movement seen by the camera changes the brightness,
@@ -310,6 +328,17 @@ pub enum Command {
     },
     /// Video, people effects, tracking and the simulation (see `command_people`).
     People(PeopleCmd),
+    /// "Don't light people" on a projector (see `command_mask`).
+    PeopleMask {
+        projector: u32,
+        change: MaskChange,
+    },
+    /// Aligning a camera's picture to a projector's image.
+    AlignCamera {
+        projector: u32,
+        camera: Option<String>,
+        step: AlignStep,
+    },
 }
 
 pub(crate) fn num<T: std::str::FromStr>(words: &[&str], i: usize, what: &str) -> Result<T, CoreError> {
@@ -408,6 +437,9 @@ impl Command {
         }
         if let Some(people) = parse_people(&verb, line, &words) {
             return people;
+        }
+        if let Some(mask) = parse_mask(&verb, line, &words) {
+            return mask;
         }
         let cmd = match verb.as_str() {
             "list" | "ls" => Command::List,
@@ -521,15 +553,29 @@ impl Command {
     /// False for commands that only read the project (`list`, `status`, `help`, `cues`) and
     /// for cue playback, which changes what the outputs show but never the project.
     pub fn mutates(&self) -> bool {
-        !matches!(self, Command::List | Command::Status | Command::Help | Command::CueList)
-            && !self.is_cue_playback()
+        !matches!(
+            self,
+            Command::List
+                | Command::Status
+                | Command::Help
+                | Command::CueList
+                | Command::PeopleMask { change: MaskChange::Report, .. }
+        ) && !self.is_cue_playback()
             && !self.is_live()
     }
 
     /// People and video commands a running editor answers (`people`, `learn-background`,
-    /// `clear`, `play`, `pause`, ...): they change what the outputs show, never the project.
+    /// `clear`, `play`, `pause`, `align-camera … start`, ...): they change what the outputs
+    /// show, never the project.
     pub fn is_live(&self) -> bool {
         matches!(self, Command::People(p) if p.is_live())
+            || matches!(self, Command::AlignCamera { step: AlignStep::Start, .. })
+    }
+
+    /// Changes allowed while the show is locked besides blackout and cue playback: turning a
+    /// projector's people mask on or off (a safety switch for the show).
+    pub fn allowed_in_show(&self) -> bool {
+        matches!(self, Command::PeopleMask { change: MaskChange::On(_) | MaskChange::Report, .. })
     }
 
     /// GO, Back, jump and Release: answered by a running show's cue player, and allowed while
@@ -542,12 +588,18 @@ impl Command {
     pub fn apply(&self, project: &mut Project) -> Result<String, CoreError> {
         match self {
             Command::List => Ok(list(project)),
-            Command::Status => Ok(format!(
-                "{} projector(s), {} surface(s), {} blacked out",
-                project.projectors.len(),
-                project.surface_count(),
-                project.projectors.iter().filter(|p| p.blackout).count()
-            )),
+            Command::Status => {
+                let masks: Vec<String> =
+                    project.people.masks.iter().filter(|m| m.enabled).map(|m| format!("P{}", m.projector)).collect();
+                let masks =
+                    if masks.is_empty() { String::new() } else { format!(", people mask on {}", masks.join(" ")) };
+                Ok(format!(
+                    "{} projector(s), {} surface(s), {} blacked out{masks}",
+                    project.projectors.len(),
+                    project.surface_count(),
+                    project.projectors.iter().filter(|p| p.blackout).count()
+                ))
+            }
             Command::Help => Ok(HELP.into()),
             Command::AddProjector => {
                 if project.projectors.len() >= crate::project::MAX_PROJECTORS {
@@ -612,6 +664,8 @@ impl Command {
             | Command::CueUpdate { .. }
             | Command::CueFade { .. } => apply_cue(self, project),
             Command::People(cmd) => apply_people(cmd, project),
+            Command::PeopleMask { projector, change } => apply_people_mask(project, *projector, change),
+            Command::AlignCamera { projector, camera, step } => apply_align(project, *projector, camera, step),
             _ => self.apply_to_surface(project),
         }
     }
@@ -785,5 +839,6 @@ fn list(project: &Project) -> String {
         }
     }
     out.extend(project.space.summary().into_iter().map(|line| format!("space: {line}")));
+    out.extend(project.people.masks.iter().map(|m| m.describe()));
     out.join("\n")
 }

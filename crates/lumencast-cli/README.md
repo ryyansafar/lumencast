@@ -283,6 +283,22 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
   mask <surface> feather <0..100> | grow <-50..50>
                                a mask's soft edge, and how far its edge moves out
                                (or in, below 0), in projector pixels
+  people-mask <projector> on|off
+                               don't light people: black (or dim) where the camera
+                               sees people in front of this projector (on/off also
+                               works in Show)
+  people-mask <projector> camera <name>|default | grow <0..200> |
+              feather <0..100> | mode black|dim <0..1>
+                               the camera that sees them, how far past the body the
+                               mask reaches and its soft edge (projector pixels at
+                               1080 lines), black or dimmed to a level
+  align-camera <projector> <camera> start|solve|clear
+                               map a camera's picture onto a projector's image: start
+                               projects dots one at a time and finds them (running
+                               editor), solve uses the points found, clear forgets it
+  align-camera <projector> <camera> point <cx> <cy> <px> <py>
+                               add a camera picture point and the projector image
+                               point it shows (0..1 each), then solve
   mirror <surface> on|off      flip a camera picture left to right
   react <surface> off|on [brightness|speed|size]
                                movement seen by the camera changes the brightness,

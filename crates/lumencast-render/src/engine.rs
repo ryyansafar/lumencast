@@ -16,6 +16,7 @@ use crate::crossfade::Crossfades;
 use crate::gpu::RenderTarget;
 use crate::guides::{GuidePass, Guides};
 use crate::media::LiveInputs;
+use crate::people_mask::{PeopleMaskPass, PeopleMasks};
 use crate::playground::Playground;
 
 pub struct Engine {
@@ -30,7 +31,11 @@ pub struct Engine {
     /// Surfaces in a cue crossfade for the next frames, with their incoming look, set by the
     /// host (see [`crate::crossfade::crossfades`]; empty: none).
     pub crossfades: Crossfades,
+    /// "Don't light people" masks per projector for the next frames, set by the host (empty:
+    /// none). Drawn over the finished output, before the guides.
+    pub people_masks: PeopleMasks,
     guide_pass: GuidePass,
+    mask_pass: PeopleMaskPass,
     frame: u32,
 }
 
@@ -43,7 +48,9 @@ impl Engine {
             live: LiveInputs::default(),
             guides: Guides::new(),
             crossfades: Crossfades::new(),
+            people_masks: PeopleMasks::new(),
             guide_pass: GuidePass::new(device),
+            mask_pass: PeopleMaskPass::new(device),
             frame: 0,
         }
     }
@@ -114,6 +121,13 @@ impl Engine {
         for p in &project.projectors {
             let out = &self.outputs[&p.id];
             self.compositor.render(device, queue, &mut enc, p, out, &info);
+        }
+        let masks = &self.people_masks;
+        self.mask_pass.retain(|id| masks.contains_key(&id));
+        for p in project.projectors.iter().filter(|p| !p.blackout) {
+            if let Some(m) = masks.get(&p.id) {
+                self.mask_pass.draw(device, queue, &mut enc, p.id, &self.outputs[&p.id], m);
+            }
         }
         let guides = &self.guides;
         let wanted = |id: u32| {

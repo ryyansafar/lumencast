@@ -353,6 +353,10 @@ pub struct Space {
     /// Surfaces drawn on the scan in 3D.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub anchors: Vec<SurfaceAnchor>,
+    /// Cameras aligned to projectors (camera picture → projector image for the wall), for the
+    /// people mask and the people effects' "Aligned to projector" mapping.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alignments: Vec<crate::people_mask::CameraAlignment>,
 }
 
 fn default_sweet_spot() -> Vec3 {
@@ -368,6 +372,7 @@ impl Default for Space {
             projectors: Vec::new(),
             sweet_spot: default_sweet_spot(),
             anchors: Vec::new(),
+            alignments: Vec::new(),
         }
     }
 }
@@ -395,6 +400,19 @@ impl Space {
 
     pub fn projector_mut(&mut self, id: u32) -> Option<&mut ProjectorCalibration> {
         self.projectors.iter_mut().find(|p| p.projector == id)
+    }
+
+    /// The alignment saved for exactly this projector and camera.
+    pub fn alignment(&self, projector: u32, camera: Option<&str>) -> Option<&crate::people_mask::CameraAlignment> {
+        self.alignments.iter().find(|a| a.projector == projector && a.camera.as_deref() == camera)
+    }
+
+    /// Replaces (or adds) the alignment of its projector and camera.
+    pub fn set_alignment(&mut self, a: crate::people_mask::CameraAlignment) {
+        match self.alignments.iter_mut().find(|o| o.projector == a.projector && o.camera == a.camera) {
+            Some(o) => *o = a,
+            None => self.alignments.push(a),
+        }
     }
 
     pub fn anchor(&self, surface: u32) -> Option<&SurfaceAnchor> {
@@ -437,6 +455,10 @@ impl Space {
             };
             let err = c.error_px.map_or(String::new(), |e| format!(", {e:.1} px rms"));
             out.push(format!("camera '{}': {state} ({how}, {} points{err})", c.camera, c.points.len()));
+        }
+        for a in &self.alignments {
+            let cam = a.camera.as_deref().unwrap_or("default camera");
+            out.push(format!("camera '{cam}' on P{}: {}", a.projector, a.describe()));
         }
         if !self.anchors.is_empty() {
             let ids: Vec<String> = self.anchors.iter().map(|a| format!("S{}", a.surface)).collect();

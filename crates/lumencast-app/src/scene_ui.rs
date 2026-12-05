@@ -54,7 +54,7 @@ pub fn controls(ui: &mut egui::Ui, s: &mut Surface, aspect: f32, mixed: &[&str],
 
 fn viewer(ui: &mut egui::Ui, s: &mut Surface, aspect: f32, pops_out: bool, follow_hint: Option<&str>) {
     widgets::overline(ui, "Viewer");
-    let modes = ["Fixed", "Follow primary viewer"];
+    let modes = ["Fixed", "Follow viewer"];
     let i = usize::from(s.world.follow_viewer);
     let picked =
         ui.push_id(("viewer-mode", s.id), |ui| widgets::segmented(ui, &modes, Some(i), egui::vec2(140.0, CONTROL_H)));

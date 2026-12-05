@@ -19,6 +19,8 @@
   - a **real projector** (a borderless full-screen window on the display you pick),
   - a **virtual window** on your own screen that shows exactly what the projector would show,
   - or **only the 3D room**.
+- **Videos.** Drop an MP4 or MOV on a surface (hardware decoded on macOS), loop it, play it back and forth, change its speed, or start from the bundled sample clips.
+- **Effects that follow people.** A webcam (or several, network cameras and ESP32 sensors) sees the audience: their **silhouettes** in liquid colour, rainbow echoes, neon outlines, ripples, reveals or particles; a **follow spot** on each person; **footsteps** where they walk; a **drawable wall** they paint with their hands; and trompe-l'œil scenes that follow the viewer's head. A Cameras panel shows what every camera sees, and simulated people or a recorded clip let you rehearse without anyone in the room.
 - **3D practice room.** Place virtual projectors in a room (or load your own `.glb` model of a building or stage), see their beams, and **edit surfaces directly in 3D** — drag points across the walls and the image follows.
 - **Simple by default, Advanced when you need it.** Advanced mode adds exact numbers, resolutions, lens shift, room lighting and a command console.
 - **AI agents (MCP).** Run `lumencast-cli mcp` and connect Claude, Cursor or any MCP client: agents can list projectors, draw surfaces, change looks and get a rendered snapshot back to check their work. Local only; agent edits land on the editor's undo stack. See [crates/lumencast-mcp/README.md](crates/lumencast-mcp/README.md).

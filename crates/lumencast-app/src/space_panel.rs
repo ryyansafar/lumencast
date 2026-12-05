@@ -181,10 +181,11 @@ impl App {
             SpaceTool::Projector(w) => format!("Calibrate P{}", w.projector),
             SpaceTool::Camera(w) => format!("Calibrate camera · {}", w.camera),
             SpaceTool::Draw(_) => "Draw a surface on the scan".to_string(),
+            SpaceTool::CameraAlign(w) => format!("Align camera to P{}", w.projector),
         };
         let mut open = true;
         let mut keep = true;
-        let width = if matches!(tool, SpaceTool::Camera(_)) { 560.0 } else { 360.0 };
+        let width = if matches!(tool, SpaceTool::Camera(_) | SpaceTool::CameraAlign(_)) { 560.0 } else { 360.0 };
         let top = TOP_BAR_H + STRIP_H + HINT_H + GAP_12;
         // Room for the title bar, the window's margins and a gap above the bottom bar.
         const CHROME: f32 = 96.0;
@@ -204,6 +205,7 @@ impl App {
                         SpaceTool::Projector(w) => self.projector_window(ui, w),
                         SpaceTool::Camera(w) => self.camera_window(ui, w),
                         SpaceTool::Draw(w) => self.draw_window(ui, w),
+                        SpaceTool::CameraAlign(w) => self.camera_align_window(ui, w),
                     };
                 });
             });
@@ -349,7 +351,7 @@ impl App {
                 }
             }
             Some(SpaceTool::Camera(w)) => marks.extend(w.room_marks()),
-            None => {}
+            Some(SpaceTool::CameraAlign(_)) | None => {}
         }
         for (p, label) in marks {
             if let Some(s) = screen(p) {
@@ -377,6 +379,7 @@ impl App {
         let pattern = match &self.space.tool {
             Some(SpaceTool::Projector(w)) => self.projector_pattern(w),
             Some(SpaceTool::Camera(w)) => self.camera_pattern(w),
+            Some(SpaceTool::CameraAlign(w)) => Some((w.projector, w.guides())),
             _ => None,
         };
         if let Some((pid, guides)) = pattern {

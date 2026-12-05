@@ -216,6 +216,8 @@ pub struct App {
     pub(crate) pasteboard: (isize, bool),
     /// Scan import, alignment and the calibration wizards.
     pub(crate) space: crate::space_ui::SpaceTools,
+    /// "Don't light people" masks at work.
+    pub(crate) pmask: crate::people_mask_live::PeopleMaskRuntime,
     /// Cue triggers from OSC, WebSocket, the phone remote and MIDI.
     pub(crate) remote: crate::remote::Remote,
     /// Running with the editor window covered or minimised (`background.rs`).
@@ -279,6 +281,7 @@ impl App {
             #[cfg(target_os = "macos")]
             pasteboard: (-1, false),
             space: Default::default(),
+            pmask: Default::default(),
             remote: Default::default(),
             bg: Default::default(),
         };
@@ -308,6 +311,7 @@ impl App {
             let camera = s.camera().flatten();
             live.movement.insert(s.id, crate::people::people_level(frame, react.input, camera, react.sensitivity));
         }
+        self.engine.people_masks = self.pmask.update(&project, frame, now);
         live.people = frame.clone();
         self.engine.live = live;
         let root = self.st.path.as_deref().and_then(Path::parent);
@@ -357,6 +361,7 @@ impl App {
     pub(crate) fn restore_lock_guard(&mut self, guard: Option<Project>) {
         if let Some(mut locked) = guard {
             locked.keep_blackout_from(&self.st.project);
+            locked.keep_people_mask_switches_from(&self.st.project);
             if locked != self.st.project {
                 log::error!("a change reached the project while the show was locked; it was put back");
                 self.st.project = locked;

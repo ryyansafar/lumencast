@@ -9,6 +9,7 @@ pub mod backend;
 pub mod image;
 pub mod server;
 pub mod tools;
+pub mod tools_mask;
 
 use std::path::PathBuf;
 

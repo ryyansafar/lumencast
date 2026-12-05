@@ -49,6 +49,8 @@ pub struct Input<'a> {
     /// The project has no file yet (`Untitled`), and whether it has unsaved changes.
     pub untitled: bool,
     pub dirty: bool,
+    /// "Don't light people" problems (camera lost, not aligned, covering too much).
+    pub people_masks: Vec<String>,
 }
 
 /// Where an output goes when it is not a connected projector.
@@ -121,6 +123,7 @@ pub fn items(i: &Input) -> Vec<Item> {
     if i.show {
         out.extend(i.outputs.iter().map(|o| item(output_text(o), None)));
     }
+    out.extend(i.people_masks.iter().map(|w| item(w.clone(), None)));
     for (name, surface) in &i.missing_cameras {
         out.push(item(format!("Camera \"{name}\" is not available."), Some(Action::ChooseCamera(*surface))));
     }
@@ -187,6 +190,7 @@ mod tests {
             outputs: vec![],
             untitled: false,
             dirty: false,
+            people_masks: vec!["People mask on P1: camera lost".into()],
         };
         let texts: Vec<String> = items(&input).into_iter().map(|i| i.text).collect();
         assert_eq!(
@@ -194,12 +198,19 @@ mod tests {
             [
                 "EPSON PJ is not connected. Projector 1 is showing in a preview window.",
                 "Projector 1 is running at 41 fps (below its display's rate).",
+                "People mask on P1: camera lost",
                 "Camera \"FaceTime HD\" is not available.",
                 "Autosave failed: disk is full.",
             ]
         );
-        let ok =
-            Input { slow: vec![], missing_cameras: vec![], unsaved_minutes: Some(4), autosave_error: None, ..input };
+        let ok = Input {
+            slow: vec![],
+            missing_cameras: vec![],
+            unsaved_minutes: Some(4),
+            autosave_error: None,
+            people_masks: vec![],
+            ..input
+        };
         assert_eq!(items(&ok).len(), 2);
         let note = items(&ok).into_iter().find(|i| i.text.contains("autosaved")).expect("autosave note");
         assert!(!note.warning);
@@ -224,6 +235,7 @@ mod tests {
             outputs: vec![],
             untitled: false,
             dirty: false,
+            people_masks: vec![],
         }
     }
 

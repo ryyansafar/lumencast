@@ -203,6 +203,10 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                simulated people in the 3D room, seen by virtual
                                cameras (mixed, walk, stand, wave, touch, crouch,
                                jump, turn)
+  simulate at-projector <projector>
+                               a virtual camera at the projector's lens; while
+                               simulating it is the default camera (tests the
+                               people mask end to end)
   react-input <surface> movement|people|nearest
                                what drives React: movement, people count or how
                                close the nearest person is

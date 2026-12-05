@@ -98,6 +98,9 @@ pub fn people_cameras(project: &Project, panel: &[Option<String>]) -> Vec<Option
     for c in &project.people.cameras {
         add(c.camera.clone());
     }
+    for m in project.people.masks.iter().filter(|m| m.enabled) {
+        add(m.camera.clone());
+    }
     for s in project.surfaces().filter(|s| !s.is_mask()) {
         if let Some(view) = s.source.kind.camera_view() {
             add(view.camera.clone());
@@ -212,6 +215,7 @@ impl PeopleHub {
         let keys = people_cameras(project, &self.panel);
         let masks_wanted = |key: &Option<String>| {
             project.surfaces().any(|s| matches!(&s.source.kind, SourceKind::Silhouette(fx) if fx.view.camera == *key))
+                || project.people.masks.iter().any(|m| m.enabled && m.camera == *key)
         };
         // Pictures from the hub and from movie files.
         self.videos.retain(|k, _| keys.iter().any(|c| c.as_deref() == Some(k.as_str())));

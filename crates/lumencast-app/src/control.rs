@@ -110,6 +110,12 @@ pub fn gate(line: &str, locked: bool) -> Gate {
             return Gate::Cue(cmds.clone());
         }
     }
+    // A projector's people mask may be switched on or off during the show (a safety switch).
+    if let Ok(HostCommand::Core(cmds)) = &parsed {
+        if !cmds.is_empty() && cmds.iter().all(Command::allowed_in_show) {
+            return Gate::Allow;
+        }
+    }
     let writes = verb == "save" || parsed.as_ref().is_ok_and(HostCommand::mutates);
     if locked && writes {
         return Gate::Refuse(LOCKED_REPLY.into());
@@ -260,8 +266,14 @@ impl App {
                         let reply = if verb == "status" {
                             let f = self.people.frame();
                             let sim = if f.cameras.iter().any(|c| c.simulated) { " (simulated)" } else { "" };
-                            let bg = self.bg.status_suffix(&self.out.rates, std::time::Instant::now());
-                            format!("{reply}; {} people seen by {} camera(s){sim}{bg}", f.count(), f.cameras.len())
+                            let now = std::time::Instant::now();
+                            let bg = self.bg.status_suffix(&self.out.rates, now);
+                            let masks = self.pmask.status_suffix(now);
+                            format!(
+                                "{reply}; {} people seen by {} camera(s){sim}{bg}{masks}",
+                                f.count(),
+                                f.cameras.len()
+                            )
                         } else {
                             reply
                         };
@@ -277,6 +289,9 @@ impl App {
     /// change what the outputs show, never the project.
     pub fn apply_live(&mut self, cmd: &Command) -> Result<String, String> {
         use lumencast_core::command_people::PeopleCmd;
+        if let Command::AlignCamera { projector, camera, .. } = cmd {
+            return self.start_camera_align(*projector, camera.clone());
+        }
         let Command::People(p) = cmd else { return Err("not a live command".into()) };
         let video_path = |st: &crate::state::EditorState, id: u32| -> Result<String, String> {
             match &st.project.surface(id).ok_or(format!("there is no surface {id}"))?.source.kind {

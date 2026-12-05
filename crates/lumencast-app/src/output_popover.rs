@@ -160,6 +160,9 @@ impl App {
                 p.blackout = own;
             }
         }
+        widgets::hairline(ui, GAP_4);
+        self.people_mask_block(ui, id);
+        widgets::hairline(ui, GAP_4);
         if ui.button("Revert calibration…").clicked() {
             self.ui.revert_open = !self.ui.revert_open;
         }

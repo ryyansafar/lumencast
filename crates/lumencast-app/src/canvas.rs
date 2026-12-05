@@ -106,6 +106,8 @@ pub struct Look<'a> {
     /// Flashes to mirror on the canvas, and the time.
     pub fx: &'a Effects,
     pub now: f64,
+    /// "Show mask": the people mask tinted over the raster (texture, projector → camera map).
+    pub people_mask: Option<(egui::TextureId, glam::DMat3)>,
 }
 
 pub(crate) struct Frame {

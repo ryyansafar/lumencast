@@ -253,6 +253,22 @@ impl VirtualCamera {
         cam
     }
 
+    /// A camera exactly at a projector's lens (`k`, `pose`: its calibration, or its placement),
+    /// looking where it shines, for testing the people mask with simulated people.
+    pub fn at_projector(name: String, k: &Intrinsics, pose: &Pose, aspect: f32) -> Self {
+        let mut cam = Self { name, position: pose.position, ..Self::default() };
+        // Aim along the lens axis through the image centre (with lens shift, the middle of the
+        // picture), so the camera sees what the projector lights.
+        let centre = pose.rotation * k.unproject(glam::Vec2::splat(0.5));
+        cam.aim_at(pose.position + centre.normalize_or(pose.forward()));
+        let hfov = (2.0 * (0.5 / k.fx.max(1e-3)).atan()).to_degrees();
+        // A little wider than the projector, so people at its edges are seen too.
+        cam.hfov_deg = (hfov + 4.0).clamp(HFOV_RANGE.0, HFOV_RANGE.1);
+        cam.width = 640;
+        cam.height = ((640.0 / aspect.max(0.1)).round() as u32).clamp(64, 1080);
+        cam
+    }
+
     /// Turns it to look at `target`.
     pub fn aim_at(&mut self, target: Vec3) {
         let d = (target - self.position).normalize_or(Vec3::NEG_Z);

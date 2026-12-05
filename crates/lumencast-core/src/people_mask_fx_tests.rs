@@ -172,10 +172,10 @@ fn coverage_counts_only_what_lands_on_the_projector() {
 fn big_masks_are_averaged_down_to_the_grid() {
     let m = mask(1280, 720, 1, |x, _| x < 640);
     let grid = MaskProcessor::grid_for(1280, 720);
-    assert_eq!(grid, (213, 120));
+    assert_eq!(grid, (320, 180));
     let a = resample(&m, grid);
     assert_eq!(a[0], 1.0);
-    assert_eq!(a[212], 0.0);
-    let mid = a[106];
+    assert_eq!(a[319], 0.0);
+    let mid = a[160];
     assert!((0.0..=1.0).contains(&mid));
 }

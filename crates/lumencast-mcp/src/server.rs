@@ -229,6 +229,30 @@ impl LumencastServer {
         self.exec(tools::set_react(&p)).await
     }
 
+    #[tool(description = "\"Don't light people\" on a projector: where a camera sees people in front of it, the \
+        projector shows black (or a dim level), so nobody is dazzled and their shadow is a clean cut-out. on: \
+        true/false (allowed during the locked show). camera: a camera name or \"default\". grow 0..200 and \
+        feather 0..100: projector pixels at 1080 lines past the body (cover the camera's delay) and the soft \
+        edge. mode \"black\" or \"dim\" with level 0..1 (light left on people). The camera must be aligned to \
+        the projector first (align_camera). Only the fields you pass change; none: report the settings.")]
+    async fn set_people_mask(
+        &self,
+        Parameters(p): Parameters<crate::tools_mask::SetPeopleMask>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.exec(crate::tools_mask::set_people_mask(&p)).await
+    }
+
+    #[tool(description = "Align a camera's picture to a projector's image (for the people mask and for people \
+        effects placed \"aligned\"). action \"start\": the projector shows dots one at a time and the editor finds \
+        them in the camera picture (about 10 s; needs the running editor; check the result with get_project or \
+        list). \"solve\": solve from points already measured. \"clear\": forget it. camera: name or \"default\".")]
+    async fn align_camera(
+        &self,
+        Parameters(p): Parameters<crate::tools_mask::AlignCamera>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.exec(crate::tools_mask::align_camera(&p)).await
+    }
+
     #[tool(
         description = "Render what a projector outputs (target = its id) or the 3D practice room with every \
         projector shining into it (target = \"room\") and return it as a PNG image so you can see the \

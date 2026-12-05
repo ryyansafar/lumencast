@@ -147,6 +147,8 @@ fn offline_session_edits_and_saves_the_project() {
         "set_source",
         "set_viewer",
         "set_react",
+        "set_people_mask",
+        "align_camera",
         "render_snapshot",
         "list_displays",
         "select_surfaces",
@@ -269,4 +271,30 @@ fn mcp_refuses_remote_addresses_and_missing_files() {
     assert_eq!(o.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&o.stderr).contains("lumencast-cli new"));
     assert!(o.stdout.is_empty(), "nothing but MCP messages may go to stdout");
+}
+
+#[test]
+fn the_people_mask_round_trips_through_get_project() {
+    let path = new_project("people-mask");
+    let mut mcp = Mcp::start(&["mcp", "--project", &path.to_string_lossy()]);
+    mcp.handshake();
+    for (cx, cy, px, py) in [(0.1, 0.1, 0.0, 0.0), (0.9, 0.12, 1.0, 0.0), (0.88, 0.9, 1.0, 1.0), (0.12, 0.85, 0.0, 1.0)]
+    {
+        let line = format!("align-camera 1 default point {cx} {cy} {px} {py}");
+        assert!(!is_error(&mcp.call("run_command", json!({ "line": line }))));
+    }
+    let solved = mcp.call("align_camera", json!({ "projector": 1, "camera": "default", "action": "solve" }));
+    assert!(!is_error(&solved) && text_of(&solved).contains("aligned to P1"), "{solved}");
+    let on =
+        mcp.call("set_people_mask", json!({ "projector": 1, "on": true, "grow": 55, "mode": "dim", "level": 0.1 }));
+    assert!(!is_error(&on), "{on}");
+    let project: Value = serde_json::from_str(&text_of(&mcp.call("get_project", json!({})))).unwrap();
+    let mask = &project["people"]["masks"][0];
+    assert_eq!(mask["enabled"], json!(true), "{project}");
+    assert_eq!(mask["grow"], json!(55.0));
+    assert_eq!(mask["mode"], json!("Dim"));
+    assert_eq!(project["space"]["alignments"][0]["points"].as_array().unwrap().len(), 4);
+    let start = mcp.call("align_camera", json!({ "projector": 1, "camera": "default", "action": "start" }));
+    assert!(is_error(&start) && text_of(&start).contains("running editor"), "{start}");
+    mcp.finish();
 }

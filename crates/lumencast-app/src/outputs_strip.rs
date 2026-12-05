@@ -288,6 +288,7 @@ impl App {
             outputs: self.st.project.projectors.iter().filter_map(|p| self.output_note(p)).collect(),
             untitled: self.st.path.is_none(),
             dirty: self.st.dirty,
+            people_masks: self.pmask.warnings(),
         })
     }
 

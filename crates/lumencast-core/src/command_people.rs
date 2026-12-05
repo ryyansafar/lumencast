@@ -62,6 +62,11 @@ pub enum PeopleCmd {
         people: Option<u32>,
         motion: Option<SimMotion>,
     },
+    /// A virtual camera exactly at a projector's lens (first in the list, so it is the default
+    /// camera while simulating).
+    SimAtProjector {
+        projector: u32,
+    },
     /// Live: list the people seen.
     People,
     /// Live: learn the empty room now.
@@ -360,6 +365,12 @@ fn parse_camera_switch(verb: &str, words: &[&str]) -> Result<PeopleCmd, CoreErro
 }
 
 fn parse_simulate(words: &[&str]) -> Result<PeopleCmd, CoreError> {
+    if words.get(1).is_some_and(|w| w.eq_ignore_ascii_case("at-projector")) {
+        let w = words.get(2).copied().unwrap_or("1");
+        let digits = w.strip_prefix(['p', 'P']).unwrap_or(w);
+        let projector = digits.parse().map_err(|_| CoreError::Parse(format!("'{w}' is not a valid projector id")))?;
+        return Ok(PeopleCmd::SimAtProjector { projector });
+    }
     let on = on_off(words.get(1))?;
     let mut people = None;
     let mut motion = None;
@@ -493,6 +504,21 @@ pub(crate) fn apply_people(cmd: &PeopleCmd, project: &mut Project) -> Result<Str
                 "pose {} on {}",
                 if *on { "on" } else { "off" },
                 camera.as_deref().unwrap_or("the first camera")
+            ))
+        }
+        PeopleCmd::SimAtProjector { projector } => {
+            let p = project.projector(*projector).ok_or(CoreError::NoProjector(*projector))?;
+            let (k, pose) = match project.space.projector(*projector) {
+                Some(crate::space::ProjectorCalibration { intrinsics, pose: Some(pose), .. }) => (*intrinsics, *pose),
+                _ => crate::space::placement_pinhole(&p.placement, p.width, p.height),
+            };
+            let name = format!("At P{projector}");
+            let cam = crate::people_setup::VirtualCamera::at_projector(name.clone(), &k, &pose, p.aspect());
+            let sim = &mut project.people.sim;
+            sim.cameras.retain(|c| c.name != name);
+            sim.cameras.insert(0, cam);
+            Ok(format!(
+                "virtual camera '{name}' at P{projector}'s lens (sim:{name}); while simulating it is the default camera"
             ))
         }
         PeopleCmd::Simulate { on, people, motion } => {

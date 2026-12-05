@@ -122,6 +122,8 @@ pub enum Action {
     DrawOnScan,
     /// Click your feet in the camera picture: the projector marks where it thinks they are.
     CheckCalibration,
+    /// Align the webcam's picture to the projector being edited (dots found automatically).
+    AlignCameraToProjector,
     /// Space: capture the tap point now (calibration tap mode).
     CaptureTap,
     /// GO: the next cue.
@@ -796,6 +798,9 @@ pub static REGISTRY: &[Entry] = &[
         .menu(M::Output, 3),
     Entry::new("space.check", "Check Calibration", G::Space, S::Global, &[])
         .does(Action::CheckCalibration)
+        .menu(M::Output, 3),
+    Entry::new("space.align_camera", "Align Webcam to Projector…", G::Space, S::Global, &[])
+        .does(Action::AlignCameraToProjector)
         .menu(M::Output, 3),
     Entry::new("space.draw", "Draw Surface on Scan…", G::Space, S::Global, &[])
         .does(Action::DrawOnScan)

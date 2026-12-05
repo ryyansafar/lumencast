@@ -23,6 +23,9 @@ impl Canvas {
         if let Some((card, gain, labels)) = look.card {
             testcard::paint(painter, frame.rect, card, gain, labels);
         }
+        if let Some((tex, to_camera)) = look.people_mask {
+            crate::people_mask_live::paint_warped(painter, frame.rect, tex, &to_camera);
+        }
         if look.blackout {
             painter.rect_filled(frame.rect, 0, Color32::from_black_alpha(178));
             painter.text(frame.rect.center(), egui::Align2::CENTER_CENTER, "BLACKOUT", theme::display(), DANGER);

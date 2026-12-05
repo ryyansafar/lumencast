@@ -23,7 +23,7 @@ use glam::Vec2;
 use crate::people::Mask;
 
 /// Rows of the working grid (columns follow the camera's aspect).
-pub const WORK_ROWS: u32 = 120;
+pub const WORK_ROWS: u32 = 180;
 /// Camera plus model delay the leading edge is pushed ahead for, seconds.
 pub const LATENCY_S: f32 = 0.12;
 /// How long past masks are kept (temporal maximum), seconds.

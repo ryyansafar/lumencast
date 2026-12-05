@@ -10,6 +10,8 @@ mod background;
 mod bars;
 mod bottombar;
 mod calib_wizard;
+mod camera_align;
+mod camera_align_ui;
 mod camera_wizard;
 mod camera_wizard_ui;
 mod cameras;
@@ -48,6 +50,8 @@ mod output_popover;
 mod outputs_strip;
 mod people;
 mod people_live;
+mod people_mask_live;
+mod people_mask_ui;
 mod people_ui;
 mod phone;
 mod prefs;
@@ -98,6 +102,8 @@ mod ui_masks;
 mod ui_menus;
 #[cfg(test)]
 mod ui_people;
+#[cfg(test)]
+mod ui_people_mask;
 #[cfg(test)]
 mod ui_selection;
 #[cfg(test)]

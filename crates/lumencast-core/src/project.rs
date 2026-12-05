@@ -217,6 +217,16 @@ impl Project {
         }
     }
 
+    /// Takes every projector's people mask on/off switch from `other` (they may be switched
+    /// during the locked show; nothing else may change there).
+    pub fn keep_people_mask_switches_from(&mut self, other: &Project) {
+        for m in &other.people.masks {
+            if self.people.mask(m.projector).is_none_or(|mine| mine.enabled != m.enabled) {
+                self.people.mask_mut(m.projector).enabled = m.enabled;
+            }
+        }
+    }
+
     /// True if both would be written to a project file the same way (runtime state such as
     /// Blackout aside).
     pub fn same_file(&self, other: &Project) -> bool {

@@ -20,6 +20,8 @@ pub enum SpaceTool {
     Projector(ProjectorWizard),
     Camera(Box<CameraWizard>),
     Draw(DrawOnScan),
+    /// Align a camera's picture to a projector's image (people mask, aligned effects).
+    CameraAlign(Box<crate::camera_align::CameraAlign>),
 }
 
 #[derive(Default)]
@@ -44,6 +46,7 @@ impl SpaceTools {
             Some(SpaceTool::Align(w)) => w.step() != AlignStep::Done,
             Some(SpaceTool::Projector(w)) => w.started,
             Some(SpaceTool::Draw(_)) => true,
+            Some(SpaceTool::CameraAlign(_)) => false,
             Some(SpaceTool::Camera(w)) => w.wants_room_point(),
             None => false,
         }
@@ -205,6 +208,13 @@ impl App {
                 self.space.tool = Some(SpaceTool::Draw(DrawOnScan::default()));
             }
             Action::CaptureTap => self.capture_tap(),
+            Action::AlignCameraToProjector => {
+                let pid = self.st.projector;
+                let camera = self.st.project.people.mask(pid).and_then(|m| m.camera.clone());
+                if let Err(e) = self.start_camera_align(pid, camera) {
+                    self.st.status = e;
+                }
+            }
             _ => return false,
         }
         true
@@ -270,9 +280,12 @@ impl App {
             }
         }
         let mut tool = self.space.tool.take();
+        self.cameras.align = None;
+        self.pmask.paused.clear();
         match &mut tool {
             Some(SpaceTool::Camera(w)) => self.camera_tick(w),
             Some(SpaceTool::Projector(w)) => self.projector_tick(w),
+            Some(SpaceTool::CameraAlign(w)) => self.camera_align_tick(w),
             _ => {}
         }
         if self.space.tool.is_none() {
@@ -293,6 +306,7 @@ impl App {
             Some(SpaceTool::Align(w)) => self.align_pick(w, pick),
             Some(SpaceTool::Projector(w)) => self.projector_pick(w, pick.world),
             Some(SpaceTool::Draw(w)) => self.draw_pick(w, pick),
+            Some(SpaceTool::CameraAlign(_)) => {}
             Some(SpaceTool::Camera(w)) => self.camera_room_pick(w, pick.world),
             None => {}
         }

@@ -343,6 +343,14 @@ impl App {
                 }
             }
         }
+        // "Show mask" of the people masks fed by this camera (the processed mask: grown, held).
+        let fed: Vec<u32> =
+            self.pmask.masks.iter().filter(|(_, m)| m.camera.as_ref() == Some(&v.key)).map(|(id, _)| *id).collect();
+        for id in fed {
+            if let Some((tex, _)) = self.pmask.preview_texture(ui.ctx(), id) {
+                painter.image(tex, rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+            }
+        }
         if o.grid {
             if let Some(cal) = &v.calibration {
                 // The same floor grid and main wall as the camera wizard's live check.

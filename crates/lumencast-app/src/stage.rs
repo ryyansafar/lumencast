@@ -77,6 +77,7 @@ impl App {
             card: gain.filter(|_| !blackout).map(|g| (&card, g, identify)),
             fx: &self.fx,
             now: self.now,
+            people_mask: self.pmask.preview_texture(ui.ctx(), pid),
         };
         let resp = self.canvas.show(ui, &mut self.st, tex, aspect, &look);
         let target = self.canvas.menu_target().filter(|_| !self.canvas.is_drawing());

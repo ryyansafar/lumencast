@@ -18,6 +18,8 @@ Then it quits that editor and deletes its temp folder.
     scripts/background-check.py --mode hide          # hide it completely
     scripts/background-check.py --no-output          # no output window (3D room only)
     scripts/background-check.py --release            # use the release build
+    scripts/background-check.py --people-mask        # also run "Don't light people" on simulated
+                                                     # people and check the mask keeps updating
 
 Exit status 0 when every check passed, 1 otherwise. Needs a desktop session (it opens windows)
 and Python 3 (standard library only).
@@ -105,7 +107,7 @@ def cpu_percent(pid, seconds):
 
 def measure(port, pid, samples, shot):
     """Reply times, output frame rate and CPU in the current window state."""
-    times, fps, window, ui_fps = [], None, "?", None
+    times, fps, window, ui_fps, mask = [], None, "?", None, None
     errors = []
     for _ in range(samples):
         try:
@@ -122,6 +124,9 @@ def measure(port, pid, samples, shot):
         m = re.search(r"editor window (\w+) \((\d+) fps\)", reply)
         if m:
             window, ui_fps = m.group(1), int(m.group(2))
+        m = re.search(r"people mask P\d+ (\w+)[^,]*, (\d+) masks/s, ([\d.]+) ms", reply)
+        if m:
+            mask = (m.group(1), int(m.group(2)), float(m.group(3)))
         time.sleep(0.1)
     for line in ["blackout on", "blackout off", f"snapshot 1 {shot}"]:
         try:
@@ -133,7 +138,8 @@ def measure(port, pid, samples, shot):
             errors.append(f"{line}: {e}")
             times.append((float("inf"), line.split()[0]))
     cpu = cpu_percent(pid, 3.0)
-    return {"times": times, "fps": fps, "ui_fps": ui_fps, "window": window, "cpu": cpu, "errors": errors}
+    return {"times": times, "fps": fps, "ui_fps": ui_fps, "window": window, "cpu": cpu, "errors": errors,
+            "mask": mask}
 
 
 def show(label, r):
@@ -143,6 +149,9 @@ def show(label, r):
     ui = "-" if r["ui_fps"] is None else f"{r['ui_fps']} fps"
     print(f"{label:8} window={r['window']:9} reply p50={p50 * 1000:7.1f} ms  worst={worst * 1000:8.1f} ms ({worst_cmd})"
           f"  editor ui={ui:8}  output={fps:8}  cpu={r['cpu']:5.1f} %")
+    if r["mask"]:
+        state, rate, cost = r["mask"]
+        print(f"         people mask: {state}, {rate} masks/s, {cost:.2f} ms per mask")
     for e in r["errors"]:
         print(f"         error: {e}")
 
@@ -156,6 +165,8 @@ def main():
     ap.add_argument("--port", type=int, default=7895, help="control port for this editor (default 7895)")
     ap.add_argument("--hide-after", type=float, default=12.0, help="seconds before the window is hidden")
     ap.add_argument("--samples", type=int, default=15, help="status requests per phase")
+    ap.add_argument("--people-mask", action="store_true",
+                    help="simulated people, a virtual camera at P1 and Don't light people on")
     args = ap.parse_args()
 
     if port_in_use(args.port):
@@ -175,6 +186,9 @@ def main():
         subprocess.run([cli, "new", show_file], check=True, capture_output=True)
         if args.no_output:
             subprocess.run([cli, "exec", show_file, "output 1 room"], check=True, capture_output=True)
+        if args.people_mask:
+            for line in ["simulate on 3 walk", "simulate at-projector 1", "people-mask 1 on"]:
+                subprocess.run([cli, "exec", show_file, line], check=True, capture_output=True)
         env = dict(os.environ,
                    LUMENCAST_DATA_DIR=os.path.join(tmp, "data"),
                    LUMENCAST_CONTROL_PORT=str(args.port),
@@ -222,6 +236,11 @@ def main():
             # A locked screen does not pace frames; compare with at most the usual 60 Hz.
             elif hidden["fps"] < min(shown["fps"], 60) * (1 - MAX_FPS_DROP):
                 failed.append(f"the output slowed from {shown['fps']} to {hidden['fps']} fps while hidden")
+        if args.people_mask:
+            if not shown["mask"] or not hidden["mask"]:
+                failed.append("no people mask in the status")
+            elif hidden["mask"][1] < shown["mask"][1] * (1 - MAX_FPS_DROP) or hidden["mask"][0] != "working":
+                failed.append(f"the people mask slowed or stopped while hidden: {shown['mask']} -> {hidden['mask']}")
         for f in failed:
             print(f"FAIL: {f}")
         if not failed:

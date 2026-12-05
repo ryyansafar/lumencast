@@ -44,6 +44,8 @@ pub struct Cameras {
     /// The camera an open calibration wizard is using, kept apart so the panel's list and the
     /// wizard never overwrite each other.
     pub wizard: Option<String>,
+    /// The camera "Align camera to projector" is using (`Some(None)`: the first camera found).
+    pub align: Option<Option<String>>,
 }
 
 impl Default for Cameras {
@@ -58,6 +60,7 @@ impl Default for Cameras {
             offline: false,
             extra: Vec::new(),
             wizard: None,
+            align: None,
         }
     }
 }
@@ -116,6 +119,11 @@ impl Cameras {
         for c in self.extra.iter().filter(|c| lumencast_core::people_setup::is_hub_camera(c.as_deref())) {
             if !wanted.contains(c) {
                 wanted.push(c.clone());
+            }
+        }
+        if let Some(c) = self.align.clone().filter(|c| lumencast_core::people_setup::is_hub_camera(c.as_deref())) {
+            if !wanted.contains(&c) {
+                wanted.push(c);
             }
         }
         if let Some(name) = &self.wizard {

@@ -312,6 +312,18 @@ pub fn set_guides(p: &SetGuides) -> String {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct CueJump {
+    /// The cue number, as `list_cues` shows it, e.g. 2 or 2.5.
+    pub number: f32,
+}
+
+/// The `cue <number>` line for `cue_jump`, with the number checked.
+pub fn cue_jump(p: &CueJump) -> Result<String, String> {
+    let n = lumencast_core::cue::parse_number(&p.number.to_string())?;
+    Ok(format!("cue {}", lumencast_core::cue::format_number(n)))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct RunCommand {
     /// One line of the lumencast command language, e.g. "pattern 2 plasma" (see `help`).
     pub line: String,
@@ -628,6 +640,14 @@ mod tests {
         let cmd = lumencast_control::HostCommand::parse(line).unwrap_or_else(|e| panic!("{line}: {e}"));
         let lumencast_control::HostCommand::Core(cmds) = cmd else { panic!("{line} is not a core command") };
         lumencast_control::host::apply(p, &cmds).unwrap_or_else(|e| panic!("{line}: {e}"))
+    }
+
+    #[test]
+    fn cue_jump_checks_the_number() {
+        assert_eq!(cue_jump(&CueJump { number: 2.5 }).unwrap(), "cue 2.5");
+        assert_eq!(cue_jump(&CueJump { number: 3.0 }).unwrap(), "cue 3");
+        assert!(cue_jump(&CueJump { number: -1.0 }).unwrap_err().contains("cue numbers"));
+        assert!(cue_jump(&CueJump { number: f32::NAN }).is_err());
     }
 
     #[test]

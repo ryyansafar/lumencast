@@ -2,6 +2,8 @@
 
 **Blackout.** Turns every projector black at once. Button **BLACKOUT** in the top bar, key B or ⌘B. Not saved in the project. See [Show day](10-show-day.md#blackout).
 
+**Cue.** A prepared look for every surface (or some of them), stepped through with GO (Space in the Show view) and faded in over its fade time. Cues never move surfaces. See [Cues](14-cues.md).
+
 **Corner pin.** Dragging the four corners of a flat shape so a picture fits a real surface seen at an angle. A Rectangle surface is a corner pin. The picture is warped in perspective between the corners. See also homography.
 
 **Guides (projector guides).** Lines the projector draws on the wall while you edit: the outline of the selected surface, a ring on each point and a crosshair through the point you are moving. Switch them with **Guides on projector** or G. Never shown in Show or during Blackout. See [Tutorial: your first wall](02-tutorial-first-wall.md#5-fit-the-corners-to-the-wall).
@@ -18,7 +20,7 @@
 
 **Raster.** The whole rectangle of pixels a projector sends out, for example 1920×1080. The canvas shows the raster, and surfaces sit on it. The test card is drawn over the raster so you can see its edges on the wall.
 
-**Show lock.** The Show view. It locks the project against changes during a performance; only Blackout, looking and saving still work. See [Show day](10-show-day.md#the-show-view-lock).
+**Show lock.** The Show view. It locks the project against changes during a performance; only Blackout, cues (GO, Back, jump), looking and saving still work. See [Show day](10-show-day.md#the-show-view-lock).
 
 **Surface.** A shape on a projector's raster that shows a look. Called S1, S2 and so on. A rectangle (four corners, warped) or a drawn shape (any outline).
 

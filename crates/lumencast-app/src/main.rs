@@ -16,6 +16,9 @@ mod canvas_paint;
 mod canvas_tools;
 mod console;
 mod control;
+mod cues;
+mod cues_panel;
+mod cues_show;
 mod dropfiles;
 mod edit;
 mod edit_shape;
@@ -33,13 +36,17 @@ mod masks;
 mod menu_items;
 mod menubar;
 mod menus;
+mod midi;
 #[cfg(target_os = "macos")]
 mod native_menu;
 mod output;
 mod output_popover;
 mod outputs_strip;
+mod phone;
 mod prefs;
 mod project_io;
+mod remote;
+mod remote_ui;
 mod room;
 mod room_panel;
 mod room_viewer;
@@ -66,6 +73,8 @@ mod scene_mask_tests;
 mod tests;
 #[cfg(test)]
 mod ui_checks;
+#[cfg(test)]
+mod ui_cues;
 #[cfg(test)]
 mod ui_guides;
 #[cfg(test)]

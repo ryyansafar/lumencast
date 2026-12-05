@@ -8,6 +8,7 @@
 
 use glam::Vec2;
 
+use crate::command_cue::{apply_cue, parse_cue};
 use crate::command_scene::{apply_scene, parse_role, parse_scene, parse_viewer, parse_wall_size, scene_note};
 use crate::command_source::{apply_source, camera_name, parse_react, parse_source, react_note, rest_of_line};
 pub use crate::command_space::CalibStep;
@@ -91,6 +92,15 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
   calibrate projector <projector> clear
                                forget the projector's calibration
   camera-calibration <name> clear  forget a camera's calibration
+  go                           the next cue (the first one before any has gone)
+  back                         the cue before the current one
+  cue <number>                 jump to that cue, e.g. cue 2.5
+  release                      stop the follow timers until the next go
+  cues                         list the cues (> marks the current one in a running show)
+  cue-record [number] [name]   record a cue from every surface's current look
+                               (no number: after the last cue)
+  cue-update <number>          record every surface's current look into that cue
+  cue-fade <number> <seconds>  how long that cue's fade takes (0..30, 0 = a cut)
   help                         this text";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -224,6 +234,31 @@ pub enum Command {
     ClearCameraCalibration {
         camera: String,
     },
+    /// GO: the next cue (needs a running editor or player).
+    CueGo,
+    /// The cue before the current one.
+    CueBack,
+    /// Jump to the cue with this number.
+    CueJump {
+        number: f32,
+    },
+    /// Stop the follow timers until the next GO.
+    CueRelease,
+    /// List the cues.
+    CueList,
+    /// Record a cue from every surface's current look (`None`: after the last cue).
+    CueRecord {
+        number: Option<f32>,
+        name: String,
+    },
+    /// Record every surface's current look into an existing cue.
+    CueUpdate {
+        number: f32,
+    },
+    CueFade {
+        number: f32,
+        seconds: f32,
+    },
 }
 
 pub(crate) fn num<T: std::str::FromStr>(words: &[&str], i: usize, what: &str) -> Result<T, CoreError> {
@@ -316,7 +351,11 @@ impl Command {
         };
         let sid = || id(&words, 1, 's');
         let pid = || id(&words, 1, 'p');
-        let cmd = match verb.to_ascii_lowercase().as_str() {
+        let verb = verb.to_ascii_lowercase();
+        if let Some(cue) = parse_cue(&verb, &words) {
+            return cue;
+        }
+        let cmd = match verb.as_str() {
             "list" | "ls" => Command::List,
             "status" => Command::Status,
             "help" | "?" => Command::Help,
@@ -424,9 +463,16 @@ impl Command {
         Ok(cmd)
     }
 
-    /// False for commands that only read the project (`list`, `status`, `help`).
+    /// False for commands that only read the project (`list`, `status`, `help`, `cues`) and
+    /// for cue playback, which changes what the outputs show but never the project.
     pub fn mutates(&self) -> bool {
-        !matches!(self, Command::List | Command::Status | Command::Help)
+        !matches!(self, Command::List | Command::Status | Command::Help | Command::CueList) && !self.is_cue_playback()
+    }
+
+    /// GO, Back, jump and Release: answered by a running show's cue player, and allowed while
+    /// the show is locked (that is what the Show view is for).
+    pub fn is_cue_playback(&self) -> bool {
+        matches!(self, Command::CueGo | Command::CueBack | Command::CueJump { .. } | Command::CueRelease)
     }
 
     /// Applies the command and returns a human-readable reply.
@@ -490,6 +536,14 @@ impl Command {
                     }
                 }
             }
+            Command::CueGo
+            | Command::CueBack
+            | Command::CueJump { .. }
+            | Command::CueRelease
+            | Command::CueList
+            | Command::CueRecord { .. }
+            | Command::CueUpdate { .. }
+            | Command::CueFade { .. } => apply_cue(self, project),
             _ => self.apply_to_surface(project),
         }
     }

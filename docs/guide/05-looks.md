@@ -2,9 +2,9 @@
 
 The **Look** section on the left decides what the selected surface shows. Its heading reads "Look · NAME". With nothing selected it says "Select a surface to choose what it shows."
 
-At the top is a live preview of the surface's content. Below it is **Source**, with three choices: **Pattern**, **Image**, **Camera**.
+At the top is a live preview of the surface's content. Below it is **Source**, with four choices: **Pattern**, **Image**, **Camera**, **Scene**.
 
-Contents: [Pattern](#pattern) · [Image](#image) · [Camera](#camera) · [Brightness](#brightness) · [React to movement](#react-to-movement) · [Advanced](#advanced) · [Video (later)](#video-later)
+Contents: [Pattern](#pattern) · [Image](#image) · [Camera](#camera) · [Scene](#scene) · [Brightness](#brightness) · [React to movement](#react-to-movement) · [Advanced](#advanced) · [Video (later)](#video-later)
 
 ## Pattern
 
@@ -15,21 +15,19 @@ A pattern is a built-in generator: no files needed. Choose one in the **Pattern*
 | **Test card** | Grid, centre ring and cross, scrolling colour bars, a sweep line, a frame counter, an orange border and coloured corner blocks. Use it to line up. | none | no |
 | **Solid colour** | One flat colour. | 1 | no |
 | **Plasma** | Slow flowing blobs that blend the two colours. | 2 | yes |
-| **Rings** | Thin rings spreading outward from the centre. | 2 shown (see note) | yes |
+| **Rings** | Thin rings spreading outward from the centre, alternating between the two colours. | 2 | yes |
 | **Stripes** | Diagonal stripes in the two colours. | 2 | yes |
-| **Pulse** | A glow that pulses, brighter in the middle than at the edges. | 2 shown (see note) | Speed yes; Size is shown but the pulse does not use it |
-| **Outline grid** | A border, a grid and diagonals, with a sweep line. | none shown (see note) | yes |
-
-Note: the Look section shows two colour swatches for Rings and Pulse, but the pattern itself draws with the first colour only (the second has no visible effect). Outline grid is drawn in the first colour, but the Look section shows no swatch for it, so its colour cannot be changed in the editor; use the text command `color` (see [Command line](11-command-line.md)). Treat the table above as what the pattern looks like and test each one on your wall.
+| **Pulse** | A glow that pulses between the two colours, brighter in the middle than at the edges. | 2 | yes |
+| **Outline grid** | A border, a grid and diagonals in one colour, with a sweep line. | 1 | yes |
 
 Controls:
 
 - **Colours:** one or two swatches. Click a swatch to open the colour picker. The first is the main colour, the second the secondary colour. Switching away from a pattern and back keeps your settings.
 - **Brightness:** 0 to 1. See [Brightness](#brightness).
-- **Speed:** 0 (frozen) to 5. The default 1 is normal speed.
-- **Size:** 0.2 to 4. The default 1 is normal size.
+- **Speed:** the slider covers 0 (frozen) to 5. Its numeric field accepts the full command range, 0 to 10. The default 1 is normal speed.
+- **Size:** the slider covers 0.2 to 4. Its numeric field accepts the full command range, 0.05 to 10. The default 1 is normal size.
 
-Speed and Size appear only for animated patterns (everything except Test card and Solid colour). The text command language accepts a wider range for them (`speed` 0 to 10, `scale` 0.05 to 10); see [Command line](11-command-line.md).
+Speed and Size appear only for animated patterns (everything except Test card and Solid colour). Values outside the slider's part of the range are never clamped merely by opening Look, so agent- or command-set values stay intact. See [Command line](11-command-line.md).
 
 ## Image
 
@@ -80,6 +78,12 @@ When a camera is running, the bottom bar shows its name and frame rate, for exam
 The camera starts only when a surface needs it, and stops when none does.
 
 ![Camera look](../../design/screenshots/08_look_camera.png)
+
+## Scene
+
+**Scene** is the trompe-l'œil source: the surface becomes a window into a generated 3D scene, correct from one viewer position. Choose **Scene** in **Source**, then pick the scene and adjust **Depth**, **Punch**, **Light** (when the scene uses it), **Speed** and **Colours**. The **Viewer** block below sets the surface's real **Wall size** and where the viewer stands. Full explanation and setup: [Trompe-l'œil](08-trompe-loeil.md).
+
+![Scene controls with the Viewer block](../../design/screenshots/18_look_scene.png)
 
 ## Brightness
 

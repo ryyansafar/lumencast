@@ -143,3 +143,43 @@ fn the_bus_stops_when_dropped() {
         thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// Cue triggers from a show control app (OSC) and a browser (WebSocket) reach `take_cues`.
+#[test]
+fn cue_triggers_over_osc_and_websocket() {
+    use lumencast_sensors::CueAction;
+    let bus = SensorBus::start(BusConfig::local_ephemeral());
+    let osc = bus.local_addr(Transport::Osc).expect("osc listener");
+    let packet = |addr: &str, args: Vec<rosc::OscType>| {
+        rosc::encoder::encode(&rosc::OscPacket::Message(rosc::OscMessage { addr: addr.into(), args })).unwrap()
+    };
+    let s = sender();
+    s.send_to(&packet("/lumencast/go", vec![1.0f32.into()]), osc).unwrap();
+    s.send_to(&packet("/lumencast/go", vec![0.0f32.into()]), osc).unwrap();
+    s.send_to(&packet("/lumencast/cue", vec![2.5f32.into()]), osc).unwrap();
+    let ws_addr = bus.local_addr(Transport::WebSocket).expect("websocket listener");
+    let (mut ws, _) = tungstenite::connect(format!("ws://{ws_addr}/")).unwrap();
+    ws.send(tungstenite::Message::text(r#"{"type":"cue","action":"back"}"#)).unwrap();
+    ws.flush().unwrap();
+    let until = Instant::now() + Duration::from_secs(3);
+    let mut got = Vec::new();
+    while got.len() < 3 {
+        got.extend(bus.take_cues());
+        assert!(Instant::now() < until, "timed out: {got:?}");
+        thread::sleep(Duration::from_millis(5));
+    }
+    thread::sleep(Duration::from_millis(50));
+    got.extend(bus.take_cues());
+    let mut actions: Vec<(CueAction, Option<f32>, Transport)> =
+        got.iter().map(|c| (c.cue.action, c.cue.number, c.origin.transport)).collect();
+    actions.sort_by_key(|a| format!("{a:?}"));
+    assert_eq!(
+        actions,
+        [
+            (CueAction::Back, None, Transport::WebSocket),
+            (CueAction::Go, None, Transport::Osc),
+            (CueAction::Jump, Some(2.5), Transport::Osc)
+        ],
+        "the button release (0) did not fire a second GO"
+    );
+}

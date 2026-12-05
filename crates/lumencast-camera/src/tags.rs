@@ -51,7 +51,8 @@ mod imp {
             if w == 0 || h == 0 || luma.data.len() < w * h {
                 return Vec::new();
             }
-            let Ok(mut img) = apriltag::Image::zeros_with_alignment(w, h, apriltag::image_buf::DEFAULT_ALIGNMENT_U8) else {
+            let Ok(mut img) = apriltag::Image::zeros_with_alignment(w, h, apriltag::image_buf::DEFAULT_ALIGNMENT_U8)
+            else {
                 return Vec::new();
             };
             let stride = img.stride();
@@ -92,7 +93,8 @@ mod imp {
                 } else {
                     let (w, h, stride) = ((*img).width as usize, (*img).height as usize, (*img).stride as usize);
                     let data = std::slice::from_raw_parts((*img).buf, stride * h);
-                    let cells = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| data[y * stride + x] < 128);
+                    let cells =
+                        (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| data[y * stride + x] < 128);
                     let cells: Vec<bool> = cells.collect();
                     apriltag_sys::image_u8_destroy(img);
                     (w == h).then_some((w, cells))

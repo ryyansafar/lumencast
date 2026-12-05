@@ -164,6 +164,29 @@ impl App {
             Action::ReportProblem => self.report_problem(),
             Action::About => self.ui.about_open = true,
             Action::Settings => self.ui.settings_open = true,
+            Action::CueGo => {
+                let _ = st.cue_go();
+            }
+            Action::CueBack => {
+                let _ = st.cue_back();
+            }
+            Action::CueRelease => {
+                st.cue_release();
+            }
+            Action::CueJump => {
+                let _ = st.cue_jump_typed();
+            }
+            Action::CueRecord(selected) => {
+                st.record_cue(selected);
+            }
+            Action::ToggleCuesPanel => {
+                st.cues.panel_open = !st.cues.panel_open;
+                st.cues.panel_shown = true;
+            }
+            Action::CueUpdate(selected) => match st.cues.selected.or(st.cues.player.current) {
+                Some(id) => st.update_cue(id, selected),
+                None => st.status = "Pick a cue in the Cues list first".into(),
+            },
             // Handled above, or by the output windows themselves.
             _ => {}
         }

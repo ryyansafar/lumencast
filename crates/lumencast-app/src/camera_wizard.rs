@@ -159,7 +159,12 @@ impl CameraWizard {
         let mut out: Vec<(Vec3, String)> =
             self.pairs.iter().enumerate().map(|(i, p)| (world_from_room(p.room), format!("{}", i + 1))).collect();
         if self.method == Method::Floor {
-            out.extend(self.marks.iter().enumerate().map(|(i, m)| (world_from_room(Vec3::new(m.0.x, 0.0, m.0.y)), format!("mark {}", i + 1))));
+            out.extend(
+                self.marks
+                    .iter()
+                    .enumerate()
+                    .map(|(i, m)| (world_from_room(Vec3::new(m.0.x, 0.0, m.0.y)), format!("mark {}", i + 1))),
+            );
         }
         out
     }
@@ -172,7 +177,8 @@ impl CameraWizard {
                     m.1 = Some(uv);
                 }
                 let n = self.marks.len();
-                self.current = (self.current + 1..n).chain(0..self.current).find(|i| self.marks[*i].1.is_none()).unwrap_or(n);
+                self.current =
+                    (self.current + 1..n).chain(0..self.current).find(|i| self.marks[*i].1.is_none()).unwrap_or(n);
             }
             Method::Match => self.pending = Some(uv),
             Method::Dots => {}
@@ -271,13 +277,16 @@ impl App {
     /// Starts the projected-dots sequence on the first calibrated projector.
     fn start_auto_dots(&mut self, w: &mut CameraWizard) {
         let Some(cal) = self.st.project.space.projectors.iter().find(|c| c.pose.is_some()).cloned() else {
-            w.message = Some((true, "Calibrate a projector first: the camera needs to know where its dots land.".into()));
+            w.message =
+                Some((true, "Calibrate a projector first: the camera needs to know where its dots land.".into()));
             return;
         };
         let pose = cal.pose.expect("filtered");
-        let masks: Vec<_> = self.st.project.projector(cal.projector).map_or(Vec::new(), |p| {
-            p.surfaces.iter().filter(|s| s.is_mask()).map(|s| s.shape.clone()).collect()
-        });
+        let masks: Vec<_> = self
+            .st
+            .project
+            .projector(cal.projector)
+            .map_or(Vec::new(), |p| p.surfaces.iter().filter(|s| s.is_mask()).map(|s| s.shape.clone()).collect());
         let mut targets = Vec::new();
         for j in 0..4 {
             for i in 0..6 {
@@ -295,7 +304,16 @@ impl App {
             w.message = Some((true, "Too few dots land in the room; check the projector's calibration.".into()));
             return;
         }
-        w.auto = Some(AutoDots { projector: cal.projector, targets, i: 0, dark: None, lit: false, since: self.now, seen: 0, found: Vec::new() });
+        w.auto = Some(AutoDots {
+            projector: cal.projector,
+            targets,
+            i: 0,
+            dark: None,
+            lit: false,
+            since: self.now,
+            seen: 0,
+            found: Vec::new(),
+        });
         w.message = None;
     }
 
@@ -325,8 +343,12 @@ impl App {
                         None => Err("Those marks are on one line; spread them out.".into()),
                         Some(h) => {
                             cal.floor_homography = Some(h);
-                            cal.points = done.iter().map(|(f, i)| CameraPoint { image: *i, room: Vec3::new(f.x, 0.0, f.y) }).collect();
-                            let matches: Vec<Match> = cal.points.iter().map(|p| Match { room: p.room.as_dvec3(), px: px(p.image) }).collect();
+                            cal.points = done
+                                .iter()
+                                .map(|(f, i)| CameraPoint { image: *i, room: Vec3::new(f.x, 0.0, f.y) })
+                                .collect();
+                            let matches: Vec<Match> =
+                                cal.points.iter().map(|p| Match { room: p.room.as_dvec3(), px: px(p.image) }).collect();
                             // A pose too, when the floor tells it (the camera looking down at an angle).
                             cal.pose = None;
                             if let Some(s) = calib::solve_plane(&matches, &prior).ok().filter(|s| s.rms_px < 6.0) {
@@ -340,13 +362,18 @@ impl App {
                 }
             }
             Method::Match | Method::Dots => {
-                let matches: Vec<Match> = w.pairs.iter().map(|p| Match { room: p.room.as_dvec3(), px: px(p.image) }).collect();
+                let matches: Vec<Match> =
+                    w.pairs.iter().map(|p| Match { room: p.room.as_dvec3(), px: px(p.image) }).collect();
                 calib::solve_auto(&matches, &prior).map_err(|e| e.to_string()).map(|s| {
                     cal.intrinsics = Intrinsics::from_lens(size.0, size.1, &s.lens);
                     cal.pose = Some(pose_of(&s));
                     cal.floor_homography = None;
                     cal.points = w.pairs.clone();
-                    cal.method = Some(if w.method == Method::Dots { CameraMethod::ProjectedDots } else { CameraMethod::MatchScan });
+                    cal.method = Some(if w.method == Method::Dots {
+                        CameraMethod::ProjectedDots
+                    } else {
+                        CameraMethod::MatchScan
+                    });
                 })
             }
         };
@@ -357,7 +384,13 @@ impl App {
                 cal.error_px = Some(rms);
                 let what = if cal.pose.is_some() { "pose" } else { "floor only" };
                 let fov = cal.intrinsics.hfov_degrees();
-                w.message = Some((false, format!("Calibrated ({what}): {rms:.1} px rms over {} points, field of view {fov:.0}°.", errors.len())));
+                w.message = Some((
+                    false,
+                    format!(
+                        "Calibrated ({what}): {rms:.1} px rms over {} points, field of view {fov:.0}°.",
+                        errors.len()
+                    ),
+                ));
                 self.st.checkpoint();
                 self.st.project.space.set_camera(cal);
                 self.st.status = format!("Camera '{}' calibrated", w.camera);
@@ -370,7 +403,13 @@ impl App {
     /// The marks the projector shows on the floor, or the dot of the sequence.
     pub(crate) fn camera_pattern(&self, w: &CameraWizard) -> Option<(u32, Vec<Guide>)> {
         if let Some(a) = &w.auto {
-            let dot: Vec<Target> = a.targets.get(a.i).filter(|_| a.lit).map(|t| Target { at: t.0, label: String::new(), current: false, done: false }).into_iter().collect();
+            let dot: Vec<Target> = a
+                .targets
+                .get(a.i)
+                .filter(|_| a.lit)
+                .map(|t| Target { at: t.0, label: String::new(), current: false, done: false })
+                .into_iter()
+                .collect();
             return Some((a.projector, target_guides(&dot, true)));
         }
         let pid = w.show_marks_on.filter(|_| w.method == Method::Floor)?;
@@ -413,7 +452,12 @@ impl App {
                             t.set(image, egui::TextureOptions::LINEAR);
                             *c = p.counter;
                         }
-                        None => w.texture = Some((ui.ctx().load_texture("calibration-camera", image, egui::TextureOptions::LINEAR), p.counter)),
+                        None => {
+                            w.texture = Some((
+                                ui.ctx().load_texture("calibration-camera", image, egui::TextureOptions::LINEAR),
+                                p.counter,
+                            ))
+                        }
                     }
                 }
                 if let Some((t, _)) = &w.texture {
@@ -428,7 +472,9 @@ impl App {
             None => {
                 let text = match self.cameras.state(Some(&w.camera)) {
                     CameraState::NeedsAccess => "Lumencast may not use the camera yet: press Allow camera",
-                    CameraState::AccessOff => "Camera access is off for Lumencast (System Settings → Privacy & Security → Camera)",
+                    CameraState::AccessOff => {
+                        "Camera access is off for Lumencast (System Settings → Privacy & Security → Camera)"
+                    }
                     CameraState::NotFound => "This camera is not connected",
                     _ => "Waiting for the camera…",
                 };
@@ -463,7 +509,13 @@ impl App {
             }
         }
         if w.frozen.is_some() {
-            painter.text(rect.left_top() + egui::vec2(8.0, 8.0), Align2::LEFT_TOP, "FROZEN: click the hand or foot", mono(), ACCENT);
+            painter.text(
+                rect.left_top() + egui::vec2(8.0, 8.0),
+                Align2::LEFT_TOP,
+                "FROZEN: click the hand or foot",
+                mono(),
+                ACCENT,
+            );
         }
         if let Some(t) = w.countdown {
             let left = (t - self.now).max(0.0);
@@ -476,7 +528,10 @@ impl App {
 
     pub(crate) fn camera_window(&mut self, ui: &mut egui::Ui, w: &mut CameraWizard) -> bool {
         let pic = w.frozen.clone().or_else(|| self.wizard_picture(w));
-        if matches!(self.cameras.state(Some(&w.camera)), CameraState::NeedsAccess) && w.test_picture.is_none() && ui.button("Allow camera").clicked() {
+        if matches!(self.cameras.state(Some(&w.camera)), CameraState::NeedsAccess)
+            && w.test_picture.is_none()
+            && ui.button("Allow camera").clicked()
+        {
             self.cameras.request_access();
         }
         if let Some(uv) = self.picture_ui(ui, w, pic.as_ref()) {
@@ -489,7 +544,8 @@ impl App {
             }
         }
         ui.horizontal(|ui| {
-            ui.checkbox(&mut w.mirror, "Mirror the picture").on_hover_text("Only how it is shown; points are kept as the camera sees");
+            ui.checkbox(&mut w.mirror, "Mirror the picture")
+                .on_hover_text("Only how it is shown; points are kept as the camera sees");
             ui.checkbox(&mut w.check, "Live check");
         });
         if w.check {
@@ -500,7 +556,9 @@ impl App {
         }
         let labels = ["Floor (4 marks)", "Match to the scan", "Projected dots"];
         let current = [Method::Floor, Method::Match, Method::Dots].iter().position(|m| *m == w.method);
-        if let Some(i) = crate::widgets::segmented(ui, &labels, current, egui::vec2(ui.available_width() / 3.0, CONTROL_H_SMALL)) {
+        if let Some(i) =
+            crate::widgets::segmented(ui, &labels, current, egui::vec2(ui.available_width() / 3.0, CONTROL_H_SMALL))
+        {
             w.method = [Method::Floor, Method::Match, Method::Dots][i];
             w.pending = None;
         }
@@ -512,30 +570,35 @@ impl App {
                     Some(_) => "…now click the same feature in the room view.",
                 };
                 ui.label(RichText::new(text).color(TEXT_1));
-                ui.label(RichText::new(format!("{} pairs; 6 or more, spread out, not all on one wall.", w.pairs.len())).small().color(TEXT_2));
+                ui.label(
+                    RichText::new(format!("{} pairs; 6 or more, spread out, not all on one wall.", w.pairs.len()))
+                        .small()
+                        .color(TEXT_2),
+                );
                 if ui.add_enabled(!w.pairs.is_empty(), egui::Button::new("Remove the last pair")).clicked() {
                     w.pairs.pop();
                 }
             }
-            Method::Dots => {
-                match &w.auto {
-                    Some(a) => {
-                        ui.label(RichText::new(format!("Dot {} of {}, {} found", a.i + 1, a.targets.len(), a.found.len())).color(TEXT_1));
-                        if ui.button("Stop").clicked() {
-                            w.auto = None;
-                        }
+            Method::Dots => match &w.auto {
+                Some(a) => {
+                    ui.label(
+                        RichText::new(format!("Dot {} of {}, {} found", a.i + 1, a.targets.len(), a.found.len()))
+                            .color(TEXT_1),
+                    );
+                    if ui.button("Stop").clicked() {
+                        w.auto = None;
                     }
-                    None => {
-                        ui.label(RichText::new(
+                }
+                None => {
+                    ui.label(RichText::new(
                             "A calibrated projector shows dots one at a time; the camera finds each one. Dim the room, \
                              point the camera at the projection and keep everyone out of the picture.",
                         ).small().color(TEXT_2));
-                        if ui.button("Start").clicked() {
-                            self.start_auto_dots(w);
-                        }
+                    if ui.button("Start").clicked() {
+                        self.start_auto_dots(w);
                     }
                 }
-            }
+            },
         }
         if w.method != Method::Dots {
             self.tap_section(ui, w);
@@ -566,7 +629,11 @@ impl App {
         ).small().color(TEXT_2));
         egui::Grid::new("floor-marks").num_columns(4).spacing([GAP_8, GAP_4]).show(ui, |ui| {
             for (i, m) in w.marks.iter_mut().enumerate() {
-                ui.label(RichText::new(format!("{}", i + 1)).font(mono()).color(if i == w.current { ACCENT } else { TEXT_1 }));
+                ui.label(RichText::new(format!("{}", i + 1)).font(mono()).color(if i == w.current {
+                    ACCENT
+                } else {
+                    TEXT_1
+                }));
                 ui.add(egui::DragValue::new(&mut m.0.x).speed(0.01).range(-50.0..=50.0).prefix("x ").suffix(" m"));
                 ui.add(egui::DragValue::new(&mut m.0.y).speed(0.01).range(-50.0..=50.0).prefix("z ").suffix(" m"));
                 if ui.small_button(if m.1.is_some() { "Redo" } else { "Click it" }).clicked() {
@@ -608,15 +675,26 @@ impl App {
             ui.label(RichText::new(e).small().color(DANGER));
         } else if w.use_tag {
             let p = w.dwell.progress(self.now);
-            let text = if p > 0.0 { format!("Tag seen: hold still ({:.0} %)", p * 100.0) } else { "Looking for a tag…".into() };
+            let text = if p > 0.0 {
+                format!("Tag seen: hold still ({:.0} %)", p * 100.0)
+            } else {
+                "Looking for a tag…".into()
+            };
             ui.label(RichText::new(text).small().color(TEXT_2));
         }
     }
 }
 
 /// The room's floor grid (every 0.5 m) and main wall drawn into the camera picture.
-fn draw_room_lines(painter: &egui::Painter, cal: &CameraCalibration, wall: Option<Vec2>, to_screen: &dyn Fn(Vec2) -> Pos2) {
-    let on_floor = |x: f32, z: f32| cal.project_floor(Vec3::new(x, 0.0, z)).map(|uv| if cal.mirrored { Vec2::new(1.0 - uv.x, uv.y) } else { uv });
+fn draw_room_lines(
+    painter: &egui::Painter,
+    cal: &CameraCalibration,
+    wall: Option<Vec2>,
+    to_screen: &dyn Fn(Vec2) -> Pos2,
+) {
+    let on_floor = |x: f32, z: f32| {
+        cal.project_floor(Vec3::new(x, 0.0, z)).map(|uv| if cal.mirrored { Vec2::new(1.0 - uv.x, uv.y) } else { uv })
+    };
     let inside = |uv: Vec2| (-0.2..=1.2).contains(&uv.x) && (-0.2..=1.2).contains(&uv.y);
     let stroke = Stroke::new(1.0, OUTLINE.gamma_multiply(0.8));
     let seg = |a: Option<Vec2>, b: Option<Vec2>, stroke: Stroke| {
@@ -635,7 +713,12 @@ fn draw_room_lines(painter: &egui::Painter, cal: &CameraCalibration, wall: Optio
         }
     }
     if let (Some(size), Some(_)) = (wall, cal.pose) {
-        let c = [DVec3::ZERO, DVec3::new(size.x as f64, 0.0, 0.0), DVec3::new(size.x as f64, size.y as f64, 0.0), DVec3::new(0.0, size.y as f64, 0.0)];
+        let c = [
+            DVec3::ZERO,
+            DVec3::new(size.x as f64, 0.0, 0.0),
+            DVec3::new(size.x as f64, size.y as f64, 0.0),
+            DVec3::new(0.0, size.y as f64, 0.0),
+        ];
         let p: Vec<Option<Vec2>> = c.iter().map(|q| cal.project(q.as_vec3())).collect();
         for i in 0..4 {
             seg(p[i], p[(i + 1) % 4], Stroke::new(2.0, ACCENT));

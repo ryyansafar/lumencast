@@ -1,0 +1,32 @@
+[package]
+name = "lumencast-seg"
+description = "Per-pixel person segmentation (soft body masks) from camera frames (ONNX Runtime)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+default = []
+# Load ONNX Runtime at run time instead of linking the copy downloaded at build time (see
+# lumencast-pose, whose ONNX Runtime environment this crate shares).
+load-dynamic = ["ort/load-dynamic", "lumencast-pose/load-dynamic"]
+
+[dependencies]
+# The fp16 Robust Video Matting model takes and returns half floats.
+half = "2.7"
+log.workspace = true
+# The ONNX Runtime environment (one per process), the model search path and the provider
+# settings are shared with the pose crate, so both can run in one process on one camera.
+lumencast-pose = { path = "../lumencast-pose" }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls", "copy-dylibs", "api-31", "half"] }
+serde.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["coreml"] }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# Only for the live camera example; the library itself never opens a camera.
+lumencast-camera = { path = "../lumencast-camera" }

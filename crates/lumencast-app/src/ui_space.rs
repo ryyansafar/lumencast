@@ -89,7 +89,7 @@ fn a_scan_is_imported_and_aligned_by_clicking_it() {
         click(&h, on_screen(&h, world));
         h.run_steps(3);
     }
-    for room in [Vec3::new(0.3, 2.5, 0.0), Vec3::new(3.0, 2.5, 0.0)] {
+    for room in [Vec3::new(0.3, 2.5, 0.0), Vec3::new(1.6, 2.5, 0.0)] {
         click(&h, on_screen(&h, world_from_room(room)));
         h.run_steps(3);
     }
@@ -99,11 +99,13 @@ fn a_scan_is_imported_and_aligned_by_clicking_it() {
     assert!(scan.align.is_some(), "aligned");
     let m = scan.room_from_scan();
     for room in [Vec3::ZERO, Vec3::new(4.0, 0.0, 0.0), Vec3::new(2.0, 2.0, 0.0), Vec3::new(1.0, 0.0, 2.5)] {
+        // The wall's left click (0.6 m along it) becomes the origin.
+        let want = room - Vec3::new(0.6, 0.0, 0.0);
         let got = m.transform_point3(room_point(room));
-        assert!(got.distance(room) < 0.03, "{room} came out at {got}");
+        assert!(got.distance(want) < 0.03, "{room} came out at {got}, not {want}");
     }
     let wall = app.st.project.space.wall_size.expect("measured");
-    assert!((wall.x - 2.7).abs() < 0.05 && (wall.y - 2.5).abs() < 0.05, "{wall}");
+    assert!((wall.x - 1.3).abs() < 0.05 && (wall.y - 2.5).abs() < 0.05, "{wall}");
     assert!(app.st.can_undo());
     snapshot(&mut h, "29_scan_aligned.png");
     std::fs::remove_file(path).ok();

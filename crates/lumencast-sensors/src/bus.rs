@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::devices::{Origin, RateLimit, Transport};
 use crate::mount::Mount;
 use crate::protocol::{ProtocolError, MAX_MESSAGE_BYTES};
-use crate::state::{Event, Listener, Snapshot, State, TouchEvent};
+use crate::state::{CueEvent, Event, Listener, Snapshot, State, TouchEvent};
 
 /// How often blocked receivers look at the stop flag.
 pub(crate) const POLL: Duration = Duration::from_millis(100);
@@ -129,6 +129,11 @@ impl SensorBus {
     /// Touches received since the last call (at most 256 are kept).
     pub fn take_touches(&self) -> Vec<TouchEvent> {
         lock(&self.state).take_touches()
+    }
+
+    /// Cue triggers received since the last call (at most 64 are kept).
+    pub fn take_cues(&self) -> Vec<CueEvent> {
+        lock(&self.state).take_cues()
     }
 
     /// Valid messages received since the last call, for logs (at most 1024 are kept).

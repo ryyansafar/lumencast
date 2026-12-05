@@ -3,6 +3,7 @@
 pub mod blit;
 pub mod bvh;
 pub mod compositor;
+pub mod crossfade;
 pub mod displays;
 pub mod engine;
 pub mod geometry;
@@ -22,6 +23,7 @@ pub mod scene;
 pub mod snapshot;
 pub mod trompe;
 
+pub use crossfade::{crossfades, Crossfade, Crossfades};
 pub use engine::Engine;
 pub use gpu::{RenderTarget, COLOR_FORMAT};
 pub use media::{ImageStatus, LiveInputs, VideoFrame};

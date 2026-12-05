@@ -16,8 +16,9 @@ use crate::split::{patch_nms, split_after_convs};
 use crate::{PersonPose, PoseConfig, PoseError, PoseModel, Provider};
 
 /// The process-wide ONNX Runtime environment (ONNX Runtime allows only one per process, and
-/// `ort` cannot build a second one after the first is dropped, so it is kept for good).
-fn environment() -> Result<&'static Environment, PoseError> {
+/// `ort` cannot build a second one after the first is dropped, so it is kept for good). Other
+/// crates that run ONNX models in the same process (`lumencast-seg`) must use this one too.
+pub fn environment() -> Result<&'static Environment, PoseError> {
     static ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
     ENV.get_or_init(|| {
         let builder = init_runtime()?;

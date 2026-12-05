@@ -76,6 +76,8 @@ Positions are fractions of the projector picture: x and y run from 0 to 1, (0,0)
 | `render_snapshot` | A PNG of a projector or the `room`, at most 1280 pixels wide. Add `guides` to keep the editor's projector guides in the picture. |
 | `set_guides` | Editor only: switch the projector guides. |
 | `list_displays` | Connected displays as JSON. |
+| `list_cues` | The cue list: numbers, names, fade and follow times; `>` marks the current cue in a running show. |
+| `cue_go`, `cue_back`, `cue_jump` | Play cues in a running editor or player: the next cue, the one before, or a cue by number. Allowed while the show is locked. See [Cues](14-cues.md). |
 | `run_command` | One line of the text command language. |
 | `help` | The command language and the connection mode. |
 
@@ -107,10 +109,10 @@ You can turn all of this off: in the editor's project menu choose **Settings…*
 
 ## The show lock and agents
 
-While the Show view is locked, every agent and script is **read-only**, with one exception, Blackout:
+While the Show view is locked, every agent and script is **read-only**, with two exceptions, Blackout and cue playback:
 
-- Allowed: reading (`list`, `status`, `get-project`, `displays`), snapshots, and **blackout on or off** (all projectors or one).
-- Refused: everything else, with the reply `refused: show is locked; unlock in the editor`.
+- Allowed: reading (`list`, `status`, `get-project`, `displays`, `cues`), snapshots, **blackout on or off** (all projectors or one), and **cue playback**: `go`, `back`, `cue <number>`, `release` (the MCP tools `cue_go`, `cue_back`, `cue_jump`). Playing cues changes what the outputs show, never the project.
+- Refused: everything else, including editing cues (`cue-record`, `cue-update`, `cue-fade`), with the reply `refused: show is locked; unlock in the editor`.
 
 The bottom bar says "Agents: read-only" while locked. This means a stray agent or a script cannot spoil a performance, but a person with the other program can still black out the projectors in an emergency.
 

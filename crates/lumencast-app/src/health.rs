@@ -16,15 +16,26 @@ pub enum Action {
 pub struct Item {
     pub text: String,
     pub action: Option<Action>,
+    /// Info notes do not make the Health pill a warning.
+    pub warning: bool,
+}
+
+fn item(text: String, action: Option<Action>) -> Item {
+    Item { text, action, warning: true }
+}
+
+fn info(text: String, action: Option<Action>) -> Item {
+    Item { text, action, warning: false }
 }
 
 /// Everything the checks look at.
 pub struct Input<'a> {
     pub project: &'a Project,
     pub displays: &'a [Display],
-    /// Output frame rate now and whether it stayed below 90 % of 60 fps for 2 s.
+    /// Output frame rate now and the projectors that stayed more than 20% below their
+    /// expected rate for 3 s.
     pub fps: f32,
-    pub slow: bool,
+    pub slow: Vec<u32>,
     /// Cameras in use that are not available: (name, a surface using it).
     pub missing_cameras: Vec<(String, u32)>,
     pub unsaved_minutes: Option<u64>,
@@ -49,35 +60,31 @@ pub fn items(i: &Input) -> Vec<Item> {
     for p in &i.project.projectors {
         if let OutputTarget::Display { name } = &p.target {
             if displays::find(i.displays, name).is_none() {
-                out.push(Item { text: missing_display_text(name, &p.name), action: Some(Action::ChooseDisplay(p.id)) });
+                out.push(item(missing_display_text(name, &p.name), Some(Action::ChooseDisplay(p.id))));
             }
         }
     }
     if mirrored(i.displays) {
-        out.push(Item {
-            text: "Your displays are mirrored. Projectors need an extended display.".into(),
-            action: Some(Action::HowToFix),
-        });
+        out.push(item(
+            "Your displays are mirrored. Projectors need an extended display.".into(),
+            Some(Action::HowToFix),
+        ));
     }
-    if i.slow {
-        for p in i.project.projectors.iter().filter(|p| p.target != OutputTarget::RoomOnly) {
-            out.push(Item {
-                text: format!("{} is running at {:.0} fps (display is 60).", p.name, i.fps),
-                action: None,
-            });
+    for id in &i.slow {
+        if let Some(p) = i.project.projector(*id).filter(|p| p.target != OutputTarget::RoomOnly) {
+            out.push(item(format!("{} is running at {:.0} fps (below its display's rate).", p.name, i.fps), None));
         }
     }
     for (name, surface) in &i.missing_cameras {
-        out.push(Item {
-            text: format!("Camera \"{name}\" is not available."),
-            action: Some(Action::ChooseCamera(*surface)),
-        });
+        out.push(item(format!("Camera \"{name}\" is not available."), Some(Action::ChooseCamera(*surface))));
     }
     if let Some(m) = i.unsaved_minutes.filter(|m| *m >= 4) {
-        out.push(Item { text: format!("Changes not saved for {m} minutes."), action: Some(Action::Save) });
+        if i.autosave_error.is_none() {
+            out.push(info(format!("Not saved to the project file for {m} min (autosaved)."), Some(Action::Save)));
+        }
     }
     if let Some(e) = i.autosave_error {
-        out.push(Item { text: format!("Autosave failed: {e}."), action: None });
+        out.push(item(format!("Autosave failed: {e}."), None));
     }
     out
 }
@@ -111,7 +118,7 @@ mod tests {
             project: &p,
             displays: &displays,
             fps: 41.0,
-            slow: true,
+            slow: vec![1],
             missing_cameras: vec![("FaceTime HD".into(), 1)],
             unsaved_minutes: Some(4),
             autosave_error: Some("disk is full"),
@@ -121,15 +128,17 @@ mod tests {
             texts,
             [
                 "EPSON PJ is not connected. Projector 1 is showing in a preview window.",
-                "Projector 1 is running at 41 fps (display is 60).",
+                "Projector 1 is running at 41 fps (below its display's rate).",
                 "Camera \"FaceTime HD\" is not available.",
-                "Changes not saved for 4 minutes.",
                 "Autosave failed: disk is full.",
             ]
         );
         let ok =
-            Input { slow: false, missing_cameras: vec![], unsaved_minutes: Some(3), autosave_error: None, ..input };
-        assert_eq!(items(&ok).len(), 1);
+            Input { slow: vec![], missing_cameras: vec![], unsaved_minutes: Some(4), autosave_error: None, ..input };
+        assert_eq!(items(&ok).len(), 2);
+        let note = items(&ok).into_iter().find(|i| i.text.contains("autosaved")).expect("autosave note");
+        assert!(!note.warning);
+        assert_eq!(note.text, "Not saved to the project file for 4 min (autosaved).");
         assert_eq!(pill_text(0), "All good");
         assert_eq!(pill_text(2), "2 warnings");
         assert!(mirrored(&[display("A", 0), display("B", 0)]));

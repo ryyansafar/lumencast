@@ -18,7 +18,8 @@ ready to become rays in the room and be triangulated across calibrated cameras.
 The models are not in git. Download them once:
 
 ```bash
-scripts/fetch-models.sh            # all models and the test photo (~86 MB) into models/
+scripts/fetch-models.sh            # all pose and segmentation models and the test photo (~132 MB) into models/
+scripts/fetch-models.sh pose       # only the pose models and the test photo (~86 MB)
 scripts/fetch-models.sh rtmo-s     # only what you need
 ```
 
@@ -199,6 +200,9 @@ ONNX Runtime's CoreML provider only takes layers with static shapes. Some detail
     on CoreML and the small dynamic tail on the CPU.
   - The export's baked-in NMS thresholds (score 0.05, IoU 0.5) are replaced by the configured
     ones, so the tail only decodes keypoints for people that are kept.
+- **One ONNX Runtime environment per process.** ONNX Runtime (and `ort`) allow only one, so
+  `PoseEngine` creates it once and keeps it; `lumencast_pose::ort_environment()` hands it to
+  other crates in the same process (`lumencast-seg` uses it).
 - **No silent CoreML.** `ort` asks ONNX Runtime to pick an accelerator by itself
   (`MaxEfficiency`), which on macOS quietly puts CoreML under a "CPU" session. The engine sets
   `PreferCPU` so only the providers it registers are used.

@@ -25,7 +25,11 @@ clamped.
 Typical workflow: call `list` (or `get_project` for full detail) to learn the projector and \
 surface ids, change things with the specific tools (add_surface, set_points, set_look, ...), \
 then call `render_snapshot` to look at the result and adjust. `run_command` accepts any line of \
-the text command language (see `help`) for anything the tools do not cover.";
+the text command language (see `help`) for anything the tools do not cover.
+
+Cues are prepared looks a show steps through (list_cues, cue_go, cue_back, cue_jump). While the \
+show is locked in the editor only reading, snapshots, blackout and cue playback work; any other \
+change is refused until the user unlocks it.";
 
 #[derive(Clone)]
 pub struct LumencastServer {
@@ -281,6 +285,34 @@ impl LumencastServer {
         Parameters(p): Parameters<tools::SelectSurfaces>,
     ) -> Result<CallToolResult, ErrorData> {
         self.exec(tools::select_surfaces(&p)).await
+    }
+
+    #[tool(
+        description = "List the cue list: number, name, fade and follow times, whether a cue fades to black and how \
+        many surfaces it sets; in a running show `>` marks the current cue. Cues are prepared looks the show steps \
+        through; they never change surface shapes.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_cues(&self) -> Result<CallToolResult, ErrorData> {
+        self.exec(Ok("cues".into())).await
+    }
+
+    #[tool(description = "GO: start the next cue in the running show (the first cue if none has gone), \
+        fading over its fade time. Works while the show is locked. Needs the editor or a player.")]
+    async fn cue_go(&self) -> Result<CallToolResult, ErrorData> {
+        self.exec(Ok("go".into())).await
+    }
+
+    #[tool(description = "Back: start the cue before the current one, with its own fade. Works while the \
+        show is locked. Needs the editor or a player.")]
+    async fn cue_back(&self) -> Result<CallToolResult, ErrorData> {
+        self.exec(Ok("back".into())).await
+    }
+
+    #[tool(description = "Jump straight to the cue with this number (see list_cues), fading over its fade \
+        time. Works while the show is locked. Needs the editor or a player.")]
+    async fn cue_jump(&self, Parameters(p): Parameters<tools::CueJump>) -> Result<CallToolResult, ErrorData> {
+        self.exec(tools::cue_jump(&p)).await
     }
 
     #[tool(description = "Run one line of the Lumencast text command language, for anything the other \

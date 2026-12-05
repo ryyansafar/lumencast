@@ -1,5 +1,5 @@
 //! The Backups… and Settings… windows from the project menu (design spec §3.1, §4.10). Settings
-//! also holds the projector guide size and Reduce motion.
+//! also holds the projector guide size, Reduce motion and the cue remotes (`remote_ui.rs`).
 
 use eframe::egui::{self, RichText};
 use lumencast_core::Project;
@@ -60,6 +60,7 @@ impl App {
                     self.fx.reduce_motion = reduce;
                     self.prefs.save(&self.data_dir);
                 }
+                self.remote_settings(ui);
             });
         self.ui.settings_open = open;
     }

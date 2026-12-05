@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use lumencast_core::source::resolve_media;
-use lumencast_core::{Project, SourceKind};
+use lumencast_core::{Project, SourceKind, Surface};
 
 use crate::gpu::COLOR_FORMAT;
 
@@ -272,10 +272,9 @@ impl Media {
         })
     }
 
-    /// Frees images no surface of `project` uses any more and cameras not seen in `live`.
-    pub(crate) fn retain(&mut self, project: &Project, live: &LiveInputs) {
-        let images: HashSet<PathBuf> = project
-            .surfaces()
+    /// Frees images none of `surfaces` uses any more and cameras not seen in `live`.
+    pub(crate) fn retain<'a>(&mut self, surfaces: impl Iterator<Item = &'a Surface>, live: &LiveInputs) {
+        let images: HashSet<PathBuf> = surfaces
             .filter(|s| !s.is_mask())
             .filter_map(|s| match &s.source.kind {
                 SourceKind::Image { path } => Some(self.resolve(path)),

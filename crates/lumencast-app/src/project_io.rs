@@ -22,7 +22,7 @@ pub struct Files {
     /// What the last autosave (or load/save) wrote, so unchanged projects are not rewritten.
     pub written: Option<Project>,
     pub autosave_error: Option<String>,
-    /// When the project first had unsaved changes (for the "not saved for 4 minutes" check).
+    /// When the project first had unsaved changes, refreshed by every successful autosave.
     pub dirty_since: Option<f64>,
     /// The file's modification time when we last read or wrote it.
     pub known_mtime: Option<SystemTime>,
@@ -161,6 +161,7 @@ impl App {
             Ok(_) => {
                 self.files.written = Some(self.st.project.clone());
                 self.files.autosave_error = None;
+                self.files.dirty_since = Some(self.now);
             }
             Err(e) => self.files.autosave_error = Some(e),
         }

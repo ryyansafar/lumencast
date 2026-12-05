@@ -1,5 +1,6 @@
 //! The Show view (design spec §4.11): the locked screen for the day. Live thumbnails of every
-//! output, their state in words, Blackout, and `Hold to unlock`. Nothing here can edit.
+//! output, their state in words, Blackout, the cue display with GO and Back (`cues_show.rs`), and
+//! `Hold to unlock`. Nothing here can edit.
 
 use eframe::egui::{self, Align2, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use lumencast_core::OutputTarget;
@@ -76,16 +77,25 @@ impl App {
         p.text(Pos2::new(rect.right() - margin, top + 12.0), Align2::RIGHT_TOP, run, mono_size(SIZE_EMPHASIS), TEXT_2);
 
         let projectors = self.st.project.projectors.clone();
-        let avail = rect.width() - 2.0 * margin;
-        let size = thumb_size(projectors.len(), avail);
         let gap = 40.0;
+        // With cues, the cue display takes a column on the right.
+        let cue_w = self.cue_column_width();
+        let avail = rect.width() - 2.0 * margin - if cue_w > 0.0 { cue_w + gap } else { 0.0 };
+        let size = thumb_size(projectors.len(), avail);
         let row = size.x * projectors.len() as f32 + gap * projectors.len().saturating_sub(1) as f32;
-        let mut x = rect.center().x - row.min(avail) / 2.0;
+        let mut x = rect.left() + margin + (avail - row.min(avail)) / 2.0;
         let y = top + 112.0;
+        if cue_w > 0.0 {
+            let column = Rect::from_min_max(
+                Pos2::new(rect.right() - margin - cue_w, y),
+                Pos2::new(rect.right() - margin, rect.bottom() - 32.0),
+            );
+            self.cue_column(ui, column);
+        }
         for pr in &projectors {
             let thumb = Rect::from_min_size(Pos2::new(x, y), size);
             x += size.x + gap;
-            if thumb.left() > rect.right() {
+            if thumb.left() > rect.left() + margin + avail {
                 break;
             }
             ui.painter().rect_filled(thumb, RADIUS_CONTROL, RASTER);

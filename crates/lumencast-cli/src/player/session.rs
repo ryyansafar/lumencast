@@ -1,10 +1,13 @@
-//! The player's in-memory project plus the player-only commands (`save`, `reload`, `quit`).
-//! No windows or GPU here, so it is unit tested directly.
+//! The player's in-memory project plus the player-only commands (`save`, `reload`, `quit`) and
+//! cue playback (`go`, `back`, `cue <n>`, `release`). Played cues only change what the outputs
+//! show, never the project. No windows or GPU here, so it is unit tested directly.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use lumencast_control::host::{self, HostCommand, SnapshotTarget, HOST_HELP};
-use lumencast_core::{Command, Project};
+use lumencast_core::{Command, CuePlayer, Fired, Layer, Project};
 
 use crate::commands::load_project;
 
@@ -19,6 +22,9 @@ pub struct Session {
     pub path: PathBuf,
     /// File contents we last loaded or saved, so our own saves don't trigger a reload.
     last_text: Option<String>,
+    /// Cue playback (runtime only).
+    pub cues: CuePlayer,
+    started: Instant,
 }
 
 /// What the event loop should do after a command.
@@ -42,7 +48,78 @@ impl Session {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
         let project = load_project(path)?;
         let last_text = std::fs::read_to_string(path).ok();
-        Ok(Self { project, path: path.to_path_buf(), last_text })
+        Ok(Self { project, path: path.to_path_buf(), last_text, cues: CuePlayer::default(), started: Instant::now() })
+    }
+
+    fn now(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+
+    /// What the outputs show now (cue looks, fades, cue blackout) and the surfaces drawn with a
+    /// second layer. Also fires a follow that is due. Call once a frame.
+    pub fn output(&mut self) -> (Cow<'_, Project>, Vec<Layer>) {
+        let now = self.now();
+        if let Some(f) = self.cues.tick(&self.project.cues, &self.project, now) {
+            println!("follow: {}", f.label);
+            self.on_enter(f);
+        }
+        if !self.cues.active() {
+            return (Cow::Borrowed(&self.project), Vec::new());
+        }
+        let mut frame = self.project.clone();
+        let layers = self.cues.apply_frame(&mut frame, now);
+        (Cow::Owned(frame), layers)
+    }
+
+    /// Runs a cue's on-enter commands (never cue playback).
+    fn on_enter(&mut self, fired: Fired) {
+        for line in fired.on_enter {
+            if Command::parse(&line).is_ok_and(|c| c.is_cue_playback()) {
+                continue;
+            }
+            let out = self.handle(&line);
+            if out.reply.starts_with("error") {
+                eprintln!("{}: on-enter '{line}' failed: {}", fired.label, out.reply);
+            }
+        }
+    }
+
+    /// `go`, `back`, `cue <n>`, `release`, `cues` (and blackouts in the same batch).
+    fn cue_commands(&mut self, cmds: &[Command]) -> Outcome {
+        let now = self.now();
+        let mut replies = Vec::new();
+        for c in cmds {
+            let (list, project) = (&self.project.cues, &self.project);
+            let reply = match c {
+                Command::CueGo => self.cues.go(list, project, now).map(|f| ("GO", f)),
+                Command::CueBack => self.cues.back(list, project, now).map(|f| ("Back", f)),
+                Command::CueJump { number } => self.cues.jump(list, project, *number, now).map(|f| ("Jump", f)),
+                Command::CueRelease => {
+                    self.cues.release();
+                    replies.push("released: follow timers stopped until the next go".to_string());
+                    continue;
+                }
+                Command::CueList => {
+                    replies.push(self.project.cues.describe(self.cues.current));
+                    continue;
+                }
+                other => match host::apply(&mut self.project, std::slice::from_ref(other)) {
+                    Ok(r) => {
+                        replies.push(r);
+                        continue;
+                    }
+                    Err(e) => return Outcome::reply(format!("error: {e}")),
+                },
+            };
+            match reply {
+                Ok((verb, fired)) => {
+                    replies.push(format!("{verb}: {}", fired.label));
+                    self.on_enter(fired);
+                }
+                Err(e) => return Outcome::reply(format!("error: {e}")),
+            }
+        }
+        Outcome::reply(replies.join("\n"))
     }
 
     pub fn handle(&mut self, line: &str) -> Outcome {
@@ -64,6 +141,14 @@ impl Session {
                 }
                 Ok(HostCommand::Guides { .. }) => Outcome::reply(host::GUIDES_EDITOR_ONLY),
                 Ok(HostCommand::Select(_)) => Outcome::reply(host::SELECT_EDITOR_ONLY),
+                Ok(HostCommand::Core(cmds))
+                    if cmds.iter().any(|c| c.is_cue_playback() || *c == Command::CueList)
+                        && cmds.iter().all(|c| {
+                            c.is_cue_playback() || matches!(c, Command::CueList | Command::Blackout { .. })
+                        }) =>
+                {
+                    self.cue_commands(&cmds)
+                }
                 Ok(HostCommand::Core(cmds)) => match host::apply(&mut self.project, &cmds) {
                     Ok(reply) if verb == "help" || verb == "?" => {
                         Outcome::reply(format!("{reply}\n{HOST_HELP}\n{PLAYER_HELP}"))
@@ -126,6 +211,32 @@ mod tests {
         assert!(s.handle("help").reply.contains("player commands"));
         assert!(s.handle("help").reply.contains("get-project"));
         assert!(s.handle("quit").quit);
+        std::fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn plays_cues_without_changing_the_project() {
+        let path = temp_project("cues");
+        let mut s = Session::open(&path).unwrap();
+        let id = s.project.projectors[0].surfaces[0].id;
+        assert!(s.handle("go").reply.contains("no cues yet"));
+        for line in [
+            format!("pattern {id} solid"),
+            "cue-record 1 Red".into(),
+            format!("pattern {id} rings"),
+            "cue-record 2".into(),
+        ] {
+            assert!(!s.handle(&line).reply.starts_with("error"), "{line}");
+        }
+        let before = s.project.clone();
+        assert_eq!(s.handle("cue 1").reply, "Jump: Cue 1 'Red'");
+        assert_eq!(s.handle("go").reply, "GO: Cue 2");
+        assert_eq!(s.handle("back").reply, "Back: Cue 1 'Red'");
+        assert!(s.handle("cues").reply.contains("> "));
+        assert!(s.handle("release").reply.contains("released"));
+        assert_eq!(s.project, before, "playing cues never edits the project");
+        let (frame, _) = s.output();
+        assert_eq!(frame.surface(id).unwrap().shape, before.surface(id).unwrap().shape);
         std::fs::remove_file(path).ok();
     }
 

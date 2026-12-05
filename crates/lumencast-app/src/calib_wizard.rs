@@ -88,8 +88,11 @@ impl App {
                     Some(e) => {
                         let bad = e > (3.0 * median).max(6.0);
                         let text = RichText::new(format!("{e:.1} px")).font(mono());
-                        ui.label(if bad { text.color(DANGER) } else { text.color(TEXT_2) })
-                            .on_hover_text(if bad { "Much worse than the others: redo this dot" } else { "Reprojection error" });
+                        ui.label(if bad { text.color(DANGER) } else { text.color(TEXT_2) }).on_hover_text(if bad {
+                            "Much worse than the others: redo this dot"
+                        } else {
+                            "Reprojection error"
+                        });
                     }
                     None => {
                         ui.label("");
@@ -182,7 +185,12 @@ impl App {
             .dots
             .iter()
             .enumerate()
-            .map(|(i, d)| Target { at: d.image, label: format!("{}", i + 1), current: i == w.current, done: d.room.is_some() })
+            .map(|(i, d)| Target {
+                at: d.image,
+                label: format!("{}", i + 1),
+                current: i == w.current,
+                done: d.room.is_some(),
+            })
             .collect();
         Some((w.projector, target_guides(&targets, true)))
     }

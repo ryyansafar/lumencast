@@ -24,9 +24,10 @@ Pick the line that matches you.
 
 - **I have a projector and want a wall mapped today.** Read [Install and first run](01-install-and-first-run.md), then do the [tutorial: your first wall](02-tutorial-first-wall.md).
 - **I want the wall to react to the audience.** Do the first-wall tutorial, then [Tutorial: react to the audience with the camera](06-tutorial-interactive-camera.md). Then read [Following people](07-following-people.md) to see what is coming.
-- **I want depth illusions (a hole in the wall, a window into space).** Read [Trompe-l'œil](08-trompe-loeil.md). It is a plan, not a feature yet.
+- **I want depth illusions (a hole in the wall, a window into space).** Read [Trompe-l'œil](08-trompe-loeil.md).
 - **I have no projector.** Open Lumencast, choose "This screen", and practise in a preview window or the [3D practice room](09-3d-practice-room.md).
 - **It is show day.** Go straight to [Show day](10-show-day.md). Print its checklist.
+- **My show has several moments.** Record them as [cues](14-cues.md) and step through them with GO.
 - **I want to script it or connect another program.** Read [Command line](11-command-line.md) and [Agents and MCP](12-ai-agents-mcp.md).
 - **Something is wrong.** Open [Troubleshooting](troubleshooting.md).
 
@@ -41,11 +42,12 @@ Pick the line that matches you.
 | [05 Looks](05-looks.md) | What a surface shows: patterns, images, the camera, brightness. |
 | [06 Tutorial: react to the audience](06-tutorial-interactive-camera.md) | React to movement, sensitivity, rest level, camera placement, a live "magic mirror". |
 | [07 Following people](07-following-people.md) | The tracking engine and the planned workflow. Coming. |
-| [08 Trompe-l'œil](08-trompe-loeil.md) | How depth illusions work and the planned workflow. Coming. |
+| [08 Trompe-l'œil](08-trompe-loeil.md) | Scene sources, the viewer and wall size, presets, masks and checking the sweet spot in the room. |
 | [09 The 3D practice room](09-3d-practice-room.md) | Rehearse without a projector, place virtual projectors, edit in 3D. |
 | [10 Show day](10-show-day.md) | The locked Show view, Blackout, autosave, backups, recovery, checklist and runbook. |
 | [11 Command line](11-command-line.md) | `lumencast-cli`, the text command language, controlling a running editor. |
 | [12 Agents and MCP](12-ai-agents-mcp.md) | The MCP server, what other programs can and cannot do. |
+| [14 Cues](14-cues.md) | Making cues, fades, running a show with GO, OSC / WebSocket, MIDI and the phone remote. |
 | [Shortcuts](shortcuts.md) | One printable keyboard and mouse reference. |
 | [Troubleshooting](troubleshooting.md) | Fixes for the problems people hit most. |
 | [Glossary](glossary.md) | Words used in this guide. |

@@ -149,6 +149,10 @@ fn offline_session_edits_and_saves_the_project() {
         "render_snapshot",
         "list_displays",
         "select_surfaces",
+        "list_cues",
+        "cue_go",
+        "cue_back",
+        "cue_jump",
         "run_command",
         "help",
     ] {

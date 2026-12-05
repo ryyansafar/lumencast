@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use lumencast_core::Project;
 
 use crate::compositor::{Compositor, FrameInfo};
+use crate::crossfade::Crossfades;
 use crate::gpu::RenderTarget;
 use crate::guides::{GuidePass, Guides};
 use crate::media::LiveInputs;
@@ -26,6 +27,9 @@ pub struct Engine {
     pub live: LiveInputs,
     /// Editing guides per projector for the next frames, set by the host (empty: none).
     pub guides: Guides,
+    /// Surfaces in a cue crossfade for the next frames, with their incoming look, set by the
+    /// host (see [`crate::crossfade::crossfades`]; empty: none).
+    pub crossfades: Crossfades,
     guide_pass: GuidePass,
     frame: u32,
 }
@@ -38,6 +42,7 @@ impl Engine {
             playground: Playground::new(device),
             live: LiveInputs::default(),
             guides: Guides::new(),
+            crossfades: Crossfades::new(),
             guide_pass: GuidePass::new(device),
             frame: 0,
         }
@@ -89,7 +94,10 @@ impl Engine {
         self.outputs.retain(|id, _| project.projector(*id).is_some());
         self.compositor.retain(|id| project.surface(id).is_some());
         self.compositor.retain_projectors(|id| project.projector(id).is_some());
-        self.compositor.media.retain(project, &self.live);
+        self.crossfades.retain(|id, _| project.surface(*id).is_some());
+        let incoming = self.crossfades.values().map(|x| &x.surface);
+        self.compositor.media.retain(project.surfaces().chain(incoming), &self.live);
+        self.compositor.retire_layers(&self.crossfades);
         for p in &project.projectors {
             let size = [p.width, p.height];
             self.outputs.entry(p.id).or_insert_with(|| RenderTarget::new(device, size, false)).resize(device, size);
@@ -102,7 +110,7 @@ impl Engine {
         }
 
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("lumencast frame") });
-        let info = FrameInfo { time, frame: self.frame, live: &self.live };
+        let info = FrameInfo { time, frame: self.frame, live: &self.live, crossfades: &self.crossfades };
         for p in &project.projectors {
             let out = &self.outputs[&p.id];
             self.compositor.render(device, queue, &mut enc, p, out, &info);

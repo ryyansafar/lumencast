@@ -125,6 +125,27 @@ Lumencast queues touches until the app reads them, keeping at most 256.
 
 `name` is 1 to 64 bytes and `value` is a finite number within ±1e9. Conventions: `distance` (metres), `button` (1 pressed, 0 released), and knobs or sliders from 0 to 1. `device` works as it does for `touch`. Lumencast keeps the newest value per device and name.
 
+### `cue`: run the cue list
+
+```json
+{"type":"cue","action":"go"}
+{"type":"cue","action":"back"}
+{"type":"cue","action":"jump","number":2.5}
+{"type":"cue","action":"release"}
+{"type":"cue","action":"blackout","on":true}
+{"type":"cue","action":"go","pin":"4821"}
+```
+
+| Field | | |
+|---|---|---|
+| `action` | required | `go` (the next cue), `back` (the cue before), `jump` (the cue `number`), `release` (stop the follow timers) or `blackout` |
+| `number` | for `jump` | a cue number, above 0 and at most 9999 |
+| `on` | for `blackout` | `true` or `false`; never a toggle, so a repeated message is harmless |
+| `pin` | optional | 1 to 12 digits: the phone remote's PIN |
+| `device` | optional | as for `touch` |
+
+The editor only acts on cue messages when **Settings ▸ Remote control** allows them: *OSC and WebSocket cues* (no PIN, for show control desks on a trusted network), or the *Phone remote* (its PIN must match, from the local network only). Anything else is counted and ignored. Lumencast queues at most 64 cue messages until the app reads them.
+
 ## OSC
 
 | Address | Arguments | Becomes |
@@ -132,6 +153,11 @@ Lumencast queues touches until the app reads them, keeping at most 256.
 | `/lumencast/people` | `s device`, then groups of `i id, f x, f y, f z` | a `people` message in room metres. A device name alone means nobody. |
 | `/lumencast/value/<name>` | `f value` | a `value` message. The device is named by the sender's address. |
 | `/lumencast/touch` | `f u, f v[, f pressure]` | a `touch` (phase `down`) |
+| `/lumencast/go` | none, or `f 1` | `cue` `go`. A button that sends 1 when pressed and 0 when let go fires once: the 0 is ignored. |
+| `/lumencast/back` | none, or `f 1` | `cue` `back` (0 ignored) |
+| `/lumencast/release` | none, or `f 1` | `cue` `release` (0 ignored) |
+| `/lumencast/cue` | `f number` | `cue` `jump` to that number (0 ignored) |
+| `/lumencast/blackout` | `i on` | `cue` `blackout`: non-zero on, 0 off |
 
 Numbers can be int, float, double, long or bool. Bundles are unpacked, up to 8 levels deep.
 

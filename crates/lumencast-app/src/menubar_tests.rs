@@ -11,6 +11,7 @@ fn when_for(scope: Scope) -> When {
         Scope::Points => When { points: true, ..When::default() },
         Scope::Pen => When { tool: Tool::Pen, ..When::default() },
         Scope::Overlay => When { overlay: true, ..When::default() },
+        Scope::Show => When { view: View::Show, ..When::default() },
         _ => When::default(),
     }
 }

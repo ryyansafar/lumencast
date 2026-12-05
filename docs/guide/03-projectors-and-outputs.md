@@ -27,7 +27,7 @@ Each chip says its state in words as well as colour.
 | **Live** | green | The picture fills a real display, borderless. |
 | **Room only** | hollow grey | No window; the picture only shows in the 3D room. |
 | **Missing** | amber | The projector is set to a display that is not connected. |
-| **Slow · 41 fps** | amber | The output has run below about 54 frames per second for 2 seconds. |
+| **Slow · 41 fps** | amber | The output has run more than 20% below its display's refresh rate (or, when the rate is unknown, below the editor's usual rate) for 3 seconds. |
 | **Blackout** | red | Blackout is on, for everything or for this projector. |
 | **Preview closed** | grey, dashed border | You closed the preview window. |
 
@@ -51,7 +51,7 @@ Click a selected chip to open it. From top to bottom:
 
 ![The output popover](../../design/screenshots/13_output_popover.png)
 
-If you choose a real display when only one display is connected, the projector picture covers your only screen. Press **Esc** on it to leave it. Pressing Esc on a projector's full-screen picture moves that projector back to **Preview window (this screen)**, and the project remembers that. Esc does nothing while the show is locked.
+If you choose a real display when only one display is connected, the projector picture covers your only screen. Press **Esc** once to take it out of full screen for this session only; the saved projector target does not change and the editor shows a toast. Press **F** on the output, or open its chip and click **Back to fullscreen**, to go back. To really switch the projector to **Preview window (this screen)**, press Esc again within 2 seconds or choose that target in the chip. Closing the output window has the same two-step protection. Esc does nothing while the show is locked.
 
 ## Preview windows
 
@@ -104,13 +104,13 @@ If your computer **mirrors** the projector (shows the same picture on both), Lum
 
 ## The health pill
 
-The pill at the right of the strip says **All good** or `1 warning` / `2 warnings`. Click it to see each warning with at most one action:
+The pill at the right of the strip says **All good** or `1 warning` / `2 warnings`; information notes do not count as warnings. Click it to see each item with at most one action:
 
 - `EPSON PJ is not connected. Projector 1 is showing in a preview window.` **Choose display**
 - `Your displays are mirrored. Projectors need an extended display.` **How to fix**
-- `Projector 1 is running at 41 fps (display is 60).`
+- `Projector 1 is running at 41 fps (below its display's rate).`
 - `Camera "NAME" is not available.` **Choose camera**
-- `Changes not saved for 4 minutes.` **Save**
+- `Not saved to the project file for 4 min (autosaved).` **Save** — an information note while autosave succeeds, not a warning
 - `Autosave failed: disk is full.`
 
 Health only lists what Lumencast can check. It cannot tell if your projector's keystone is off, whether the lens is in focus, or if the computer will go to sleep. Use the [checklist](10-show-day.md#pre-show-checklist).

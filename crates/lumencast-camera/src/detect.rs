@@ -129,7 +129,11 @@ pub fn find_dot(dark: &Luma, lit: &Luma) -> Result<Blob, DotError> {
     if blobs.get(1).is_some_and(|second| second.0 > 0.4 * best.0) {
         return Err(DotError::TwoSpots);
     }
-    Ok(Blob { centre: ((best.2 / best.0 / w as f64) as f32, (best.3 / best.0 / h as f64) as f32), area: best.1, contrast: peak })
+    Ok(Blob {
+        centre: ((best.2 / best.0 / w as f64) as f32, (best.3 / best.0 / h as f64) as f32),
+        area: best.1,
+        contrast: peak,
+    })
 }
 
 #[cfg(test)]
@@ -173,7 +177,10 @@ mod tests {
     fn missing_doubled_or_noisy_dots_are_refused() {
         let dark = room(320, 180);
         assert!(matches!(find_dot(&dark, &dark), Err(DotError::TooDim { .. })));
-        assert!(matches!(find_dot(&dark, &with_dots(&dark, &[(100.0, 50.0)], 6.0, 12.0)), Err(DotError::TooDim { .. })));
+        assert!(matches!(
+            find_dot(&dark, &with_dots(&dark, &[(100.0, 50.0)], 6.0, 12.0)),
+            Err(DotError::TooDim { .. })
+        ));
         let two = with_dots(&dark, &[(60.0, 60.0), (250.0, 120.0)], 6.0, 150.0);
         assert_eq!(find_dot(&dark, &two), Err(DotError::TwoSpots));
         let bright = Luma { data: dark.data.iter().map(|v| v.saturating_add(90)).collect(), ..dark.clone() };

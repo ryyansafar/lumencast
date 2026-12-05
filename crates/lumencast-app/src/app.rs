@@ -70,37 +70,71 @@ impl UiState {
     }
 }
 
-/// Output frame rate (the outputs are drawn in the editor's loop) and slow detection: below
-/// 90 % of 60 fps for 2 s.
+/// Output frame rate (the outputs are drawn in the editor's loop) and slow detection: more
+/// than 20 % below the display's refresh rate for 3 s. Displays that do not report a rate are
+/// compared with the editor's own median frame rate over the last 10 s.
 #[derive(Default)]
 pub struct FrameStats {
     /// Tests keep the rate fixed at 60 fps (headless frames are not real time).
     pub frozen: bool,
     pub fps: f32,
     pub render_ms: f32,
-    below_since: Option<f64>,
-    slow: bool,
+    now: f64,
+    samples: std::collections::VecDeque<(f64, f32)>,
+    /// Keyed by millihertz (0 = no reported display rate): when the rate first stayed low.
+    low_since: std::collections::HashMap<u32, f64>,
 }
 
 impl FrameStats {
-    pub fn update(&mut self, dt: f32, now: f64) {
+    pub fn update(&mut self, dt: f32, now: f64, refresh_rates: &[Option<f32>]) {
         if self.frozen {
             self.fps = 60.0;
             return;
         }
+        self.now = now;
         self.fps = 1.0 / dt.max(1e-4);
-        if self.fps < 54.0 {
-            let since = *self.below_since.get_or_insert(now);
-            self.slow = now - since >= 2.0;
-        } else {
-            self.below_since = None;
-            self.slow = false;
+        self.samples.push_back((now, self.fps));
+        while self.samples.front().is_some_and(|(t, _)| now - t > 10.0) {
+            self.samples.pop_front();
+        }
+        let active: std::collections::HashSet<u32> = refresh_rates.iter().map(|r| refresh_key(*r)).collect();
+        self.low_since.retain(|key, _| active.contains(key));
+        for refresh in refresh_rates {
+            let key = refresh_key(*refresh);
+            if self.fps < self.expected_fps(*refresh) * 0.8 {
+                self.low_since.entry(key).or_insert(now);
+            } else {
+                self.low_since.remove(&key);
+            }
         }
     }
 
-    pub fn slow_fps(&self) -> Option<u32> {
-        self.slow.then_some(self.fps.round() as u32)
+    /// The rate the output should reach: the display's refresh rate, or the editor's own median.
+    pub fn expected_fps(&self, refresh: Option<f32>) -> f32 {
+        refresh.filter(|r| *r > 0.0).unwrap_or_else(|| self.median_fps().unwrap_or(60.0))
     }
+
+    fn median_fps(&self) -> Option<f32> {
+        if self.samples.is_empty() {
+            return None;
+        }
+        let mut fps: Vec<f32> = self.samples.iter().map(|(_, fps)| *fps).collect();
+        fps.sort_by(f32::total_cmp);
+        Some(fps[fps.len() / 2])
+    }
+
+    /// Some(current fps) when this output stayed more than 20 % below its expected rate for 3 s.
+    pub fn slow_fps_for(&self, refresh: Option<f32>) -> Option<u32> {
+        if self.frozen {
+            return None;
+        }
+        let since = *self.low_since.get(&refresh_key(refresh))?;
+        (self.now - since >= 3.0).then_some(self.fps.round() as u32)
+    }
+}
+
+fn refresh_key(refresh: Option<f32>) -> u32 {
+    refresh.filter(|r| *r > 0.0).map(|r| (r * 1000.0).round() as u32).unwrap_or(0)
 }
 
 /// Window regions at the current size (§4.1). The left panel scrolls; nothing else resizes.
@@ -178,6 +212,8 @@ pub struct App {
     pub(crate) pasteboard: (isize, bool),
     /// Scan import, alignment and the calibration wizards.
     pub(crate) space: crate::space_ui::SpaceTools,
+    /// Cue triggers from OSC, WebSocket, the phone remote and MIDI.
+    pub(crate) remote: crate::remote::Remote,
 }
 
 impl App {
@@ -236,6 +272,7 @@ impl App {
             #[cfg(target_os = "macos")]
             pasteboard: (-1, false),
             space: Default::default(),
+            remote: Default::default(),
         };
         app.note_file();
         app.files.recovery = autosave::find_recovery(app.st.path.as_deref(), &app.data_dir);
@@ -249,7 +286,7 @@ impl App {
     /// Hands camera pictures and movement to the renderer and points relative image paths at
     /// the project's folder. Call once per frame before rendering.
     fn feed_engine(&mut self, now: f64) {
-        self.engine.live = self.cameras.update(&self.st.project, now);
+        self.engine.live = self.cameras.update(&self.st.camera_project(), now);
         let root = self.st.path.as_deref().and_then(Path::parent);
         if self.engine.compositor.media.root.as_deref() != root {
             self.engine.set_media_root(root.map(Path::to_path_buf));
@@ -280,11 +317,12 @@ impl App {
         }
     }
 
-    /// Renders every projector output (with the global blackout applied).
+    /// Renders every projector output (with the cues' looks and fades and the global blackout).
     pub(crate) fn render_outputs(&mut self, with_room: bool) {
         let time = self.start.elapsed().as_secs_f32();
         let began = Instant::now();
-        let project = self.st.output_project();
+        let (project, layers) = self.st.output_frame();
+        self.engine.crossfades = lumencast_render::crossfades(&project, &layers);
         if let Some(status) = self.engine.render(&self.rs.device, &self.rs.queue, &project, time, with_room) {
             self.room_status = status.unwrap_or_else(|e| format!("Model error: {e}"));
         }
@@ -321,7 +359,9 @@ impl eframe::App for App {
         ctx.request_repaint();
         let (now, dt) = ctx.input(|i| (i.time, i.stable_dt));
         self.now = now;
-        self.stats.update(dt, now);
+        let refresh_rates: Vec<Option<f32>> =
+            self.st.project.projectors.iter().map(|p| self.target_refresh(p)).collect();
+        self.stats.update(dt, now, &refresh_rates);
         self.out.refresh(now);
         if self.first_run.is_some() {
             self.feed_engine(now);
@@ -330,15 +370,20 @@ impl eframe::App for App {
             self.render_outputs(false);
             return;
         }
+        // Looks played by cues go into the project only while unlocked, before the lock's
+        // guard is taken (so the first frame after unlocking keeps the show's looks).
+        self.st.begin_cue_frame();
         // While locked, nothing in this frame may change the project (blackout aside): any
         // change found at the end of the frame is put back.
         let guard = self.st.locked().then(|| self.st.project.clone());
         self.menu_commands(&ctx);
         self.keys(&ctx);
         self.space_tick();
+        self.cue_frame(&ctx, now);
         self.feed_engine(now);
 
-        let r = Regions::new(ui.max_rect());
+        let mut r = Regions::new(ui.max_rect());
+        let cue_dock = (self.st.view != View::Show && self.st.cues.panel_open).then(|| crate::cues_panel::dock(&mut r));
         self.top_bar(ui, r.top, now);
         if self.st.view == View::Show {
             self.show_view(ui, r.show, now);
@@ -348,6 +393,9 @@ impl eframe::App for App {
             self.hint_row(ui, r.hint);
             self.stage(ui, r.stage);
             self.bar_under_strip(ui, r.bar);
+            if let Some(dock) = cue_dock {
+                self.cues_dock(ui, dock);
+            }
         }
         self.bottom_bar(ui, r.bottom, now);
         if self.st.blackout {
@@ -395,5 +443,51 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
         }
+    }
+}
+
+#[cfg(test)]
+mod frame_stats_tests {
+    use super::FrameStats;
+
+    fn run(stats: &mut FrameStats, fps: f32, start: f64, seconds: f64, refresh: Option<f32>) {
+        let fps64 = f64::from(fps);
+        let frames = (seconds * fps64) as usize;
+        for i in 0..frames {
+            stats.update(1.0 / fps, start + i as f64 / fps64, &[refresh]);
+        }
+    }
+
+    #[test]
+    fn a_30hz_display_is_not_slow_at_30fps() {
+        let mut stats = FrameStats::default();
+        run(&mut stats, 30.0, 0.0, 5.0, Some(30.0));
+        assert_eq!(stats.slow_fps_for(Some(30.0)), None);
+    }
+
+    #[test]
+    fn slow_means_twenty_percent_down_for_three_seconds() {
+        let mut stats = FrameStats::default();
+        run(&mut stats, 60.0, 0.0, 1.0, Some(60.0));
+        run(&mut stats, 50.0, 1.0, 4.0, Some(60.0));
+        assert_eq!(stats.slow_fps_for(Some(60.0)), None, "50 fps is less than 20% down");
+        let mut stats = FrameStats::default();
+        run(&mut stats, 60.0, 0.0, 1.0, Some(60.0));
+        run(&mut stats, 45.0, 1.0, 2.9, Some(60.0));
+        assert_eq!(stats.slow_fps_for(Some(60.0)), None, "not sustained yet");
+        run(&mut stats, 45.0, 4.0, 0.3, Some(60.0));
+        assert_eq!(stats.slow_fps_for(Some(60.0)), Some(45));
+    }
+
+    #[test]
+    fn without_a_reported_refresh_the_editor_median_is_the_reference() {
+        let mut stats = FrameStats::default();
+        run(&mut stats, 30.0, 0.0, 10.0, None);
+        run(&mut stats, 25.0, 10.0, 4.0, None);
+        assert_eq!(stats.slow_fps_for(None), None, "25 fps is not 20% below a 30 fps editor");
+        let mut stats = FrameStats::default();
+        run(&mut stats, 30.0, 0.0, 10.0, None);
+        run(&mut stats, 20.0, 10.0, 4.0, None);
+        assert_eq!(stats.slow_fps_for(None), Some(20));
     }
 }

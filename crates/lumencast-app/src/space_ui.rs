@@ -87,10 +87,9 @@ impl AlignWizard {
 
     pub fn instruction(&self) -> String {
         match self.step() {
-            AlignStep::Floor => format!(
-                "1. Click 3 points on the floor, spread out (not in a line): {} of 3.",
-                self.floor.len()
-            ),
+            AlignStep::Floor => {
+                format!("1. Click 3 points on the floor, spread out (not in a line): {} of 3.", self.floor.len())
+            }
             AlignStep::Wall => format!(
                 "2. Click 2 points along the bottom of the main wall, where it meets the floor: its left \
                  end first if you can (the left end becomes the origin). {} of 2.",
@@ -143,7 +142,10 @@ pub struct Target {
 pub fn target_guides(targets: &[Target], black: bool) -> Vec<Guide> {
     let mut g = Vec::new();
     if black {
-        g.push(Guide::Fill { points: vec![Vec2::new(-0.01, -0.01), Vec2::new(1.01, -0.01), Vec2::ONE * 1.01, Vec2::new(-0.01, 1.01)], color: BLACK });
+        g.push(Guide::Fill {
+            points: vec![Vec2::new(-0.01, -0.01), Vec2::new(1.01, -0.01), Vec2::ONE * 1.01, Vec2::new(-0.01, 1.01)],
+            color: BLACK,
+        });
     }
     for t in targets {
         let r = if t.current { 16.0 } else { 11.0 };
@@ -194,7 +196,9 @@ impl App {
                         w.check = action == Action::CheckCalibration;
                         self.space.tool = Some(SpaceTool::Camera(Box::new(w)));
                     }
-                    None => self.st.status = "No camera found. Plug one in (or allow camera access) and try again.".into(),
+                    None => {
+                        self.st.status = "No camera found. Plug one in (or allow camera access) and try again.".into()
+                    }
                 }
             }
             Action::DrawOnScan => {
@@ -240,7 +244,10 @@ impl App {
         self.engine.playground.show_scan = true;
         self.st.view = View::Room;
         self.space.tool = Some(SpaceTool::Align(AlignWizard::default()));
-        self.st.status = format!("Loading the scan {}…", path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()));
+        self.st.status = format!(
+            "Loading the scan {}…",
+            path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
+        );
     }
 
     /// Once a frame: puts a freshly imported scan on the floor and keeps the open tool going.
@@ -248,7 +255,8 @@ impl App {
         if self.space.place_new_scan && !self.engine.playground.scan_loading() {
             // Wait until this very file is loaded (not the scan it replaces).
             let root = self.st.path.as_deref().and_then(std::path::Path::parent);
-            let wanted = self.st.project.space.scan.as_ref().map(|s| lumencast_core::source::resolve_media(root, &s.path));
+            let wanted =
+                self.st.project.space.scan.as_ref().map(|s| lumencast_core::source::resolve_media(root, &s.path));
             let pg = &self.engine.playground;
             let bounds = pg.scan().filter(|s| Some(&s.path) == wanted.as_ref()).map(|s| s.bounds);
             if let (Some((lo, hi)), Some(scan)) = (bounds, self.st.project.space.scan.as_mut()) {
@@ -316,7 +324,8 @@ impl App {
                             w.done = true;
                         }
                         None => {
-                            self.st.status = "Those corners don't make a wall; click its top-left, then top-right".into();
+                            self.st.status =
+                                "Those corners don't make a wall; click its top-left, then top-right".into();
                             w.top.clear();
                         }
                     }
@@ -336,7 +345,8 @@ impl App {
             self.st.project.space.scan = Some(scan);
             self.st.status = "Scan aligned: floor at y = 0, the main wall's left end is the origin".into();
         } else {
-            self.st.status = "Those clicks don't define a floor and a wall; start again with three spread-out floor points".into();
+            self.st.status =
+                "Those clicks don't define a floor and a wall; start again with three spread-out floor points".into();
             *w = AlignWizard::default();
         }
     }
@@ -384,7 +394,11 @@ impl App {
             _ => sp::placement_pinhole(&p.placement, p.width, p.height),
         };
         let room: Vec<Vec3> = w.points.iter().map(|q| room_from_world(*q)).collect();
-        let uv: Vec<Vec2> = room.iter().map(|q| k.project(pose.to_device(*q))).collect::<Option<_>>().ok_or(format!("Some corners are behind P{}", p.id))?;
+        let uv: Vec<Vec2> = room
+            .iter()
+            .map(|q| k.project(pose.to_device(*q)))
+            .collect::<Option<_>>()
+            .ok_or(format!("Some corners are behind P{}", p.id))?;
         if uv.iter().any(|q| !(-0.5..=1.5).contains(&q.x) || !(-0.5..=1.5).contains(&q.y)) {
             return Err(format!("Some corners are far outside P{}'s image", p.id));
         }
@@ -446,7 +460,11 @@ impl App {
                 if widgets::switch_row(ui, &mut show, "Show the scan").changed() {
                     self.engine.playground.show_scan = show;
                 }
-                widgets::slider_row(ui, "Scan light", egui::Slider::new(&mut self.engine.playground.scan_light, 0.0..=1.5));
+                widgets::slider_row(
+                    ui,
+                    "Scan light",
+                    egui::Slider::new(&mut self.engine.playground.scan_light, 0.0..=1.5),
+                );
                 self.scale_row(ui, s);
             }
         }
@@ -501,7 +519,8 @@ impl App {
                 scan.scale = scale;
                 if scan.align.is_none() {
                     // Not aligned: keep where it stands, only change its size.
-                    let m = glam::Mat4::from_cols_array(&scan.transform) * glam::Mat4::from_scale(Vec3::splat(scale / old));
+                    let m =
+                        glam::Mat4::from_cols_array(&scan.transform) * glam::Mat4::from_scale(Vec3::splat(scale / old));
                     scan.transform = m.to_cols_array();
                 } else {
                     scan.update_transform(inside);
@@ -550,7 +569,8 @@ impl App {
                 }
                 if cal.is_some() && ui.button("Clear").clicked() {
                     self.st.checkpoint();
-                    let _ = lumencast_core::Command::ClearCameraCalibration { camera: name.clone() }.apply(&mut self.st.project);
+                    let _ = lumencast_core::Command::ClearCameraCalibration { camera: name.clone() }
+                        .apply(&mut self.st.project);
                 }
             });
         }
@@ -596,7 +616,11 @@ impl App {
 
     fn align_window(&mut self, ui: &mut egui::Ui, w: &mut AlignWizard) -> bool {
         ui.label(RichText::new(w.instruction()).color(TEXT_1));
-        ui.label(RichText::new("Orbit (drag) and zoom (scroll) to see the spots; clicks land exactly on the scan.").small().color(TEXT_2));
+        ui.label(
+            RichText::new("Orbit (drag) and zoom (scroll) to see the spots; clicks land exactly on the scan.")
+                .small()
+                .color(TEXT_2),
+        );
         let mut keep = true;
         ui.horizontal(|ui| {
             if ui.add_enabled(!w.floor.is_empty(), egui::Button::new("Undo click")).clicked() {
@@ -611,7 +635,8 @@ impl App {
             if w.step() == AlignStep::Top && ui.button("Skip").clicked() {
                 w.done = true;
             }
-            if w.step() == AlignStep::Done && widgets::primary_button(ui, egui::vec2(90.0, CONTROL_H), "Done").clicked() {
+            if w.step() == AlignStep::Done && widgets::primary_button(ui, egui::vec2(90.0, CONTROL_H), "Done").clicked()
+            {
                 keep = false;
             }
         });
@@ -653,7 +678,8 @@ impl App {
     pub(crate) fn space_room_overlay(&self, ui: &egui::Ui, rect: egui::Rect) {
         let pg = &self.engine.playground;
         let painter = ui.painter_at(rect);
-        let screen = |w: Vec3| pg.world_to_view(w).map(|uv| rect.min + egui::vec2(uv.x * rect.width(), uv.y * rect.height()));
+        let screen =
+            |w: Vec3| pg.world_to_view(w).map(|uv| rect.min + egui::vec2(uv.x * rect.width(), uv.y * rect.height()));
         let line = |a: Vec3, b: Vec3, stroke: Stroke| {
             if let (Some(p), Some(q)) = (screen(a), screen(b)) {
                 painter.line_segment([p, q], stroke);
@@ -662,14 +688,24 @@ impl App {
         let space = &self.st.project.space;
         if space.scan.is_some() || self.space.tool.is_some() {
             let o = world_from_room(Vec3::ZERO);
-            for (axis, color, name) in [(Vec3::X, Color32::from_rgb(235, 80, 70), "x"), (Vec3::Y, Color32::from_rgb(90, 210, 110), "y"), (Vec3::Z, Color32::from_rgb(80, 150, 255), "z")] {
+            for (axis, color, name) in [
+                (Vec3::X, Color32::from_rgb(235, 80, 70), "x"),
+                (Vec3::Y, Color32::from_rgb(90, 210, 110), "y"),
+                (Vec3::Z, Color32::from_rgb(80, 150, 255), "z"),
+            ] {
                 line(o, o + axis, Stroke::new(3.0, color));
                 if let Some(p) = screen(o + axis * 1.08) {
                     painter.text(p, Align2::CENTER_CENTER, name, mono(), color);
                 }
             }
             if let Some(size) = space.wall_size {
-                let c = [Vec3::ZERO, Vec3::new(size.x, 0.0, 0.0), Vec3::new(size.x, size.y, 0.0), Vec3::new(0.0, size.y, 0.0)].map(world_from_room);
+                let c = [
+                    Vec3::ZERO,
+                    Vec3::new(size.x, 0.0, 0.0),
+                    Vec3::new(size.x, size.y, 0.0),
+                    Vec3::new(0.0, size.y, 0.0),
+                ]
+                .map(world_from_room);
                 for i in 0..4 {
                     line(c[i], c[(i + 1) % 4], Stroke::new(1.5, OUTLINE));
                 }
@@ -679,13 +715,25 @@ impl App {
         let to_world = pg.world_from_scan();
         match &self.space.tool {
             Some(SpaceTool::Align(w)) => {
-                marks.extend(w.floor.iter().enumerate().map(|(i, p)| (to_world.transform_point3(*p), format!("floor {}", i + 1))));
-                marks.extend(w.wall.iter().enumerate().map(|(i, p)| (to_world.transform_point3(*p), format!("wall {}", i + 1))));
+                marks.extend(
+                    w.floor
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| (to_world.transform_point3(*p), format!("floor {}", i + 1))),
+                );
+                marks.extend(
+                    w.wall.iter().enumerate().map(|(i, p)| (to_world.transform_point3(*p), format!("wall {}", i + 1))),
+                );
                 marks.extend(w.top.iter().map(|p| (world_from_room(*p), "corner".to_string())));
             }
             Some(SpaceTool::Projector(w)) => {
                 if let Some(cal) = space.projector(w.projector) {
-                    marks.extend(cal.dots.iter().enumerate().filter_map(|(i, d)| Some((world_from_room(d.room?), format!("{}", i + 1)))));
+                    marks.extend(
+                        cal.dots
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, d)| Some((world_from_room(d.room?), format!("{}", i + 1)))),
+                    );
                 }
             }
             Some(SpaceTool::Draw(w)) => {
@@ -742,8 +790,17 @@ impl App {
                 Some(sp::ProjectorCalibration { intrinsics, pose: Some(pose), .. }) => (*intrinsics, *pose),
                 _ => sp::placement_pinhole(&p.placement, p.width, p.height),
             };
-            let Some(uv) = k.project(pose.to_device(marker)).filter(|uv| (0.0..=1.0).contains(&uv.x) && (0.0..=1.0).contains(&uv.y)) else { continue };
-            let set = self.engine.guides.entry(p.id).or_insert_with(|| lumencast_render::guides::GuideSet { guides: Vec::new(), scale });
+            let Some(uv) = k
+                .project(pose.to_device(marker))
+                .filter(|uv| (0.0..=1.0).contains(&uv.x) && (0.0..=1.0).contains(&uv.y))
+            else {
+                continue;
+            };
+            let set = self
+                .engine
+                .guides
+                .entry(p.id)
+                .or_insert_with(|| lumencast_render::guides::GuideSet { guides: Vec::new(), scale });
             set.guides.push(Guide::Ring { at: uv, radius: 40.0, width: 6.0, color: GOLD, halo: true });
             set.guides.push(Guide::Cross { at: uv, arm: 60.0, color: WHITE });
         }

@@ -28,7 +28,7 @@ On the projector itself, turn **keystone** off and use its **native resolution**
 3. Click the chip to open the **output popover**. (With several projectors, the first click only selects a chip; click the selected chip, or its small arrow, to open the popover.)
 4. Under **Send to**, choose your projector. It is listed by its name and size, for example `EPSON PJ — 1920×1080`.
 
-The wall now shows the projector's picture, borderless and full screen, and the chip changes to **Live** with a green dot. The picture on the canvas gets a thin green border. If you have only one display connected, Lumencast warns that the projector image will cover this screen; press **Esc** on it to leave.
+The wall now shows the projector's picture, borderless and full screen, and the chip changes to **Live** with a green dot. The picture on the canvas gets a thin green border. If you have only one display connected, Lumencast warns that the projector image will cover this screen; press **Esc** once to leave full screen for this session, **F** to go back, or Esc twice within 2 seconds to return this projector to a preview window.
 
 ## 3. Find the edges of the picture
 

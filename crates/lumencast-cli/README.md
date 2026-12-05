@@ -267,6 +267,15 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
   calibrate projector <projector> clear
                                forget the projector's calibration
   camera-calibration <name> clear  forget a camera's calibration
+  go                           the next cue (the first one before any has gone)
+  back                         the cue before the current one
+  cue <number>                 jump to that cue, e.g. cue 2.5
+  release                      stop the follow timers until the next go
+  cues                         list the cues (> marks the current one in a running show)
+  cue-record [number] [name]   record a cue from every surface's current look
+                               (no number: after the last cue)
+  cue-update <number>          record every surface's current look into that cue
+  cue-fade <number> <seconds>  how long that cue's fade takes (0..30, 0 = a cut)
   help                         this text
 
 agent commands:

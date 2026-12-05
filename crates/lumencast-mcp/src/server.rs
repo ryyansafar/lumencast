@@ -179,6 +179,29 @@ impl LumencastServer {
         self.exec(tools::set_mask(&p)).await
     }
 
+    #[tool(description = "Soft edges: a surface fades to black towards its outline, so no border shows on the \
+        wall (full immersion). With `surface`: `on`, `width` 0..400 projector pixels at 1080 lines (default \
+        80), `shape` \"smooth\" or \"long\" (a gentler fade), `edges` \"all\", \"top-bottom\" or \"left-right\". With \
+        `projector` and `on`: soft edges on or off for every surface of that projector at once. Only the fields \
+        you pass change; a surface alone reports its settings. Not changeable while the show is locked.")]
+    async fn set_soft_edges(
+        &self,
+        Parameters(p): Parameters<crate::tools_soft::SetSoftEdges>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.exec(crate::tools_soft::set_soft_edges(&p)).await
+    }
+
+    #[tool(description = "Projector edge fade: the projector's whole image fades to black towards its border \
+        (hides the faint grey frame of a projector's image when content fills it). `on`, `width` 0..400 \
+        projector pixels at 1080 lines (default 60). Guides are never faded. Only the fields you pass change; \
+        none: report the settings.")]
+    async fn set_projector_fade(
+        &self,
+        Parameters(p): Parameters<crate::tools_soft::SetProjectorFade>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.exec(crate::tools_soft::set_projector_fade(&p)).await
+    }
+
     #[tool(description = "Move a whole surface. dx and dy are fractions of the image size (-2..2): \
         dx=0.1 moves right by a tenth of the width, dy=-0.05 moves up by a twentieth of the height.")]
     async fn move_surface(&self, Parameters(p): Parameters<tools::MoveSurface>) -> Result<CallToolResult, ErrorData> {

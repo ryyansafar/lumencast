@@ -208,6 +208,7 @@ impl App {
         if self.st.view == View::Show {
             self.st.view = View::Map;
             self.show.hold = 0.0;
+            self.show.unlock_key = Default::default();
             self.st.status = "Unlocked".into();
         }
     }

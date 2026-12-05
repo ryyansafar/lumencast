@@ -158,6 +158,7 @@ impl App {
             }
             Action::Blackout => self.toggle_blackout(),
             Action::Unlock => self.unlock(),
+            Action::UnlockKey => self.unlock_key_press(),
             Action::Shortcuts => self.ui.shortcuts_open = !self.ui.shortcuts_open,
             Action::CloseOverlay => self.ui.shortcuts_open = false,
             Action::UserGuide => self.open_user_guide(),

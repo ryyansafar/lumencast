@@ -155,7 +155,16 @@ fn blackout_keys_and_unlock_work_in_every_view() {
     assert_eq!(h.state().st.view, View::Show, "Esc and 1 do not leave the show");
     key(&h, Key::L, Modifiers::COMMAND);
     h.run_steps(1);
-    assert_eq!(h.state().st.view, View::Map, "Cmd+L unlocks");
+    assert_eq!(h.state().st.view, View::Show, "one Cmd+L only says how to unlock");
+    assert!(
+        h.state().st.status.starts_with("Press ⌘L again to unlock") || h.state().st.status.starts_with("Press Ctrl+L")
+    );
+    key(&h, Key::L, Modifiers::NONE);
+    h.run_steps(1);
+    assert_eq!(h.state().st.view, View::Show, "L alone never unlocks");
+    key(&h, Key::L, Modifiers::COMMAND);
+    h.run_steps(1);
+    assert_eq!(h.state().st.view, View::Map, "a second Cmd+L within 2 s unlocks");
 }
 
 /// Renaming a surface: type a name, press Enter, and it sticks. Keys typed into the field

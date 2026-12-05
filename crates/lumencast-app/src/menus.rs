@@ -72,7 +72,7 @@ mod tests {
         assert_eq!(press(Key::H, Modifiers::NONE), [Action::ToggleHidden]);
         assert!(press(Key::H, cmd).is_empty());
         assert_eq!(press(Key::L, Modifiers::NONE), [Action::ToggleLocked]);
-        assert_eq!(press(Key::L, cmd), [Action::Unlock], "Cmd+L is Unlock");
+        assert_eq!(press(Key::L, cmd), [Action::UnlockKey], "Cmd+L asks twice before unlocking");
         assert_eq!(press(Key::CloseBracket, Modifiers::NONE), [Action::Order(Order::Forward)]);
         assert_eq!(press(Key::CloseBracket, Modifiers::SHIFT), [Action::Order(Order::Front)]);
         assert_eq!(press(Key::CloseCurlyBracket, Modifiers::SHIFT), [Action::Order(Order::Front)]);

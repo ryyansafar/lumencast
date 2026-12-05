@@ -152,7 +152,10 @@ pub fn pressed(input: &mut egui::InputState, w: &When, clipboard: &mut Clipboard
                 }
                 Some(Action::Paste)
             }
-            Event::Key { key, pressed: true, modifiers, .. } => action_for(*key, *modifiers, w),
+            Event::Key { key, pressed: true, modifiers, repeat, .. } => {
+                // Holding ⌘L counts as a hold, not as many presses (`App::unlock_key_hold`).
+                action_for(*key, *modifiers, w).filter(|a| !(*repeat && *a == Action::UnlockKey))
+            }
             _ => None,
         };
         out.extend(action);
@@ -203,12 +206,13 @@ fn digit(key: Key) -> Option<char> {
 pub fn output_window_keys(input: &mut egui::InputState) -> Vec<Action> {
     let mut out = Vec::new();
     input.events.retain(|e| {
-        let Event::Key { key, pressed: true, modifiers, .. } = e else { return true };
+        let Event::Key { key, pressed: true, modifiers, repeat, .. } = e else { return true };
         let hit = REGISTRY
             .iter()
             .filter(|e| e.scope == Scope::OutputWindow)
             .find(|e| e.keys_for(MAC).any(|s| s.matches(*key, *modifiers)))
-            .and_then(|e| e.action);
+            .and_then(|e| e.action)
+            .filter(|a| !(*repeat && *a == Action::UnlockKey));
         out.extend(hit);
         hit.is_none()
     });
@@ -247,6 +251,11 @@ impl App {
         let actions = ctx.input_mut(|i| pressed(i, &w, &mut self.st.clipboard));
         for action in actions {
             self.run_action(ctx, action);
+        }
+        let (down, dt) = ctx.input(|i| (i.key_down(Key::L) && i.modifiers.command, i.stable_dt.min(0.1)));
+        let down = down || std::mem::take(&mut self.show.window_key_down);
+        if self.unlock_key_hold(down, dt) {
+            ctx.request_repaint();
         }
     }
 

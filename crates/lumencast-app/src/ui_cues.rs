@@ -115,7 +115,9 @@ fn record_two_cues_and_run_them_in_show() {
     assert_eq!(number(&h), Some(2.0));
     assert_eq!(h.state().st.project.to_ron().unwrap(), locked, "the locked project never changed");
 
-    // Unlocking writes the show's looks in, so the outputs stay as they are.
+    // Unlocking (Cmd+L twice) writes the show's looks in, so the outputs stay as they are.
+    key(&h, Key::L, Modifiers::COMMAND);
+    h.run_steps(1);
     key(&h, Key::L, Modifiers::COMMAND);
     h.run_steps(3);
     assert_eq!(h.state().st.view, View::Map);

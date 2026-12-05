@@ -79,7 +79,7 @@ The editor, and the live player (`lumencast-cli run`), listen on a local control
 
 - **Where the menus are.** On macOS: in the menu bar at the top of the screen, while Lumencast is the active app (click the editor window first; macOS hides the menu bar over a projector's full-screen output). On Windows and Linux: **File Edit Surface View Output Window Help** at the top left of the editor window; **Alt** with the underlined letter opens one (Alt+F is File), and the project's name is in the window's title.
 - **macOS shows the menus inside the window instead.** The menu bar could not be built; every command is still there, at the top left of the window. Use **Help ▸ Report a Problem** and send the log.
-- **An item is greyed out.** It does not apply right now: Paste with nothing copied, Revert to Saved when nothing changed since the last save, Convert to Polygon with no rectangle selected, the tools outside the Map view, the surface items with nothing selected. In the locked Show view only Blackout, Unlock the show, Save, Quit, Help and the window items work; unlock first (hold **Hold to unlock** or ⌘L).
+- **An item is greyed out.** It does not apply right now: Paste with nothing copied, Revert to Saved when nothing changed since the last save, Convert to Polygon with no rectangle selected, the tools outside the Map view, the surface items with nothing selected. In the locked Show view only Blackout, Unlock the show, Save, Quit, Help and the window items work; unlock first (hold **Hold to unlock**, or press ⌘L twice).
 - **Copy or Paste did the wrong thing.** While you are typing in a text field (renaming, the search box, the command field), Edit ▸ Cut, Copy, Paste, Select All, Undo and Redo work on the text, and the other Edit and Surface items wait until you finish typing. Press Enter or Esc, or click the canvas, to work on surfaces again.
 - **A menu item shows a letter in brackets** (macOS, for example **Hide / Show (H)**). That is its key: macOS menus cannot use a key without ⌘, so the key is shown in the title and works on the canvas as usual.
 - **Make Mask says Make Content.** Every selected surface is a mask already; choosing it turns them back into normal surfaces.
@@ -96,7 +96,7 @@ See [Calibration](13-calibration.md).
 
 ## Other things people hit
 
-- **Everything is locked and nothing changes.** You are in the Show view. Hold **Hold to unlock** or press ⌘L.
+- **Everything is locked and nothing changes.** You are in the Show view. Hold **Hold to unlock**, or press ⌘L twice (or hold it for a second).
 - **A key does nothing.** Single-letter keys do not work while you are typing in a text field. Click the canvas first. V, R, P and M work in the Map view only. Press **?** for the full list of keys and where they work.
 - **The sample reappears.** The first-run screen shows only when there is no recent project. Opening or saving a project makes it the recent one.
 - **Images go missing on another computer.** Save the project, put the pictures in the same folder as the project, and copy the whole folder.

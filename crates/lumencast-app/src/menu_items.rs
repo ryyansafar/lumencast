@@ -159,7 +159,7 @@ pub fn show_items(ui: &mut egui::Ui, st: &EditorState) -> Option<Action> {
     if ui.add(Button::new(RichText::new(black).color(DANGER)).shortcut_text("B")).clicked() {
         chosen = Some(Action::Blackout);
     }
-    let unlock = format!("{}L", crate::topbar::cmd());
+    let unlock = format!("{}L twice", crate::topbar::cmd());
     if ui.add(Button::new("Unlock").shortcut_text(unlock)).clicked() {
         chosen = Some(Action::Unlock);
     }

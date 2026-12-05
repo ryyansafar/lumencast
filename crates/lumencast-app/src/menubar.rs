@@ -186,7 +186,7 @@ pub fn enabled(action: Action, s: &MenuState) -> bool {
         Action::Revert => s.saved_file && s.dirty,
         Action::Tool(_) => s.view == Some(0),
         Action::ZoomToFit => s.view == Some(1),
-        Action::Unlock => s.locked,
+        Action::Unlock | Action::UnlockKey => s.locked,
         Action::AddProjector => s.can_add_projector,
         Action::AlignScan => s.scan,
         Action::CueUpdate(_) => s.cue_picked,

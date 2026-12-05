@@ -23,11 +23,11 @@ With nothing wrong the bottom bar reads, for example, `All good · camera FaceTi
 
 The top bar's **Guides on projector** switch is replaced by `Guides: off during the show`: guides never reach the projectors in Show.
 
-**What is locked:** editing of any kind, Delete, drawing, Undo and Redo, **Open…**, **New**, **Backups…**, drag and drop, the command field, and the **Settings…** window. Pressing **Esc** on a projector's output does nothing, and its window cannot be closed. Trying a locked action shows "The show is locked. Hold Unlock (or press ⌘L) to make changes." in the bottom bar. If you close the editor window, Lumencast asks **Stop the show and quit?** with **Keep running** and **Quit**.
+**What is locked:** editing of any kind, Delete, drawing, Undo and Redo, **Open…**, **New**, **Backups…**, drag and drop, the command field, and the **Settings…** window. Pressing **Esc** on a projector's output does nothing, and its window cannot be closed. Trying a locked action shows "The show is locked. Hold Unlock (or press ⌘L twice) to make changes." in the bottom bar. If you close the editor window, Lumencast asks **Stop the show and quit?** with **Keep running** and **Quit**.
 
 **What still works:** **Blackout** (button, **B**, **⌘B**), the cues (**GO** with **Space**, **Back** with **⇧Space**, typing a cue number and **Enter**), looking at the thumbnails, and saving with **⌘S**. Saving is safe while locked: it writes only the project file and changes nothing on the projectors. **Settings…** is disabled.
 
-**Leave:** hold **Hold to unlock** for about a second (a ring fills), or press **⌘L**. You return to the Map view. ⌘L also works while one of the projector windows has the keyboard.
+**Leave:** hold **Hold to unlock** for about a second (a ring fills), or press **⌘L twice** within 2 seconds (the first press shows "Press ⌘L again to unlock"), or hold **⌘L** for a second. **View ▸ Unlock the Show** and **Unlock** in the right-click menu unlock at once. You return to the Map view. ⌘L works the same while one of the projector windows has the keyboard. **L** alone (lock a surface) never unlocks the show.
 
 ![The locked Show view](../../design/screenshots/10_show_locked.png)
 

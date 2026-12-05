@@ -14,6 +14,48 @@ use crate::textures::{fit_rect, uv01};
 use crate::theme::*;
 
 pub const HOLD_SECONDS: f32 = 0.8;
+/// ⌘L unlocks on a second press within this many seconds…
+pub const UNLOCK_AGAIN_SECONDS: f64 = 2.0;
+/// …or when held this long (L alone locks a surface, one modifier away).
+pub const UNLOCK_KEY_HOLD_SECONDS: f32 = 1.0;
+
+/// ⌘L in the locked Show view: the first press only says how to unlock; a second press within
+/// 2 s, or holding the keys for 1 s, unlocks.
+#[derive(Default)]
+pub struct UnlockKey {
+    armed_at: Option<f64>,
+    held: f32,
+}
+
+impl UnlockKey {
+    /// A fresh press at `now`: true if it unlocks (the second one within 2 s).
+    pub fn press(&mut self, now: f64) -> bool {
+        match self.armed_at {
+            Some(t) if now - t <= UNLOCK_AGAIN_SECONDS => {
+                *self = Self::default();
+                true
+            }
+            _ => {
+                self.armed_at = Some(now);
+                false
+            }
+        }
+    }
+
+    /// Every frame: whether ⌘L is down and the frame time. True once it was held for 1 s.
+    pub fn hold(&mut self, down: bool, dt: f32) -> bool {
+        if !down {
+            self.held = 0.0;
+            return false;
+        }
+        self.held += dt;
+        if self.held >= UNLOCK_KEY_HOLD_SECONDS {
+            *self = Self::default();
+            return true;
+        }
+        false
+    }
+}
 const UNLOCK: Vec2 = Vec2::new(240.0, 44.0);
 
 #[derive(Default)]
@@ -27,6 +69,10 @@ pub struct ShowState {
     pub allow_close: bool,
     /// Show was asked for with unsaved changes or an untitled project: `Save before going live?`.
     pub save_prompt: bool,
+    /// ⌘L presses and hold.
+    pub unlock_key: UnlockKey,
+    /// ⌘L was down in an output window this frame.
+    pub window_key_down: bool,
 }
 
 /// Why Show asks first, or `None` when the project is saved in a file.
@@ -42,6 +88,7 @@ impl ShowState {
     pub fn enter(&mut self, now: f64) {
         self.since = Some(now);
         self.hold = 0.0;
+        self.unlock_key = UnlockKey::default();
     }
 }
 
@@ -224,11 +271,38 @@ impl App {
             button(),
             TEXT_1,
         );
-        let tip = format!("Hold for a moment, or press {}L", crate::topbar::cmd());
+        let tip = format!("Hold for a moment, or press {}L twice", crate::topbar::cmd());
         resp.on_hover_text(tip);
         if t >= 1.0 {
             self.unlock();
         }
+    }
+
+    /// ⌘L (editor or an output window): unlocks on the second press within 2 s; the first one
+    /// says so in a toast.
+    pub fn unlock_key_press(&mut self) {
+        if !self.st.locked() {
+            return;
+        }
+        if self.show.unlock_key.press(self.now) {
+            self.unlock();
+        } else {
+            let text = format!("Press {}L again to unlock", crate::topbar::cmd());
+            self.ui.toasts.push(crate::toasts::Toast::info(text.clone()));
+            self.st.status = format!("{text} (or hold it)");
+        }
+    }
+
+    /// Every frame: ⌘L held for 1 s unlocks. Returns true while it is held (keep repainting).
+    pub fn unlock_key_hold(&mut self, down: bool, dt: f32) -> bool {
+        if !self.st.locked() {
+            self.show.unlock_key.hold(false, dt);
+            return false;
+        }
+        if self.show.unlock_key.hold(down, dt) {
+            self.unlock();
+        }
+        down
     }
 
     /// Show from the switch, the key 3 or the View menu: asks `Save before going live?` first
@@ -317,6 +391,21 @@ mod tests {
         assert_eq!(thumb_size(1, 1344.0), Vec2::new(880.0, 495.0));
         assert_eq!(thumb_size(2, 1344.0), Vec2::new(560.0, 315.0));
         assert!(thumb_size(4, 1344.0).x * 4.0 + 120.0 <= 1344.0);
+    }
+
+    #[test]
+    fn cmd_l_needs_a_second_press_or_a_hold() {
+        let mut k = UnlockKey::default();
+        assert!(!k.press(10.0), "the first press only arms");
+        assert!(k.press(11.5), "the second within 2 s unlocks");
+        assert!(!k.press(20.0));
+        assert!(!k.press(22.5), "too late: this one arms again");
+        assert!(k.press(23.0));
+        let mut h = UnlockKey::default();
+        assert!(!h.hold(true, 0.5) && !h.hold(true, 0.4));
+        assert!(!h.hold(false, 0.1), "letting go starts over");
+        assert!(!h.hold(true, 0.6));
+        assert!(h.hold(true, 0.5), "held for 1 s");
     }
 
     #[test]

@@ -96,7 +96,10 @@ pub enum Action {
     RevertCalibration,
     Displays,
     Blackout,
+    /// Unlock the show now (the menus and Hold to unlock).
     Unlock,
+    /// ⌘L: unlocks on a second press within 2 s, or when held for 1 s (L alone locks a surface).
+    UnlockKey,
     /// Esc on a projector's full-screen output: back to a preview window.
     LeaveOutput,
     Minimize,
@@ -716,9 +719,9 @@ pub static REGISTRY: &[Entry] = &[
         .does(Action::Blackout)
         .menu(M::Output, 1)
         .show(),
-    Entry::new("view.unlock", "Unlock the show", G::Show, S::Always, &[cmd(Key::L)])
-        .does(Action::Unlock)
-        .menu(M::View, 0)
+    Entry::new("view.unlock", "Unlock the Show", G::Show, S::Global, &[]).does(Action::Unlock).menu(M::View, 0).show(),
+    Entry::new("view.unlock_key", "Unlock the show (press twice, or hold 1 s)", G::Show, S::Always, &[cmd(Key::L)])
+        .does(Action::UnlockKey)
         .show(),
     mouse("mouse.unlock", G::Show, "Press and hold \"Hold to unlock\"", "Unlock and go back to the Map view (0.8 s)"),
     // Cues: GO and Back work in the locked Show view (that is what it is for); editing cues
@@ -759,9 +762,15 @@ pub static REGISTRY: &[Entry] = &[
     Entry::new("outwin.blackout", "Blackout on / off", G::Outputs, S::OutputWindow, &[k(Key::B), cmd(Key::B)])
         .does(Action::Blackout)
         .show(),
-    Entry::new("outwin.unlock", "Unlock the show", G::Outputs, S::OutputWindow, &[cmd(Key::L)])
-        .does(Action::Unlock)
-        .show(),
+    Entry::new(
+        "outwin.unlock",
+        "Unlock the show (press twice, or hold 1 s)",
+        G::Outputs,
+        S::OutputWindow,
+        &[cmd(Key::L)],
+    )
+    .does(Action::UnlockKey)
+    .show(),
     Entry::new(
         "outwin.leave",
         "Leave the projector's full-screen output",
@@ -825,6 +834,7 @@ mod tests {
         assert_eq!(entry("edit.copy").and_then(|e| e.action), Some(Action::Copy));
         assert_eq!(entry_of(Action::Blackout).map(|e| e.id), Some("output.blackout_always"), "the menu's entry first");
         assert!(allowed_in_show(Action::Blackout) && allowed_in_show(Action::Unlock) && allowed_in_show(Action::Quit));
+        assert!(allowed_in_show(Action::UnlockKey));
         assert!(!allowed_in_show(Action::Duplicate) && !allowed_in_show(Action::ResetPoint(1, 0)));
         for a in [Action::CueGo, Action::CueBack, Action::CueRelease, Action::CueJump] {
             assert!(allowed_in_show(a), "{a:?} works in Show");

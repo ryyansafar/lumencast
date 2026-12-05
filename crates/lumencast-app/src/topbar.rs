@@ -21,7 +21,7 @@ const VIEW_SEGMENT: Vec2 = Vec2::new(88.0, CONTROL_H);
 /// What the top bar says instead of the Guides switch in Show (guides never show there).
 pub const GUIDES_OFF_IN_SHOW: &str = "Guides: off during the show";
 
-pub const LOCKED_REASON: &str = "The show is locked. Hold Unlock (or press ⌘L) to make changes.";
+pub const LOCKED_REASON: &str = "The show is locked. Hold Unlock (or press ⌘L twice) to make changes.";
 
 /// `⌘` on macOS, `Ctrl+` elsewhere.
 pub fn cmd() -> &'static str {

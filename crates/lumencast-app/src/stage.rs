@@ -184,7 +184,8 @@ impl App {
         for event in events {
             match event {
                 OutputEvent::ToggleBlackout => self.toggle_blackout(),
-                OutputEvent::Unlock => self.unlock(),
+                OutputEvent::UnlockKey => self.unlock_key_press(),
+                OutputEvent::UnlockKeyDown => self.show.window_key_down = true,
                 OutputEvent::LeftFullscreen(id) => {
                     if let Some(p) = self.st.project.projector(id) {
                         self.ui.toasts.push(crate::toasts::Toast::info(format!(

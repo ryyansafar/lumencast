@@ -55,7 +55,9 @@ pub enum OutputEvent {
     /// B or Cmd/Ctrl+B pressed while an output window had the keyboard.
     ToggleBlackout,
     /// Cmd/Ctrl+L pressed while an output window had the keyboard.
-    Unlock,
+    UnlockKey,
+    /// Cmd/Ctrl+L is held down in an output window (this frame).
+    UnlockKeyDown,
 }
 
 /// What the output windows need from the editor this frame.
@@ -288,11 +290,14 @@ fn show_window(
         // The keys come from the action registry (Output windows: B / ⌘B, ⌘L, Esc). F puts a
         // projector output that left fullscreen with Esc back into fullscreen.
         let close = ui.input(|i| i.viewport().close_requested());
+        if ui.input(|i| i.key_down(egui::Key::L) && i.modifiers.command) {
+            events.push(OutputEvent::UnlockKeyDown);
+        }
         let mut esc = false;
         for action in ui.input_mut(crate::keys::output_window_keys) {
             match action {
                 Action::Blackout => events.push(OutputEvent::ToggleBlackout),
-                Action::Unlock => events.push(OutputEvent::Unlock),
+                Action::UnlockKey => events.push(OutputEvent::UnlockKey),
                 Action::LeaveOutput => esc = true,
                 _ => {}
             }

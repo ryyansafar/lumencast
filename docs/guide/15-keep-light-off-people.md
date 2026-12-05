@@ -4,7 +4,9 @@ When someone walks between the projector and the wall, the picture lands on thei
 
 The same camera alignment also makes every people effect (Silhouette, Follow spot, Footsteps, Drawable wall) land exactly where people are on the wall: see [Quick webcam setup](#quick-webcam-setup-for-the-people-effects).
 
-Contents: [How it works](#how-it-works) · [Setting it up](#setting-it-up) · [Settings](#settings) · [Quick webcam setup for the people effects](#quick-webcam-setup-for-the-people-effects) · [Testing with simulated people](#testing-with-simulated-people) · [During the show](#during-the-show) · [Commands](#commands) · [Limits](#limits)
+**Shadow outline** goes the other way: instead of hiding the shadow, it draws around it, live: a glow, a neon line, rippling rings, sparks or an echo of where people just were. See [Shadow outline](#shadow-outline).
+
+Contents: [How it works](#how-it-works) · [Setting it up](#setting-it-up) · [Settings](#settings) · [Shadow outline](#shadow-outline) · [Quick webcam setup for the people effects](#quick-webcam-setup-for-the-people-effects) · [Testing with simulated people](#testing-with-simulated-people) · [During the show](#during-the-show) · [Commands](#commands) · [Limits](#limits)
 
 ## How it works
 
@@ -44,6 +46,39 @@ The line under the settings reads, for example, `people mask P1 working (FaceTim
 
 **Latency.** The camera and the model are always a little late (typically 60 to 120 ms), so a moving person is slightly ahead of their mask. Lumencast compensates in three ways: Grow; the masks of the last 150 ms are kept, so the trailing side never uncovers early; and where the body is arriving, the mask is pushed further ahead by how fast that edge moves. A cell turns on at half strength and only turns off again well below that, so soft edges do not flicker.
 
+## Shadow outline
+
+People walking through the light cast shadows on the wall. **Shadow outline** draws around those shadows in real time, so the shadow becomes part of the show.
+
+Turn it on in the projector's chip popover, under **People**: switch on **Shadow outline** (right under **Don't light people**). It uses the same camera and the same alignment as the people mask, and the same mask the people pipeline already makes: no second model runs. It works with **Don't light people** on (the shadow is black inside, with the outline around it) or off (the picture still lands on people, with the outline around them).
+
+The outline is always drawn **outside** the body, past the people mask's **Grow** margin (40 px by default), so the outline itself never lands on anyone. Raise Grow if a fast arm ever catches it.
+
+| Style | What you see |
+|---|---|
+| **Glow** | A soft coloured halo just outside the shadow. |
+| **Neon** | A crisp bright line hugging the shadow, with a faint glow. |
+| **Contours** | Rings rippling outward from the shadow, like a drop in water. |
+| **Sparks** | Sparks thrown off the shadow's edge, drifting out and fading. Standing still gives a trickle; moving throws many more. |
+| **Echo** | Fading copies of the outlines of the last moment and a half: people leave a trail as they walk. |
+
+![Neon](../../design/renders/shadow_outline_neon.png)
+
+| Setting | What it does |
+|---|---|
+| **Style** | One of the five above. |
+| **Colour** | **Cycle**: deep neon colours that slowly cycle and drift across the wall. **Colour**: one fixed colour (pick it with the swatch). **From picture**: the colour of the picture just outside the shadow, so the outline belongs to whatever is playing (the fixed colour where the picture is black). |
+| **Strength** | How bright it is. Default 0.9. |
+| **Thickness** | The line width, the size of the halo or of the sparks, in projector pixels (for a 1080-line projector). Default 8. |
+| **Speed** | How fast it moves: ripples, colour cycling, sparks. 0 holds it still. Default 1. |
+| **Fill the shadow** | Washes the shadow itself with the outline's colour. That light lands on people (instead of the picture, or instead of black with Don't light people on). |
+
+The line under the settings reads, for example, `shadow outline P1 working (sparks, 0.08 ms, 214 sparks)`. Like the people mask it fades out when the camera is lost or the mask suddenly covers most of the image, and Health says so (`Shadow outline on P1: camera lost` when the people mask is off).
+
+It is drawn after everything else on the projector (after the people mask), before the editing guides; **Blackout** still wins. On/off works in Show: `lumencast-cli send "shadow-outline 1 off"`.
+
+**Cost.** On a 1920 × 1080 projector it adds roughly 0.7 to 1.1 ms of GPU time per frame (Echo, which reads eight past outlines, about 2.3 ms), measured on an Apple laptop GPU; the sparks and echoes take a fraction of a millisecond of CPU when a new mask arrives.
+
 ## Quick webcam setup for the people effects
 
 The fastest way to get people effects exactly on people, with nothing but a MacBook:
@@ -59,13 +94,14 @@ With **Aligned to projector**, the effect's own Mirror, Flip, Crop and Fill are 
 1. In the Cameras panel tick **Simulate people** (or `simulate on 3 walk`). While simulating, every effect and people mask on the **Default camera** follows the simulated people; the Look says `Following: Simulation (3 people)`, and the Cameras panel shows the virtual camera with a SIM badge.
 2. Run `simulate at-projector 1`: a virtual camera sits exactly at P1's lens (its calibration, or its place in the 3D room) and becomes the default camera.
 3. `people-mask 1 on`. The output goes black over every mannequin's body. No alignment is needed for the virtual camera: in the simulation the projector's place in the 3D room is exact.
+4. `shadow-outline 1 on` (then `shadow-outline 1 sparks`, `… echo`): the outline appears around every mannequin.
 
 Simulated people never reach the locked Show view unless **Allow simulation in Show** is ticked.
 
 ## During the show
 
 - The mask works in the Show view and while the editor is behind other windows or minimised, as long as the projector output is on screen.
-- **People mask on/off is the one change allowed in Show**: `lumencast-cli send "people-mask 1 off"` (or MCP `set_people_mask` with `on`). Nothing else about it can change while locked.
+- **People mask and Shadow outline on/off are the only such changes allowed in Show**: `lumencast-cli send "people-mask 1 off"` or `"shadow-outline 1 off"` (or MCP `set_people_mask` / `set_shadow_outline` with `on`). Nothing else about them can change while locked.
 - **Blackout** still overrides everything.
 - **The camera stops** (unplugged, lost): the mask fades out over a second and Health says `People mask on P1: camera lost`. The show keeps playing, people are lit again until the camera is back; it fades back in by itself.
 - **The mask suddenly covers most of the image** (it jumps past 60% within half a second, or covers 90%: the camera sees the projection, or the light changed): instead of blacking out the show, the mask fades out and Health says `it covered most of the image, so it is paused`. It comes back once it covers less than half. Someone walking up to the lens grows the mask gradually and stays masked.
@@ -79,13 +115,17 @@ Simulated people never reach the locked Show view unless **Allow simulation in S
 | `people-mask 1 camera FaceTime HD Camera`, `people-mask 1 camera default` | The camera. |
 | `people-mask 1 grow 60`, `people-mask 1 feather 15` | Grow and Feather (projector pixels at 1080 lines). |
 | `people-mask 1 mode black`, `people-mask 1 mode dim 0.2` | Black, or dim to a level. |
+| `shadow-outline 1 on` / `off` | Switch the shadow outline (also in Show). |
+| `shadow-outline 1 style neon` (or just `shadow-outline 1 neon`) | Glow, neon, contours, sparks or echo. |
+| `shadow-outline 1 color cycle`, `… color content`, `… color 1 0.3 0` | Cycling colours, from the picture, or a fixed colour (red green blue, 0..1). |
+| `shadow-outline 1 thickness 12`, `… strength 0.6`, `… speed 2`, `… fill on` | Thickness (projector pixels at 1080 lines), strength, speed, filling the shadow. |
 | `align-camera 1 default start` | Run the dots on the running editor. |
 | `align-camera 1 default point 0.1 0.12 0 0` … then `align-camera 1 default solve` | Enter point pairs (camera picture x y, projector image x y, 0..1) by hand and solve. |
 | `align-camera 1 default clear` | Forget the alignment. |
 | `simulate at-projector 1` | A virtual camera at P1's lens. |
 | `fx 1 space aligned` | Place a people effect through the alignment. |
 
-`status` ends with each mask's state, for example `; people mask P1 working (…)`. `list` and `get-project` show the settings and the alignments. Agents use `set_people_mask` and `align_camera` (see [Agents and MCP](12-ai-agents-mcp.md)).
+`status` ends with each mask's state, for example `; people mask P1 working (…)`, and each outline's (`; shadow outline P1 working (glow, 0.05 ms)`). `list` and `get-project` show the settings and the alignments. Agents use `set_people_mask`, `set_shadow_outline` and `align_camera` (see [Agents and MCP](12-ai-agents-mcp.md)).
 
 ## Limits
 
@@ -94,5 +134,6 @@ Simulated people never reach the locked Show view unless **Allow simulation in S
 - **Latency.** Very fast movement (running, a swung arm) can briefly outrun the mask; raise Grow if you see light on people's edges.
 - **The camera sees the projection.** A normal camera next to the lens sees the projected picture on people too, which can confuse the tracker; the segmentation model copes better. An infrared camera with an 850 nm light ignores the projection.
 - Dim **Level** is a share of the light, so 0.5 looks brighter than half.
+- **The outline follows the mask, not the body.** It hugs the people mask (grown, held a moment and pushed ahead of moving people), so it is a little larger and rounder than the person; the mask's grid is coarse, so the outline is smoothed rather than following every finger.
 
 Back to: [Following people](07-following-people.md) · [Show day](10-show-day.md) · [Calibration](13-calibration.md).

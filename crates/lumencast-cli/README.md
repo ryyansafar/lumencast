@@ -298,6 +298,17 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                the camera that sees them, how far past the body the
                                mask reaches and its soft edge (projector pixels at
                                1080 lines), black or dimmed to a level
+  shadow-outline <projector> on|off
+                               draw around the shadows people cast on this
+                               projector's wall, outside their bodies (on/off also
+                               works in Show; uses the people mask's camera and
+                               Grow, with or without the mask on)
+  shadow-outline <projector> style glow|neon|contours|sparks|echo |
+              color cycle|content|<r> <g> <b> | thickness <1..80> |
+              strength <0..1> | speed <0..4> | fill on|off
+                               how it looks, its colour (cycling, from the picture
+                               or fixed), line width in projector pixels at 1080
+                               lines, and whether the shadow is filled with colour
   align-camera <projector> <camera> start|solve|clear
                                map a camera's picture onto a projector's image: start
                                projects dots one at a time and finds them (running

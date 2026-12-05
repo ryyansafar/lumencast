@@ -14,6 +14,8 @@ mod command_source;
 mod command_space;
 pub mod cue;
 pub mod cue_player;
+pub mod draw_setup;
+pub mod drawing;
 pub mod effects;
 pub mod error;
 pub mod hand_tip;

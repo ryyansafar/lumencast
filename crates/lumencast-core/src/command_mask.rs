@@ -26,6 +26,10 @@ pub enum MaskChange {
 pub enum AlignStep {
     /// Project dots one at a time and find them in the camera picture (running editor only).
     Start,
+    /// Touch the dots: touch `targets` (4 or 9) projected targets with a hand (running editor).
+    Touch {
+        targets: u8,
+    },
     /// Solve from the points measured so far.
     Solve,
     Clear,
@@ -81,9 +85,23 @@ fn parse_people_mask(line: &str, words: &[&str]) -> Result<Command, CoreError> {
 fn parse_align(line: &str, words: &[&str]) -> Result<Command, CoreError> {
     let projector = projector(words)?;
     let n = words.len();
-    let usage = || CoreError::Parse("expected align-camera <projector> <camera> start|solve|clear".into());
+    let usage = || CoreError::Parse("expected align-camera <projector> <camera> start|touch [4|9]|solve|clear".into());
     let last = word(words, n.saturating_sub(1)).ok_or_else(usage)?;
+    let touch_at = (3..n).rev().find(|&i| word(words, i).as_deref() == Some("touch"));
     let (step, camera_words) = match last.as_str() {
+        _ if touch_at.is_some_and(|i| n - i <= 3) => {
+            let i = touch_at.unwrap_or(n);
+            let mut targets = 9;
+            for w in &words[i + 1..] {
+                match w.to_ascii_lowercase().as_str() {
+                    "4" => targets = 4,
+                    "9" => targets = 9,
+                    "hand" | "hands" => {}
+                    other => return Err(CoreError::Parse(format!("touch takes 4 or 9 targets, got '{other}'"))),
+                }
+            }
+            (AlignStep::Touch { targets }, i)
+        }
         "start" => (AlignStep::Start, n - 1),
         "solve" => (AlignStep::Solve, n - 1),
         "clear" => (AlignStep::Clear, n - 1),
@@ -164,7 +182,7 @@ pub(crate) fn apply_align(
     let size = (p.width, p.height);
     let cam = camera.as_deref().unwrap_or("default camera");
     match step {
-        AlignStep::Start => Err(CoreError::Invalid(NEEDS_EDITOR.into())),
+        AlignStep::Start | AlignStep::Touch { .. } => Err(CoreError::Invalid(NEEDS_EDITOR.into())),
         AlignStep::Clear => {
             let before = project.space.alignments.len();
             project.space.alignments.retain(|a| !(a.projector == projector && a.camera == *camera));
@@ -276,6 +294,19 @@ mod tests {
         run(&mut p, "align-camera P1 FaceTime HD Camera clear").unwrap();
         assert!(p.space.alignments.is_empty());
         assert!(Command::parse("align-camera 1 start").is_err(), "needs a camera");
+        let touch = Command::parse("align-camera 1 Wall cam touch 4").unwrap();
+        assert!(touch.is_live() && !touch.mutates());
+        assert_eq!(
+            touch,
+            Command::AlignCamera {
+                projector: 1,
+                camera: Some("Wall cam".into()),
+                step: AlignStep::Touch { targets: 4 }
+            }
+        );
+        let nine = Command::parse("align-camera 2 default touch hand").unwrap();
+        assert_eq!(nine, Command::AlignCamera { projector: 2, camera: None, step: AlignStep::Touch { targets: 9 } });
+        assert!(Command::parse("align-camera 1 cam touch 7").is_err());
         assert!(Command::parse("align-camera 1 cam point 0.1 0.2 3 0.4").is_err(), "out of range");
     }
 }

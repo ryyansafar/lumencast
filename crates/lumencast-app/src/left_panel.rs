@@ -69,7 +69,7 @@ impl App {
     }
 
     /// One line about how people source `id` sees people now (camera, mode, people).
-    fn people_status(&self, id: u32) -> Option<String> {
+    pub(crate) fn people_status(&self, id: u32) -> Option<String> {
         let s = self.st.project.surface(id)?;
         let view = s.source.kind.camera_view()?;
         let frame = self.people.frame();
@@ -87,13 +87,11 @@ impl App {
         } else {
             "Camera picture mapped onto the surface (calibrate the room for exact placement)"
         };
-        let sim = if cam.simulated { " · SIM" } else { "" };
         let mask = match (&cam.mask, cam.mask_is_fallback) {
-            (None, _) => "",
             (Some(_), true) => " · tracker silhouette",
-            (Some(_), false) => "",
+            _ => "",
         };
-        Some(format!("{mode}. {} people seen{sim}{mask}.", cam.people.len()))
+        Some(format!("{}{mask}. {mode}.", following(cam)))
     }
 
     /// Carries out a live action from the people controls.
@@ -358,3 +356,11 @@ impl App {
 
 const LIST_TIP: &str = "Click: select · Cmd/Ctrl-click: add or remove · Shift-click: a range · \
     double-click: rename · right-click: more";
+
+/// `Following: Simulation (3 people)` or `Following: FaceTime HD Camera (1 person)`.
+pub fn following(cam: &lumencast_core::people::CameraPeople) -> String {
+    let n = cam.people.len();
+    let people = if n == 1 { "1 person".to_string() } else { format!("{n} people") };
+    let who = if cam.simulated { "Simulation".to_string() } else { cam.label.clone() };
+    format!("Following: {who} ({people})")
+}

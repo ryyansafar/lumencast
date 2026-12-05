@@ -413,7 +413,11 @@ impl App {
         let people = view.map_or(0, |v| v.people.len());
         let cal = if view.is_some_and(|v| v.calibration.is_some()) { "calibrated" } else { "picture only" };
         ui.label(RichText::new(camera_label(key)).font(emphasis()));
-        ui.label(RichText::new(format!("{fps:.0} fps · {people} people · {cal}")).font(caption()).color(TEXT_2));
+        let default = self.people.frame().default_camera.as_ref().filter(|d| key.as_ref() == Some(*d));
+        let default = if default.is_some() { " · stands in for Default camera" } else { "" };
+        ui.label(
+            RichText::new(format!("{fps:.0} fps · {people} people · {cal}{default}")).font(caption()).color(TEXT_2),
+        );
         if let Some(status) = workers.map(|w| w.status()).filter(|s| !s.is_empty()) {
             ui.label(RichText::new(status).font(caption()).color(TEXT_3));
         }

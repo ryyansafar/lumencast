@@ -152,6 +152,26 @@ fn the_switch_works_in_show_and_nothing_else_does() {
 }
 
 #[test]
+fn with_simulation_on_default_camera_effects_follow_the_simulated_people() {
+    if !gpu_available() {
+        return;
+    }
+    let mut h = people_harness("stand");
+    command(&mut h, "source 1 silhouette liquid");
+    h.state_mut().st.select_surface(Some(1));
+    h.run_steps(30);
+    let frame = h.state().people.frame().clone();
+    let cam = frame.camera(None).expect("a default camera");
+    assert!(cam.simulated && cam.people.len() == 3, "the default camera is the simulation");
+    let status = h.state().people_status(1).unwrap();
+    assert!(status.starts_with("Following: Simulation (3 people)"), "{status}");
+    let (rgba, _) = output(&h);
+    let lit = rgba.chunks(4).filter(|p| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]) > 60).count();
+    assert!(lit > rgba.len() / 4 / 200, "the mannequins' silhouettes show: {lit} lit pixels");
+    assert!(crate::people::describe(&frame).contains("(SIM)"), "people lists the virtual camera");
+}
+
+#[test]
 fn ui_snapshot_people_mask_preview() {
     if std::env::var("LUMENCAST_UI_SNAPSHOTS").as_deref() != Ok("1") || !gpu_available() {
         return;

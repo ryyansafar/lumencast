@@ -296,8 +296,10 @@ impl PeopleHub {
         }
         self.pictures = pictures;
         let room = self.room_people(&cameras, sensors);
-        let default_camera =
-            (simulating && !self.pictures.contains_key(&None)).then(|| sim.cameras.first().map(|c| c.key())).flatten();
+        // While simulating, "the first camera found" is the simulation's first virtual camera,
+        // so every effect (and people mask) on the default camera follows the simulated people;
+        // a real camera chosen by name keeps its own picture.
+        let default_camera = simulating.then(|| sim.cameras.first().map(|c| c.key())).flatten();
         self.frame = PeopleFrame { time, cameras, room, primary_viewer: self.merger.primary_id(), default_camera };
         &self.frame
     }
@@ -460,7 +462,8 @@ pub fn describe(frame: &PeopleFrame) -> String {
             (Some(_), true) => "tracker silhouette",
             (Some(_), false) => "model silhouette",
         };
-        lines.push(format!("camera {}: {} people ({cal}, {mask})", c.label, c.people.len()));
+        let default = if c.key.is_some() && frame.default_camera == c.key { ", the default camera now" } else { "" };
+        lines.push(format!("camera {}: {} people ({cal}, {mask}{default})", c.label, c.people.len()));
         for p in &c.people {
             let k = if p.keypoints.is_some() { "pose" } else { "blob" };
             lines.push(format!("  #{} at ({:.2}, {:.2}) in the picture, {k}", p.id, p.centroid.x, p.centroid.y));

@@ -27,6 +27,9 @@ pub struct Project {
     /// Cameras watching people, their tracking settings, sensors and the people simulation.
     #[serde(default, skip_serializing_if = "crate::people_setup::PeopleSetup::is_default")]
     pub people: crate::people_setup::PeopleSetup,
+    /// People events sent to music software over OSC and MIDI. Older files have none.
+    #[serde(default, skip_serializing_if = "crate::people_events::EventsConfig::is_default")]
+    pub events: crate::people_events::EventsConfig,
     /// Next projector id (P1, P2, ...). Projectors and surfaces are numbered separately. Older
     /// files without these fields get them from the ids already in use when they are loaded.
     #[serde(default)]
@@ -177,6 +180,7 @@ impl Default for Project {
             projectors: Vec::new(),
             room: RoomConfig::default(),
             people: Default::default(),
+            events: Default::default(),
             next_projector_id: 1,
             next_surface_id: 1,
             space: Default::default(),
@@ -416,6 +420,8 @@ impl Project {
             b.check().map_err(CoreError::Invalid)?;
         }
         self.people.check().map_err(CoreError::Invalid)?;
+        let projector_ids: Vec<u32> = self.projectors.iter().map(|p| p.id).collect();
+        self.events.check(&projector_ids).map_err(CoreError::Invalid)?;
         self.cues.validate().map_err(CoreError::Invalid)
     }
 

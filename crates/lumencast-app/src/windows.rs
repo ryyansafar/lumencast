@@ -61,6 +61,7 @@ impl App {
                     self.prefs.save(&self.data_dir);
                 }
                 self.remote_settings(ui);
+                self.events_settings(ui);
             });
         self.ui.settings_open = open;
     }

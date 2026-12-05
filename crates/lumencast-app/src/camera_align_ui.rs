@@ -1,5 +1,6 @@
 //! The "Align camera to projector" window: the live camera picture (as tracking sees it) with
-//! the dots found so far, the progress, the result and Retry / Click 4 corners.
+//! the dots found so far (or the hands and touches of Touch the dots), the progress, the result
+//! and Retry / Click 4 corners / Touch the dots.
 
 use eframe::egui::{self, Align2, RichText, Sense, Stroke};
 use glam::Vec2;
@@ -14,15 +15,21 @@ impl App {
     /// The window's contents; false closes it.
     pub(crate) fn camera_align_window(&mut self, ui: &mut egui::Ui, w: &mut CameraAlign) -> bool {
         let cam = crate::cameras_panel::camera_label(&w.camera);
-        ui.label(
-            RichText::new(format!(
+        let intro = match w.mode {
+            AlignMode::Touch => format!(
+                "Touch each numbered target on the wall with your hand and hold still for a second; {cam} \
+                 follows your hand. A pink ring on the wall shows where it sees your hand once 4 targets \
+                 are touched."
+            ),
+            _ => format!(
                 "The projector goes black and shows dots one at a time; {cam} finds them. Keep the camera \
                  still, and keep people out of the projection for these few seconds."
-            ))
-            .color(TEXT_2),
-        );
+            ),
+        };
+        ui.label(RichText::new(intro).color(TEXT_2));
         ui.add_space(GAP_4);
-        if matches!(self.cameras.state(w.camera.as_deref()), CameraState::NeedsAccess)
+        if is_hub_camera(w.camera.as_deref())
+            && matches!(self.cameras.state(w.camera.as_deref()), CameraState::NeedsAccess)
             && ui.button("Allow camera").clicked()
         {
             self.cameras.request_access();
@@ -35,8 +42,17 @@ impl App {
         if let Some((problem, text)) = &w.message {
             ui.label(RichText::new(text).color(if *problem { WARN } else { TEXT_1 }));
         }
+        if !w.errors.is_empty() {
+            let each: Vec<String> = w.errors.iter().enumerate().map(|(i, e)| format!("{}: {e:.1}", i + 1)).collect();
+            ui.label(
+                RichText::new(format!("Error per point (px): {}", each.join(" · "))).font(caption()).color(TEXT_2),
+            );
+        }
         if let Some(a) = self.st.project.space.alignment(w.projector, w.camera.as_deref()) {
             ui.label(RichText::new(format!("Saved: {}", a.describe())).font(caption()).color(TEXT_2));
+        }
+        if w.mode == AlignMode::Touch {
+            return self.touch_buttons(ui, w);
         }
         let mut keep = true;
         ui.horizontal(|ui| {
@@ -50,6 +66,54 @@ impl App {
                 }
             } else if ui.button("Undo click").clicked() {
                 w.clicks.pop();
+            }
+            if ui.button("Touch the dots").on_hover_text("Touch projected targets with your hand instead").clicked() {
+                let saved = self.st.project.space.alignment(w.projector, w.camera.as_deref()).and_then(|a| a.matrix());
+                w.start_touch(9, saved);
+            }
+            if ui.button("Done").clicked() {
+                keep = false;
+            }
+        });
+        keep
+    }
+
+    /// Touch the dots: Undo last touch, Retry, 4 or 9 targets, back to the dots, Done.
+    fn touch_buttons(&mut self, ui: &mut egui::Ui, w: &mut CameraAlign) -> bool {
+        ui.label(
+            RichText::new(
+                "Exact for hands touching the wall, whatever the camera's angle; bodies away from the wall \
+                 land only roughly. Hands come from the body keypoints and outline, never from dark areas, \
+                 so shadows do not matter.",
+            )
+            .font(caption())
+            .color(TEXT_3),
+        );
+        let mut keep = true;
+        let count = w.touch.as_ref().map_or(9, |t| t.align.targets.len());
+        ui.horizontal(|ui| {
+            let touched = w.touch.as_ref().is_some_and(|t| !t.align.points.is_empty());
+            if ui.add_enabled(touched, egui::Button::new("Undo last touch")).clicked() {
+                if let Some(t) = &mut w.touch {
+                    t.align.undo();
+                }
+                w.message = None;
+            }
+            if ui.button("Retry").clicked() {
+                if let Some(t) = &mut w.touch {
+                    t.restart();
+                }
+                w.errors.clear();
+                w.message = None;
+            }
+            let other = if count == 9 { 4 } else { 9 };
+            if ui.button(format!("{other} targets")).on_hover_text("4 is quicker; 9 also measures the error").clicked()
+            {
+                let saved = self.st.project.space.alignment(w.projector, w.camera.as_deref()).and_then(|a| a.matrix());
+                w.start_touch(other, saved);
+            }
+            if ui.button("Use dots instead").clicked() {
+                w.start_dots(self.now);
             }
             if ui.button("Done").clicked() {
                 keep = false;
@@ -105,6 +169,9 @@ impl App {
         let points: Vec<Vec2> = match w.mode {
             AlignMode::Dots => w.found.iter().map(|p| p.camera).collect(),
             AlignMode::Clicks => w.clicks.clone(),
+            AlignMode::Touch => {
+                w.touch.as_ref().map_or_else(Vec::new, |t| t.align.points.iter().map(|p| p.camera).collect())
+            }
         };
         for (i, p) in points.iter().enumerate() {
             let s = at(*p);
@@ -112,11 +179,34 @@ impl App {
             painter.circle_stroke(s, 6.0, Stroke::new(1.5, OUTLINE_HALO));
             painter.text(s + egui::vec2(8.0, -6.0), Align2::LEFT_BOTTOM, format!("{}", i + 1), mono(), OUTLINE);
         }
+        if let Some(t) = w.touch.as_ref().filter(|_| w.mode == AlignMode::Touch) {
+            touch_overlay(&painter, t, at);
+        }
         if w.mode == AlignMode::Clicks {
             let text = format!("Click target {} as you see it here", (w.clicks.len() + 1).min(4));
             painter.text(rect.left_top() + egui::vec2(8.0, 8.0), Align2::LEFT_TOP, text, mono(), ACCENT);
         }
         let click = resp.interact_pointer_pos().filter(|_| resp.clicked())?;
         Some(Vec2::new((click.x - rect.left()) / rect.width(), (click.y - rect.top()) / rect.height()))
+    }
+}
+
+/// Touch the dots over the camera picture: where the targets should be (once a mapping exists)
+/// and every hand the camera sees, in the cursor's pink.
+fn touch_overlay(painter: &egui::Painter, t: &crate::camera_touch::TouchMode, at: impl Fn(Vec2) -> egui::Pos2) {
+    let [r, g, b, _] = crate::camera_touch::HAND;
+    let hand = egui::Color32::from_rgb(r, g, b);
+    let current = t.align.current();
+    for (i, target) in t.align.targets.iter().enumerate() {
+        let Some(c) = t.align.to_camera(*target).filter(|c| c.is_finite()) else { continue };
+        let colour = if Some(i) == current { WARN } else { TEXT_3 };
+        painter.circle_stroke(at(c), 7.0, Stroke::new(1.5, colour));
+        painter.text(at(c) + egui::vec2(9.0, 6.0), Align2::LEFT_TOP, format!("{}", i + 1), mono(), colour);
+    }
+    for h in &t.hands {
+        let s = at(h.tip.at);
+        painter.circle_stroke(s, 9.0, Stroke::new(3.0, hand));
+        painter.circle_stroke(s, 10.5, Stroke::new(1.0, OUTLINE_HALO));
+        painter.text(s + egui::vec2(12.0, -8.0), Align2::LEFT_BOTTOM, "hand", mono(), hand);
     }
 }

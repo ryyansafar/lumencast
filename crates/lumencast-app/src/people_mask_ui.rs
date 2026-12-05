@@ -53,6 +53,13 @@ impl App {
             *self.st.project.people.mask_mut(id) = m;
         }
         self.shadow_outline_block(ui, id);
+        let drawable = self.st.project.projector(id).is_some_and(|p| {
+            p.surfaces.iter().any(|s| matches!(s.source.kind, lumencast_core::SourceKind::Drawing(_)))
+        });
+        if drawable || self.st.project.people.draw(id).is_some() {
+            widgets::hairline(ui, GAP_8);
+            self.drawing_camera_block(ui, id, "chip");
+        }
     }
 
     fn mask_settings(&mut self, ui: &mut egui::Ui, id: u32, m: &mut PeopleMask) {

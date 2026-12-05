@@ -65,8 +65,11 @@ pub struct Prefs {
     pub remote_cues: bool,
     /// Settings ▸ Remote control: the phone remote page on port 9102 (PIN, local network only).
     pub phone_remote: bool,
-    /// The phone remote's PIN (four digits, made on first use).
+    /// The phone remote's PIN (four digits, made on first use); the phone camera uses it too.
     pub phone_pin: String,
+    /// Cameras ▸ Add phone camera: the phone camera page on port 9103 (HTTPS, PIN, local
+    /// network only).
+    pub phone_camera: bool,
     /// Settings ▸ MIDI: the input device and what its keys do.
     pub midi: crate::midi::MidiPrefs,
     /// The Show view was running and the editor has not stopped cleanly since: after a crash,

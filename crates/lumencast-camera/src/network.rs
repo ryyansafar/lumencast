@@ -18,6 +18,7 @@ use image::{DynamicImage, ImageFormat, ImageReader, Limits};
 
 use crate::capture::{lock, nap, Shared, RETRY};
 use crate::mjpeg::{boundary, get, is_jpeg, read_body, read_stream, Failure, Url, BAD_PARTS};
+use crate::phone::{phone_key, phone_name};
 use crate::Status;
 
 /// How often the decoder looks at the stop flag.
@@ -32,23 +33,27 @@ pub enum CameraSpec {
     Local(Option<String>),
     /// An `http://` MJPEG stream or still-picture address.
     Url(String),
+    /// A phone sending to the phone camera page, by the name it sends under.
+    Phone(String),
 }
 
 impl CameraSpec {
-    /// `http://` and `https://` addresses are network cameras; anything else names a local
-    /// camera. This is how a camera name stored in a project becomes a spec.
+    /// `http://` and `https://` addresses are network cameras, `phone:<name>` a phone; anything
+    /// else names a local camera. This is how a camera name stored in a project becomes a spec.
     pub fn from_wanted(wanted: Option<&str>) -> CameraSpec {
         match wanted {
             Some(w) if is_url(w) => CameraSpec::Url(w.trim().to_string()),
+            Some(w) if phone_name(w).is_some() => CameraSpec::Phone(phone_name(w).unwrap_or_default().to_string()),
             w => CameraSpec::Local(w.map(str::to_string)),
         }
     }
 
     /// Back to the name a project stores.
-    pub fn wanted(&self) -> Option<&str> {
+    pub fn wanted(&self) -> Option<String> {
         match self {
-            CameraSpec::Local(name) => name.as_deref(),
-            CameraSpec::Url(url) => Some(url),
+            CameraSpec::Local(name) => name.clone(),
+            CameraSpec::Url(url) => Some(url.clone()),
+            CameraSpec::Phone(name) => Some(phone_key(name)),
         }
     }
 }
@@ -85,18 +90,18 @@ impl Default for NetOptions {
 
 /// The newest JPEG waiting for the decoder; a newer one replaces it.
 #[derive(Default)]
-struct Slot {
+pub(crate) struct Slot {
     jpeg: Mutex<Option<(Vec<u8>, Instant)>>,
     ready: Condvar,
 }
 
 impl Slot {
-    fn put(&self, bytes: Vec<u8>, at: Instant) {
+    pub(crate) fn put(&self, bytes: Vec<u8>, at: Instant) {
         *lock(&self.jpeg) = Some((bytes, at));
         self.ready.notify_one();
     }
 
-    fn wait(&self, timeout: Duration) -> Option<(Vec<u8>, Instant)> {
+    pub(crate) fn wait(&self, timeout: Duration) -> Option<(Vec<u8>, Instant)> {
         let mut slot = lock(&self.jpeg);
         if slot.is_none() {
             slot = self.ready.wait_timeout(slot, timeout).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
@@ -267,7 +272,7 @@ mod tests {
             CameraSpec::Url("http://10.0.0.5/stream".into())
         );
         assert_eq!(CameraSpec::from_wanted(Some(" HTTP://cam.local ")), CameraSpec::Url("HTTP://cam.local".into()));
-        assert_eq!(CameraSpec::Url("http://x".into()).wanted(), Some("http://x"));
+        assert_eq!(CameraSpec::Url("http://x".into()).wanted().as_deref(), Some("http://x"));
     }
 
     #[test]

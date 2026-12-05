@@ -204,7 +204,8 @@ impl LumencastServer {
         movie in `path`, looping; tune it with run_command `video <id> speed|loop`), or an effect that follows \
         people: \"silhouette\" (`preset` liquid, echoes, neon, ripples, reveal or particles; tune it with \
         run_command `silhouette <id> ...`), \"follow-spot\", \"footsteps\" or \"drawing\" (a drawable wall; \
-        tune them with run_command `fx <id> ...`). Scenes use the surface's colours and speed (set_look). Camera access is granted by the user in the editor; until then a camera \
+        tune them with run_command `fx <id> ...`; `fx <id> draw-camera <name>` makes one camera's hands the \
+        only ones that draw on that projector, `fx <id> draw-when touching|held`). Scenes use the surface's colours and speed (set_look). Camera access is granted by the user in the editor; until then a camera \
         surface shows a dim test card.")]
     async fn set_source(&self, Parameters(p): Parameters<tools::SetSource>) -> Result<CallToolResult, ErrorData> {
         self.exec(tools::set_source(&p)).await
@@ -260,7 +261,9 @@ impl LumencastServer {
     #[tool(description = "Align a camera's picture to a projector's image (for the people mask and for people \
         effects placed \"aligned\"). action \"start\": the projector shows dots one at a time and the editor finds \
         them in the camera picture (about 10 s; needs the running editor; check the result with get_project or \
-        list). \"solve\": solve from points already measured. \"clear\": forget it. camera: name or \"default\".")]
+        list). \"touch\": touch the dots: the projector shows `targets` (4 or 9) numbered targets and a person \
+        touches each with a hand, holding still for a second (any camera angle; exact for hands on the wall). \
+        \"solve\": solve from points already measured. \"clear\": forget it. camera: name or \"default\".")]
     async fn align_camera(
         &self,
         Parameters(p): Parameters<crate::tools_mask::AlignCamera>,
@@ -374,6 +377,31 @@ impl LumencastServer {
         time. Works while the show is locked. Needs the editor or a player.")]
     async fn cue_jump(&self, Parameters(p): Parameters<tools::CueJump>) -> Result<CallToolResult, ErrorData> {
         self.exec(tools::cue_jump(&p)).await
+    }
+
+    #[tool(description = "Send people events to music software (OSC and MIDI). Only the fields you pass change: \
+        enabled true/false; osc_host+osc_port together; midi \"off\", \"virtual\" (the Lumencast virtual output \
+        on macOS) or an output port name; midi_channel 1..16.")]
+    async fn set_events(&self, Parameters(p): Parameters<tools::SetEvents>) -> Result<CallToolResult, ErrorData> {
+        self.exec(tools::set_events(&p)).await
+    }
+
+    #[tool(description = "Add a people-event zone. kind \"floor\": rect is [x0,z0,x1,z1] in room metres \
+        (x along the main wall, z out of it). kind \"projector\": rect is [x0,y0,x1,y1] in 0..1 projector \
+        image coordinates and `projector` is required. Zones send OSC messages and hold MIDI notes.")]
+    async fn add_zone(&self, Parameters(p): Parameters<tools::AddZone>) -> Result<CallToolResult, ErrorData> {
+        self.exec(tools::add_zone(&p)).await
+    }
+
+    #[tool(description = "Remove a people-event zone by its exact name.", annotations(destructive_hint = true))]
+    async fn remove_zone(&self, Parameters(p): Parameters<tools::RemoveZone>) -> Result<CallToolResult, ErrorData> {
+        self.exec(tools::remove_zone(&p)).await
+    }
+
+    #[tool(description = "Send one of every music-event message now, so the receiving app (Ableton, \
+        TouchDesigner) can be checked. Needs the running editor.")]
+    async fn test_events(&self) -> Result<CallToolResult, ErrorData> {
+        self.exec(Ok("events test".into())).await
     }
 
     #[tool(description = "Run one line of the Lumencast text command language, for anything the other \

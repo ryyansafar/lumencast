@@ -103,6 +103,9 @@ pub struct SetShadowOutline {
 pub enum AlignAction {
     /// Project dots one at a time and find them in the camera picture (running editor only).
     Start,
+    /// Touch the dots: the projector shows numbered targets and a person touches each with a
+    /// hand, holding still for a second (running editor only). Works from any camera angle.
+    Touch,
     /// Solve from the points measured so far.
     Solve,
     /// Forget the alignment.
@@ -116,6 +119,9 @@ pub struct AlignCamera {
     /// Camera name, or "default" for the first camera found.
     pub camera: String,
     pub action: AlignAction,
+    /// Touch only: 4 or 9 targets (default 9; 9 also measures the error).
+    #[serde(default)]
+    pub targets: Option<u8>,
 }
 
 fn camera_text(name: &str) -> Result<String, String> {
@@ -208,9 +214,13 @@ pub fn set_shadow_outline(p: &SetShadowOutline) -> Result<String, String> {
 
 pub fn align_camera(p: &AlignCamera) -> Result<String, String> {
     let action = match p.action {
-        AlignAction::Start => "start",
-        AlignAction::Solve => "solve",
-        AlignAction::Clear => "clear",
+        AlignAction::Start => "start".to_string(),
+        AlignAction::Touch => match p.targets.unwrap_or(9) {
+            n @ (4 | 9) => format!("touch {n}"),
+            n => return Err(format!("touch takes 4 or 9 targets, got {n}")),
+        },
+        AlignAction::Solve => "solve".to_string(),
+        AlignAction::Clear => "clear".to_string(),
     };
     Ok(format!("align-camera {} {} {action}", p.projector, camera_text(&p.camera)?))
 }
@@ -302,8 +312,14 @@ mod tests {
 
     #[test]
     fn align_tool_maps_to_commands() {
-        let a = AlignCamera { projector: 1, camera: "default".into(), action: AlignAction::Start };
+        let a = AlignCamera { projector: 1, camera: "default".into(), action: AlignAction::Start, targets: None };
         assert_eq!(align_camera(&a).unwrap(), "align-camera 1 default start");
+        let touch =
+            AlignCamera { projector: 2, camera: "Wall cam".into(), action: AlignAction::Touch, targets: Some(4) };
+        let line = align_camera(&touch).unwrap();
+        assert_eq!(line, "align-camera 2 Wall cam touch 4");
+        assert!(lumencast_core::Command::parse(&line).unwrap().is_live());
+        assert!(align_camera(&AlignCamera { targets: Some(5), ..touch }).is_err());
         assert!(align_camera(&AlignCamera { camera: " ".into(), ..a }).is_err());
     }
 }

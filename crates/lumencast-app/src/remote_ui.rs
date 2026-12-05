@@ -77,6 +77,7 @@ impl App {
         self.st.cues.now = now;
         self.remote.people_sensors = self.st.project.people.sensors;
         self.remote.sync(&mut self.prefs, &self.data_dir);
+        self.phone_camera_tick();
         let (triggers, note) = self.remote.poll(&mut self.prefs, &self.data_dir, now);
         if let Some(note) = note {
             self.st.status = note;

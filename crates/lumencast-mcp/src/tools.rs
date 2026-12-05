@@ -701,6 +701,123 @@ pub fn run_command(p: &RunCommand) -> Result<String, String> {
     Ok(line.to_string())
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct SetEvents {
+    /// true: send people events to music software; false: stop.
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    /// OSC host (together with `osc_port`; default target is 127.0.0.1:9000).
+    #[serde(default)]
+    pub osc_host: Option<String>,
+    /// OSC UDP port, 1..65535 (together with `osc_host`).
+    #[serde(default)]
+    pub osc_port: Option<u16>,
+    /// MIDI output: "off", "virtual" (the Lumencast virtual port on macOS) or an output port's exact name.
+    #[serde(default)]
+    pub midi: Option<String>,
+    /// MIDI channel, 1..16.
+    #[serde(default)]
+    pub midi_channel: Option<u8>,
+}
+
+pub fn set_events(p: &SetEvents) -> Result<String, String> {
+    let mut lines = Vec::new();
+    if let Some(on) = p.enabled {
+        lines.push(format!("events {}", if on { "on" } else { "off" }));
+    }
+    match (&p.osc_host, p.osc_port) {
+        (Some(host), Some(port)) if port > 0 => {
+            let host = strip_quotes(host);
+            check_text("OSC host", host, 256)?;
+            lines.push(format!("events osc {host} {port}"));
+        }
+        (None, None) => {}
+        _ => return Err("give `osc_host` and `osc_port` together (port 1..65535)".into()),
+    }
+    if let Some(midi) = &p.midi {
+        let midi = strip_quotes(midi);
+        check_text("MIDI port", midi, 256)?;
+        lines.push(format!("events midi {midi}"));
+    }
+    if let Some(channel) = p.midi_channel {
+        if !(1..=16).contains(&channel) {
+            return Err("midi_channel must be 1..16".into());
+        }
+        lines.push(format!("events channel {channel}"));
+    }
+    if lines.is_empty() {
+        return Err("set_events needs at least one of: enabled, osc_host+osc_port, midi".into());
+    }
+    Ok(batch(lines))
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum ZoneKind {
+    /// Room metres on the floor: x along the main wall, z out of it.
+    Floor,
+    /// A rectangle in a projector image, 0..1; needs `projector`.
+    Projector,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AddZone {
+    /// Zone name (letters, spaces and digits are fine).
+    pub name: String,
+    /// "floor" or "projector".
+    pub kind: ZoneKind,
+    /// Projector id for kind "projector".
+    #[serde(default)]
+    pub projector: Option<u32>,
+    /// [x0, z0, x1, z1] floor metres, or [x0, y0, x1, y1] in the projector image.
+    pub rect: [f32; 4],
+}
+
+pub fn add_zone(p: &AddZone) -> Result<String, String> {
+    let name = strip_quotes(&p.name);
+    check_text("zone name", name, MAX_NAME)?;
+    if name.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        return Err("a zone name must not start with a number".into());
+    }
+    let [a, b, c, d] = p.rect;
+    if ![a, b, c, d].iter().all(|v| v.is_finite()) {
+        return Err("zone corners must be numbers".into());
+    }
+    match p.kind {
+        ZoneKind::Floor => {
+            if !(-50.0..=50.0).contains(&a)
+                || !(-50.0..=50.0).contains(&b)
+                || !(-50.0..=50.0).contains(&c)
+                || !(-50.0..=50.0).contains(&d)
+            {
+                return Err("floor zone corners must be between -50 and 50 metres".into());
+            }
+            Ok(format!("zone add {name} floor {a} {b} {c} {d}"))
+        }
+        ZoneKind::Projector => {
+            let projector = p.projector.ok_or("kind \"projector\" needs `projector`")?;
+            for v in [a, b, c, d] {
+                if !(0.0..=1.0).contains(&v) {
+                    return Err("projector zone corners must be 0..1".into());
+                }
+            }
+            Ok(format!("zone add {name} projector {projector} {a} {b} {c} {d}"))
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RemoveZone {
+    /// The zone's exact name.
+    pub name: String,
+}
+
+pub fn remove_zone(p: &RemoveZone) -> Result<String, String> {
+    let name = strip_quotes(&p.name);
+    check_text("zone name", name, MAX_NAME)?;
+    Ok(format!("zone remove {name}"))
+}
+
 /// Reads the id from replies such as "added surface 7".
 pub fn reply_id(reply: &str) -> Option<u32> {
     reply.lines().last()?.rsplit(' ').next()?.parse().ok()
@@ -1047,6 +1164,38 @@ mod tests {
                 Ok(lumencast_control::HostCommand::Select(_))
             ));
         }
+    }
+
+    #[test]
+    fn events_and_zones_map_to_saved_commands() {
+        let mut p = Project::default();
+        let events = SetEvents {
+            enabled: Some(true),
+            osc_host: Some("127.0.0.1".into()),
+            osc_port: Some(9010),
+            midi: Some("virtual".into()),
+            midi_channel: Some(2),
+        };
+        let line = set_events(&events).unwrap();
+        assert_eq!(line, "batch events on ; events osc 127.0.0.1 9010 ; events midi virtual ; events channel 2");
+        applies(&line, &mut p);
+        assert!(p.events.enabled && p.events.midi_virtual && p.events.midi_channel == 2);
+        assert_eq!(p.events.osc_targets[0].port, 9010);
+
+        let floor =
+            AddZone { name: "Door way".into(), kind: ZoneKind::Floor, projector: None, rect: [0.0, 0.5, 2.0, 2.0] };
+        assert_eq!(add_zone(&floor).unwrap(), "zone add Door way floor 0 0.5 2 2");
+        applies(&add_zone(&floor).unwrap(), &mut p);
+        let image =
+            AddZone { name: "Left".into(), kind: ZoneKind::Projector, projector: Some(1), rect: [0.0, 0.0, 0.5, 1.0] };
+        applies(&add_zone(&image).unwrap(), &mut p);
+        assert_eq!(p.events.zones.len(), 2);
+        assert_eq!(remove_zone(&RemoveZone { name: "Door way".into() }).unwrap(), "zone remove Door way");
+        applies(&remove_zone(&RemoveZone { name: "Door way".into() }).unwrap(), &mut p);
+        assert_eq!(p.events.zones.len(), 1);
+        assert!(add_zone(&AddZone { projector: None, ..image }).unwrap_err().contains("needs `projector`"));
+        assert!(set_events(&SetEvents::default()).unwrap_err().contains("at least one"));
+        assert!(set_events(&SetEvents { midi_channel: Some(17), ..SetEvents::default() }).is_err());
     }
 
     #[test]

@@ -368,6 +368,9 @@ pub struct PeopleSetup {
     /// "Shadow outline" per projector.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub outlines: Vec<crate::shadow_outline::ShadowOutline>,
+    /// The drawing camera per projector (none: Auto).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub drawing: Vec<crate::draw_setup::DrawSetup>,
 }
 
 impl PeopleSetup {
@@ -419,7 +422,30 @@ impl PeopleSetup {
                 return Err(format!("P{} has two shadow outlines", o.projector));
             }
         }
+        for (i, d) in self.drawing.iter().enumerate() {
+            d.check()?;
+            if self.drawing[..i].iter().any(|o| o.projector == d.projector) {
+                return Err(format!("P{} has two drawing cameras", d.projector));
+            }
+        }
         self.sim.check()
+    }
+
+    /// Projector `id`'s drawing camera, if one is chosen (else Auto).
+    pub fn draw(&self, id: u32) -> Option<&crate::draw_setup::DrawSetup> {
+        self.drawing.iter().find(|d| d.projector == id)
+    }
+
+    /// Projector `id`'s drawing camera, added (watching `camera`) if missing.
+    pub fn draw_mut(&mut self, id: u32, camera: Option<String>) -> &mut crate::draw_setup::DrawSetup {
+        let i = match self.drawing.iter().position(|d| d.projector == id) {
+            Some(i) => i,
+            None => {
+                self.drawing.push(crate::draw_setup::DrawSetup::new(id, camera));
+                self.drawing.len() - 1
+            }
+        };
+        &mut self.drawing[i]
     }
 
     /// Projector `id`'s people mask settings, if it has any.

@@ -38,6 +38,9 @@ fn live_commands_never_mutate_and_need_an_editor() {
     let mut p = Project::default();
     for line in [
         "people",
+        "phone-camera",
+        "phone-camera on",
+        "phone-camera off",
         "learn-background",
         "learn-background FaceTime HD Camera",
         "clear 1",
@@ -50,6 +53,8 @@ fn live_commands_never_mutate_and_need_an_editor() {
         assert!(c.is_live() && !c.mutates(), "{line}");
         assert_eq!(c.apply(&mut p), Err(CoreError::Invalid(NEEDS_EDITOR.into())), "{line}");
     }
+    assert_eq!(Command::parse("phone-camera ON").unwrap(), Command::People(PeopleCmd::PhoneCamera { on: Some(true) }));
+    assert!(Command::parse("phone-camera maybe").is_err());
     assert_eq!(
         Command::parse("learn-background Desk cam").unwrap(),
         Command::People(PeopleCmd::LearnBackground { camera: Some("Desk cam".into()) })
@@ -256,4 +261,34 @@ fn a_mirrored_camera_is_calibrated_and_tracked_in_the_same_picture() {
         s.rms_px > 2.0 || person_in_room(&cal, &tracked).is_none_or(|r| r.feet.distance(feet) > 0.2)
     });
     assert!(off, "the unflipped calibration does not fit the tracked people");
+}
+
+#[test]
+fn the_drawing_camera_is_kept_per_projector() {
+    use crate::draw_setup::DrawWhen;
+    let mut p = Project::default();
+    let id = p.projectors[0].surfaces[0].id;
+    let run = |p: &mut Project, line: &str| Command::parse(line).and_then(|c| c.apply(p));
+    assert!(run(&mut p, &format!("fx {id} draw-camera Wall cam"))
+        .unwrap_err()
+        .to_string()
+        .contains("not a Drawable wall"));
+    run(&mut p, &format!("source {id} drawing")).unwrap();
+    let reply = run(&mut p, &format!("fx {id} draw-camera Wall cam")).unwrap();
+    assert!(
+        reply.contains("P1 drawing camera: Wall cam") && reply.contains("align-camera 1 Wall cam touch"),
+        "{reply}"
+    );
+    run(&mut p, &format!("fx {id} draw-when touching")).unwrap();
+    run(&mut p, &format!("fx {id} cursor off")).unwrap();
+    let d = p.people.draw(1).unwrap();
+    assert_eq!((d.camera.as_deref(), d.when, d.cursor), (Some("Wall cam"), DrawWhen::Touching, false));
+    assert!(run(&mut p, "list").unwrap().contains("P1 drawing camera: Wall cam, draw when touching wall"));
+    run(&mut p, &format!("fx {id} draw-camera default")).unwrap();
+    assert_eq!(p.people.draw(1).unwrap().camera, None);
+    run(&mut p, &format!("fx {id} draw-camera auto")).unwrap();
+    assert!(p.people.drawing.is_empty(), "auto: no drawing camera");
+    assert!(run(&mut p, &format!("fx {id} draw-when sometimes")).is_err());
+    let text = ron::to_string(&p).unwrap();
+    assert!(!text.contains("drawing:"), "nothing saved while Auto");
 }

@@ -17,6 +17,7 @@ pub fn empty(name: &str) -> Project {
         space: Default::default(),
         cues: Default::default(),
         people: Default::default(),
+        events: Default::default(),
     };
     p.add_projector();
     p

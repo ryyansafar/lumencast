@@ -9,6 +9,7 @@
 use glam::Vec2;
 
 use crate::command_cue::{apply_cue, parse_cue};
+use crate::command_events::{apply_events, parse_events, EventsCmd};
 use crate::command_mask::{apply_align, apply_people_mask, parse_mask};
 pub use crate::command_mask::{AlignStep, MaskChange};
 use crate::command_outline::{apply_outline, parse_outline, OutlineChange};
@@ -76,11 +77,32 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                wall settings (aligned: through the camera's
                                alignment with the projector, see align-camera;
                                auto uses it when there is one)
+  fx <surface> draw-camera <name>|default|auto | draw-when auto|touching|held |
+               cursor on|off
+                               the drawing camera of a Drawable wall's projector:
+                               only its hands draw, through its alignment (auto:
+                               each wall uses its own camera); touching = only
+                               hands on the wall, held = hold still to start a
+                               stroke; cursor = a ring where each hand points
   clear <surface>              wipe a Drawable wall (live)
   people                       list the people the cameras see (live)
+  phone-camera [on|off]        the phone camera page: phones send their camera to
+                               Lumencast over Wi-Fi (live; alone: its address,
+                               PIN and the phones sending)
   learn-background [camera]    learn the empty room now (live)
   tracking [camera] on|off     follow people in that camera's picture
   pose [camera] on|off         body keypoints (heads, hands, feet) for that camera
+  events on|off                send people events to music software (OSC and MIDI)
+  events osc <host> <port>     where OSC events go (default 127.0.0.1 9000)
+  events midi <port>|virtual|off
+                               where MIDI notes go; virtual is the 'Lumencast' port
+  events channel <1..16>       the MIDI channel music events use
+  events test                  send one of every message (live)
+  zone add <name> floor x0 z0 x1 z1
+                               an event zone on the floor, in room metres
+  zone add <name> projector <P> x0 y0 x1 y1
+                               an event zone in a projector image (0..1)
+  zone remove <name>           delete an event zone
   simulate on|off [1..6] [motion]
                                simulated people in the 3D room, seen by virtual
                                cameras (mixed, walk, stand, wave, touch, crouch,
@@ -136,6 +158,10 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                map a camera's picture onto a projector's image: start
                                projects dots one at a time and finds them (running
                                editor), solve uses the points found, clear forgets it
+  align-camera <projector> <camera> touch [4|9]
+                               touch the dots: the projector shows 4 or 9 numbered
+                               targets and you touch each with a hand, holding
+                               still for a second (running editor)
   align-camera <projector> <camera> point <cx> <cy> <px> <py>
                                add a camera picture point and the projector image
                                point it shows (0..1 each), then solve
@@ -346,6 +372,8 @@ pub enum Command {
     },
     /// Video, people effects, tracking and the simulation (see `command_people`).
     People(PeopleCmd),
+    /// People events sent to music software (see `command_events`).
+    Events(EventsCmd),
     /// "Don't light people" on a projector (see `command_mask`).
     PeopleMask {
         projector: u32,
@@ -460,6 +488,9 @@ impl Command {
         }
         if let Some(people) = parse_people(&verb, line, &words) {
             return people;
+        }
+        if let Some(events) = parse_events(&verb, line, &words) {
+            return events;
         }
         if let Some(mask) = parse_mask(&verb, line, &words) {
             return mask;
@@ -596,7 +627,8 @@ impl Command {
     /// show, never the project.
     pub fn is_live(&self) -> bool {
         matches!(self, Command::People(p) if p.is_live())
-            || matches!(self, Command::AlignCamera { step: AlignStep::Start, .. })
+            || matches!(self, Command::Events(e) if e.is_live())
+            || matches!(self, Command::AlignCamera { step: AlignStep::Start | AlignStep::Touch { .. }, .. })
     }
 
     /// Changes allowed while the show is locked besides blackout and cue playback: turning a
@@ -699,6 +731,7 @@ impl Command {
             | Command::CueUpdate { .. }
             | Command::CueFade { .. } => apply_cue(self, project),
             Command::People(cmd) => apply_people(cmd, project),
+            Command::Events(cmd) => apply_events(cmd, project),
             Command::PeopleMask { projector, change } => apply_people_mask(project, *projector, change),
             Command::ShadowOutline { projector, change } => apply_outline(project, *projector, change),
             Command::AlignCamera { projector, camera, step } => apply_align(project, *projector, camera, step),
@@ -877,5 +910,6 @@ fn list(project: &Project) -> String {
     out.extend(project.space.summary().into_iter().map(|line| format!("space: {line}")));
     out.extend(project.people.masks.iter().map(|m| m.describe()));
     out.extend(project.people.outlines.iter().map(|o| o.describe()));
+    out.extend(project.people.drawing.iter().map(|d| d.describe()));
     out.join("\n")
 }

@@ -172,7 +172,7 @@ fn with_simulation_on_default_camera_effects_follow_the_simulated_people() {
 }
 
 #[test]
-fn ui_snapshot_people_mask_preview() {
+fn ui_snapshots_people_mask() {
     if std::env::var("LUMENCAST_UI_SNAPSHOTS").as_deref() != Ok("1") || !gpu_available() {
         return;
     }

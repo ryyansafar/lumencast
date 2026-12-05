@@ -15,10 +15,15 @@ impl App {
     pub(crate) fn people_mask_block(&mut self, ui: &mut egui::Ui, id: u32) {
         widgets::overline(ui, "People");
         let settings = self.st.project.people.mask(id).cloned().unwrap_or_else(|| PeopleMask::new(id));
-        let note = lumencast_core::mapping_note(&self.st.project, id, settings.camera.as_deref());
-        let text = match &note {
-            Some(n) => format!("{}: {n}", camera_label(&settings.camera)),
-            None => format!("{} is not aligned to this projector yet", camera_label(&settings.camera)),
+        // The mapping in use right now (it knows the simulation's stand-in camera), else what
+        // the project knows.
+        let live = self.pmask.masks.get(&id).filter(|_| settings.enabled);
+        let text = match live.and_then(|l| Some((l.camera_label.clone(), l.mapping.as_ref()?.source.describe()))) {
+            Some((cam, how)) => format!("{cam}: {how}"),
+            None => match lumencast_core::mapping_note(&self.st.project, id, settings.camera.as_deref()) {
+                Some(n) => format!("{}: {n}", camera_label(&settings.camera)),
+                None => format!("{} is not aligned to this projector yet", camera_label(&settings.camera)),
+            },
         };
         ui.label(RichText::new(text).font(caption()).color(TEXT_2));
         let label = if settings.camera.as_deref().is_some_and(|c| c.starts_with(VIRTUAL_CAMERA)) {

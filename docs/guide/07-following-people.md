@@ -2,7 +2,7 @@
 
 Lumencast can see the people in front of a camera and light them: their silhouettes in colour, a soft spot on each person, footprints where they walk, paint where they touch the wall. It works with **one webcam and no calibration** (the camera's picture is mapped onto the surface), and gets more exact once cameras are calibrated against the room. More cameras, network cameras and ESP32 sensors add up.
 
-Contents: [Quick start with one webcam](#quick-start-with-one-webcam) · [The Cameras panel](#the-cameras-panel) · [The effects](#the-effects) · [Testing without people](#testing-without-people) · [Several cameras and sensors](#several-cameras-and-sensors) · [Setting up the space](#setting-up-the-space) · [Commands](#commands) · [Limits](#limits)
+Contents: [Quick start with one webcam](#quick-start-with-one-webcam) · [Exactly on people: align the webcam](#exactly-on-people-align-the-webcam) · [The Cameras panel](#the-cameras-panel) · [The effects](#the-effects) · [Testing without people](#testing-without-people) · [Several cameras and sensors](#several-cameras-and-sensors) · [Setting up the space](#setting-up-the-space) · [Commands](#commands) · [Limits](#limits)
 
 ## Quick start with one webcam
 
@@ -13,6 +13,10 @@ Contents: [Quick start with one webcam](#quick-start-with-one-webcam) · [The Ca
 5. Open **View > Cameras Panel** to see what the camera sees: the picture, people boxes with ids, skeletons, the silhouette mask.
 
 ![Liquid colour silhouettes](../../design/screenshots/40_silhouette_liquid.png)
+
+## Exactly on people: align the webcam
+
+The quickest exact setup with one webcam (a MacBook's is fine): put it so it sees the projection on the wall, then click the projector's chip and **Align webcam to projector…**. The projector shows 9 dots one at a time, Lumencast finds them in the webcam picture (`Dot 4 of 9 · found 4`) and saves how the picture maps onto the projector (`Aligned with 9 of 9 dots: 1.2 px error (good)`). From then on every people effect with **Placement: Auto** (or **Aligned to projector**) lands exactly where people are on the wall, and their shadows line up. The same alignment drives [Don't light people](15-keep-light-off-people.md), which keeps the light off people's bodies and faces. Details, the 4-click fallback and limits: [Keep light off people](15-keep-light-off-people.md#quick-webcam-setup-for-the-people-effects).
 
 ## The Cameras panel
 
@@ -42,14 +46,14 @@ All four are in Look under **People**; every setting is listed in [Looks](05-loo
 |---|---|---|
 | ![Rainbow echoes](../../design/screenshots/41_silhouette_echoes.png) | ![Follow spot](../../design/screenshots/42_follow_spot.png) | ![Footsteps](../../design/screenshots/43_footsteps.png) |
 
-**Picture or room.** Without calibration, the camera picture (or its crop) covers the surface: people show where the camera sees them. Once a camera is calibrated against the room and the surface's place in the room is known (its projector is calibrated, or the wall's real size was measured), **Placement: Auto** puts silhouettes, spots, prints and paint where people really are on the wall or floor. **Camera picture** always keeps the simple mapping.
+**Picture, aligned or room.** Without calibration, the camera picture (or its crop) covers the surface: people show where the camera sees them. Once the camera is aligned to the surface's projector, **Placement: Auto** maps through that alignment (the Look says `Aligned to the projector`; you can also pick **Aligned to projector**). Once a camera is calibrated against the room and the surface's place in the room is known (its projector is calibrated, or the wall's real size was measured), **Placement: Auto** puts silhouettes, spots, prints and paint where people really are on the wall or floor. **Camera picture** always keeps the simple mapping.
 
 A cue records a people look like any other and can fade between looks.
 
 ## Testing without people
 
 - **Video as a camera.** Record yourself once with **Record test clip**, then **Add clip as camera** and choose that camera in the effect. The clip loops all day through the same pipeline as the webcam.
-- **Simulate people.** In the Cameras panel, tick **Simulate people**, choose how many (1 to 6) and what they do (Mixed, Walk, Stand, Wave, Touch the wall, Crouch, Jump, Turn). Mannequins move in the 3D room and a **virtual camera** sees them exactly as a calibrated real camera would: keypoints, silhouette mask, room positions, and triangulation with a second virtual camera (**Add virtual camera**). While simulating, the virtual camera stands in for **Default camera** when no real camera delivers pictures. **Through the real models** feeds the virtual camera's rendered picture to the pose and segmentation models instead of the exact keypoints. Simulated people are marked SIM and never reach the locked Show view unless **Allow simulation in Show** is ticked. The Room view draws them as stick figures with their ids.
+- **Simulate people.** In the Cameras panel, tick **Simulate people**, choose how many (1 to 6) and what they do (Mixed, Walk, Stand, Wave, Touch the wall, Crouch, Jump, Turn). Mannequins move in the 3D room and a **virtual camera** sees them exactly as a calibrated real camera would: keypoints, silhouette mask, room positions, and triangulation with a second virtual camera (**Add virtual camera**). While simulating, the first virtual camera is the **Default camera**: every effect (and people mask) set to the default camera follows the simulated people, even with a webcam plugged in, and the Look says `Following: Simulation (3 people)`. Effects set to a real camera by name keep it. `simulate at-projector 1` adds a virtual camera exactly at P1's lens (and makes it the default), to test [Don't light people](15-keep-light-off-people.md#testing-with-simulated-people) end to end. **Through the real models** feeds the virtual camera's rendered picture to the pose and segmentation models instead of the exact keypoints. Simulated people are marked SIM and never reach the locked Show view unless **Allow simulation in Show** is ticked. The Room view draws them as stick figures with their ids.
 
 The mannequins walk in front of the main wall: its measured width (see [Calibration](13-calibration.md)), or 3 m, the wall the 3D room centres, when it has not been measured. The first virtual camera stands at the back facing the middle of that wall; **Add virtual camera** puts the next ones 1 m to either side, aimed at the room, and **Aim at the room** turns a camera to the floor in front of the wall's middle.
 
@@ -84,6 +88,9 @@ Command: `simulate on 3 walk`, `simulate off`.
 | `learn-background` | Learn the empty room now (live). |
 | `clear 1` | Wipe a Drawable wall (live). |
 | `simulate on 3 walk` | Simulated people. |
+| `simulate at-projector 1` | A virtual camera at P1's lens (the default camera while simulating). |
+| `fx 1 space aligned` | Place an effect through the camera's alignment with the projector. |
+| `people-mask 1 on`, `align-camera 1 default start` | [Keep light off people](15-keep-light-off-people.md#commands). |
 
 Agents (MCP) can use `set_source` with the people effects, `list_people`, and every command above through `run_command`.
 
@@ -94,4 +101,4 @@ Agents (MCP) can use `set_source` with the people effects, `list_people`, and ev
 - The tracker sees silhouettes, not identities: two people standing close become one blob until they separate. The pose model separates them better.
 - Strokes on a Drawable wall last for the session only (use **Save as PNG…**).
 
-Back to: [Tutorial: react to the audience](06-tutorial-interactive-camera.md) · On to: [Trompe-l'œil](08-trompe-loeil.md).
+Back to: [Tutorial: react to the audience](06-tutorial-interactive-camera.md) · On to: [Trompe-l'œil](08-trompe-loeil.md) · See also: [Keep light off people](15-keep-light-off-people.md).

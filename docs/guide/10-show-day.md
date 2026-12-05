@@ -134,6 +134,7 @@ Print this page or copy this list.
 - [ ] Press **Identify** on each projector and check the picture fills the right area.
 - [ ] Re-check each surface's corners against the wall with **Guides on projector** on. Turn guides off (**G**) to see the result.
 - [ ] Walk in front of the camera; the meter and the wall react as expected.
+- [ ] If you use **Don't light people**: the camera is fixed next to the lens, **Align webcam to projector…** was run after the last time anything moved (error under 3 px), and walking into the light makes the projector go black on you with a margin. Health says nothing about the people mask. Know that `people-mask 1 off` switches it off during the show.
 - [ ] Press **BLACKOUT** and press it again. Test **B** with the main window in front.
 - [ ] If you use a remote: the MIDI controller says "connected" in **Settings ▸ MIDI** and its GO key works; the phone remote's dot is green and GO works from the phone. Turn off the remotes you do not use.
 - [ ] Put the app you will have in front during the show over the editor, and press GO on the remote: the projector changes.
@@ -163,6 +164,12 @@ Stay calm. If the picture is wrong or embarrassing, press **B** first. You can b
 - Check the USB cable and replug the camera. The Health line reads `Camera "NAME" is not available.` until it returns.
 - If it does not come back, unlock, open **Look**, and pick the camera again. Check **System Settings → Privacy & Security → Camera**.
 - The show can continue: set the surface to a **Pattern** instead.
+
+### People are lit, or the mask is in the wrong place
+
+- Health says `People mask on P1: camera lost`: the camera stopped; the mask faded out so the show keeps playing. Check the cable, or switch it off with `people-mask 1 off` (allowed in Show).
+- Health says it `covered most of the image, so it is paused`: the camera sees the projection or the light changed. It resumes by itself; if not, switch it off.
+- The black is offset from people: the camera or projector moved. After the show (or in a break, unlocked), run **Align webcam to projector…** again. See [Keep light off people](15-keep-light-off-people.md).
 
 ### The app crashed
 

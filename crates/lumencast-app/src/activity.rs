@@ -40,6 +40,10 @@ pub struct Awake {
     level: Option<Level>,
     #[cfg(target_os = "macos")]
     activity: Option<mac::Activity>,
+    /// Tests: only an `Awake` made for the activity test asks macOS for real, so the editors
+    /// the UI tests run (in the same process) never add to the assertion it counts.
+    #[cfg(test)]
+    pub real: bool,
 }
 
 impl Awake {
@@ -49,7 +53,11 @@ impl Awake {
         if self.level == Some(level) {
             return;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", test))]
+        if self.real {
+            self.activity = Some(mac::Activity::begin(level));
+        }
+        #[cfg(all(target_os = "macos", not(test)))]
         {
             self.activity = Some(mac::Activity::begin(level));
         }
@@ -136,7 +144,7 @@ mod tests {
         if held().is_none() {
             return eprintln!("pmset is not available; skipping");
         }
-        let mut awake = Awake::default();
+        let mut awake = Awake { real: true, ..Awake::default() };
         assert_eq!(held(), Some(false));
         awake.set(Level::Show);
         assert_eq!(awake.level(), Some(Level::Show));

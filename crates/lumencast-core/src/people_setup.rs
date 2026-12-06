@@ -352,8 +352,12 @@ impl SimSetup {
     }
 }
 
+fn is_default_hold(v: &f32) -> bool {
+    *v == crate::people_hold::DEFAULT_HOLD_S
+}
+
 /// Everything the project remembers about watching people.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PeopleSetup {
     /// Cameras added in the Cameras panel, and the settings of cameras the effects use.
@@ -371,6 +375,24 @@ pub struct PeopleSetup {
     /// The drawing camera per projector (none: Auto).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub drawing: Vec<crate::draw_setup::DrawSetup>,
+    /// "Hold people for": how long a person the camera loses is kept where they were heading,
+    /// with their silhouette, seconds (see [`crate::people_hold`]).
+    #[serde(skip_serializing_if = "is_default_hold")]
+    pub hold_s: f32,
+}
+
+impl Default for PeopleSetup {
+    fn default() -> Self {
+        Self {
+            cameras: Vec::new(),
+            sensors: false,
+            sim: SimSetup::default(),
+            masks: Vec::new(),
+            outlines: Vec::new(),
+            drawing: Vec::new(),
+            hold_s: crate::people_hold::DEFAULT_HOLD_S,
+        }
+    }
 }
 
 impl PeopleSetup {
@@ -405,6 +427,8 @@ impl PeopleSetup {
     }
 
     pub fn check(&self) -> Result<(), String> {
+        let (lo, hi) = crate::people_hold::HOLD_RANGE;
+        check_range("hold people for (s)", self.hold_s, lo, hi)?;
         for c in &self.cameras {
             if c.camera.as_deref().is_some_and(|n| n.trim().is_empty() || n.chars().any(char::is_control)) {
                 return Err("a camera name must not be empty and must be on one line".into());

@@ -292,3 +292,29 @@ fn the_drawing_camera_is_kept_per_projector() {
     let text = ron::to_string(&p).unwrap();
     assert!(!text.contains("drawing:"), "nothing saved while Auto");
 }
+
+#[test]
+fn ignoring_the_projection_and_holding_people_are_saved_settings() {
+    let mut p = Project::default();
+    assert_eq!(p.people.hold_s, 1.0, "people are held a second by default");
+    assert!(run(&mut p, "people-hold").unwrap().contains("1.0 s"));
+    assert!(!Command::parse("people-hold").unwrap().mutates(), "a report");
+    run(&mut p, "people-hold 0.4").unwrap();
+    assert_eq!(p.people.hold_s, 0.4);
+    assert!(run(&mut p, "people-hold 0").unwrap().contains("dropped at once"));
+    assert!(run(&mut p, "people-hold 9").is_err(), "3 s at most");
+    run(&mut p, "people-mask 1 ignore-projection on").unwrap();
+    assert!(p.people.mask(1).unwrap().ignore_projection);
+    assert!(p.people.mask(1).unwrap().describe().contains("ignores the projection"));
+    assert!(run(&mut p, "people-mask 1 ignore-projection maybe").is_err());
+    assert!(!Command::parse("people-mask 1 ignore-projection off").unwrap().allowed_in_show());
+    // Learning the light is live: it needs the editor and never changes the project.
+    let light = Command::parse("align-camera 1 Desk cam light").unwrap();
+    assert!(light.is_live() && !light.mutates());
+    assert!(light.apply(&mut p).unwrap_err().to_string().contains(NEEDS_EDITOR));
+    // Older projects have neither; saving the defaults writes neither.
+    let fresh = ron::to_string(&Project::default().people).unwrap();
+    assert!(!fresh.contains("hold_s") && !fresh.contains("ignore_projection"));
+    let back: crate::people_setup::PeopleSetup = ron::from_str("(sensors: true)").unwrap();
+    assert_eq!(back.hold_s, 1.0);
+}

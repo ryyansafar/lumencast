@@ -68,6 +68,10 @@ pub enum PeopleCmd {
     SimAtProjector {
         projector: u32,
     },
+    /// How long a person the camera loses is kept (`None`: report it).
+    Hold {
+        seconds: Option<f32>,
+    },
     /// Live: list the people seen.
     People,
     /// Live: the editor's phone camera page on or off (`None`: report it). An editor setting,
@@ -232,6 +236,13 @@ pub(crate) fn parse_people(verb: &str, line: &str, words: &[&str]) -> Option<Res
         "tracking" | "pose" => parse_camera_switch(verb, words),
         "simulate" | "sim" => parse_simulate(words),
         "people" => Ok(PeopleCmd::People),
+        "people-hold" | "hold-people" => match words.get(1) {
+            None => Ok(PeopleCmd::Hold { seconds: None }),
+            Some(_) => {
+                let (lo, hi) = crate::people_hold::HOLD_RANGE;
+                ranged(words, 1, "hold people for (s)", lo, hi).map(|s| PeopleCmd::Hold { seconds: Some(s) })
+            }
+        },
         "phone-camera" | "phone-cam" => match words.get(1) {
             None => Ok(PeopleCmd::PhoneCamera { on: None }),
             w => on_off(w).map(|on| PeopleCmd::PhoneCamera { on: Some(on) }),
@@ -531,6 +542,14 @@ pub(crate) fn apply_people(cmd: &PeopleCmd, project: &mut Project) -> Result<Str
         return Err(CoreError::Invalid(NEEDS_EDITOR.into()));
     }
     match cmd {
+        PeopleCmd::Hold { seconds } => {
+            if let Some(s) = seconds {
+                project.people.hold_s = *s;
+            }
+            let s = project.people.hold_s;
+            let what = if s > 0.0 { format!("{s:.1} s") } else { "not at all (dropped at once)".into() };
+            Ok(format!("{}people the camera loses are held {what}", if seconds.is_some() { "ok " } else { "" }))
+        }
         PeopleCmd::Tracking { camera, on } => {
             project.people.camera_mut(camera.as_deref()).tracking = *on;
             Ok(format!(

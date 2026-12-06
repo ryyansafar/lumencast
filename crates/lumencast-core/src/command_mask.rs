@@ -19,6 +19,8 @@ pub enum MaskChange {
     Grow(f32),
     Feather(f32),
     Mode(MaskMode, Option<f32>),
+    /// "Ignore the projection" on or off.
+    IgnoreProjection(bool),
 }
 
 /// One step of aligning a camera to a projector.
@@ -30,6 +32,9 @@ pub enum AlignStep {
     Touch {
         targets: u8,
     },
+    /// Learn how the projection looks to the camera: black, white, red, green, blue and grey,
+    /// a few seconds (running editor; needs the alignment).
+    Light,
     /// Solve from the points measured so far.
     Solve,
     Clear,
@@ -65,6 +70,11 @@ fn parse_people_mask(line: &str, words: &[&str]) -> Result<Command, CoreError> {
         Some("camera") => MaskChange::Camera(camera_name(rest_of_line(line, 3))),
         Some("grow") => MaskChange::Grow(ranged(words, 3, "grow (px)", GROW_RANGE.0, GROW_RANGE.1)?),
         Some("feather") => MaskChange::Feather(ranged(words, 3, "feather (px)", FEATHER_RANGE.0, FEATHER_RANGE.1)?),
+        Some("ignore-projection" | "ignore") => MaskChange::IgnoreProjection(match word(words, 3).as_deref() {
+            Some("on" | "1" | "true" | "yes") => true,
+            Some("off" | "0" | "false" | "no") => false,
+            _ => return Err(CoreError::Parse("expected ignore-projection on or off".into())),
+        }),
         Some("mode") => match word(words, 3).as_deref() {
             Some("black") => MaskChange::Mode(MaskMode::Black, None),
             Some("dim") if words.len() > 4 => {
@@ -75,7 +85,7 @@ fn parse_people_mask(line: &str, words: &[&str]) -> Result<Command, CoreError> {
         },
         Some(other) => {
             return Err(CoreError::Parse(format!(
-                "unknown people-mask setting '{other}' (on, off, camera, grow, feather, mode)"
+                "unknown people-mask setting '{other}' (on, off, camera, grow, feather, mode, ignore-projection)"
             )))
         }
     };
@@ -85,7 +95,8 @@ fn parse_people_mask(line: &str, words: &[&str]) -> Result<Command, CoreError> {
 fn parse_align(line: &str, words: &[&str]) -> Result<Command, CoreError> {
     let projector = projector(words)?;
     let n = words.len();
-    let usage = || CoreError::Parse("expected align-camera <projector> <camera> start|touch [4|9]|solve|clear".into());
+    let usage =
+        || CoreError::Parse("expected align-camera <projector> <camera> start|touch [4|9]|light|solve|clear".into());
     let last = word(words, n.saturating_sub(1)).ok_or_else(usage)?;
     let touch_at = (3..n).rev().find(|&i| word(words, i).as_deref() == Some("touch"));
     let (step, camera_words) = match last.as_str() {
@@ -103,6 +114,7 @@ fn parse_align(line: &str, words: &[&str]) -> Result<Command, CoreError> {
             (AlignStep::Touch { targets }, i)
         }
         "start" => (AlignStep::Start, n - 1),
+        "light" => (AlignStep::Light, n - 1),
         "solve" => (AlignStep::Solve, n - 1),
         "clear" => (AlignStep::Clear, n - 1),
         _ if n >= 7 && word(words, n - 5).as_deref() == Some("point") => {
@@ -147,6 +159,7 @@ pub(crate) fn apply_people_mask(
                 m.level = *l;
             }
         }
+        MaskChange::IgnoreProjection(on) => m.ignore_projection = *on,
     }
     let m = m.clone();
     m.check().map_err(CoreError::Invalid)?;
@@ -182,7 +195,7 @@ pub(crate) fn apply_align(
     let size = (p.width, p.height);
     let cam = camera.as_deref().unwrap_or("default camera");
     match step {
-        AlignStep::Start | AlignStep::Touch { .. } => Err(CoreError::Invalid(NEEDS_EDITOR.into())),
+        AlignStep::Start | AlignStep::Touch { .. } | AlignStep::Light => Err(CoreError::Invalid(NEEDS_EDITOR.into())),
         AlignStep::Clear => {
             let before = project.space.alignments.len();
             project.space.alignments.retain(|a| !(a.projector == projector && a.camera == *camera));

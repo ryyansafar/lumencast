@@ -66,6 +66,11 @@ pub struct PeopleMask {
     pub mode: MaskMode,
     /// Dim mode: the share of light that still lands on people (0 = black, 1 = no mask).
     pub level: f32,
+    /// "Ignore the projection": the camera also finds people by what does not match the
+    /// projected picture (needs the light learned in the Align window), so people lit by the
+    /// projection are not camouflaged. Changes the camera's person mask for every effect.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_projection: bool,
 }
 
 impl Default for PeopleMask {
@@ -78,6 +83,7 @@ impl Default for PeopleMask {
             feather: 20.0,
             mode: MaskMode::Black,
             level: 0.15,
+            ignore_projection: false,
         }
     }
 }
@@ -114,8 +120,9 @@ impl PeopleMask {
             MaskMode::Dim => format!("dim to {:.2}", self.level),
         };
         let on = if self.enabled { "on" } else { "off" };
+        let ignore = if self.ignore_projection { ", ignores the projection" } else { "" };
         format!(
-            "P{} people mask {on}: {cam}, grow {:.0} px, feather {:.0} px, {mode}",
+            "P{} people mask {on}: {cam}, grow {:.0} px, feather {:.0} px, {mode}{ignore}",
             self.projector, self.grow, self.feather
         )
     }

@@ -6,7 +6,9 @@ The same camera alignment also makes every people effect (Silhouette, Follow spo
 
 **Shadow outline** goes the other way: instead of hiding the shadow, it draws around it, live: a glow, a neon line, rippling rings, sparks or an echo of where people just were. See [Shadow outline](#shadow-outline).
 
-Contents: [How it works](#how-it-works) · [Setting it up](#setting-it-up) · [Settings](#settings) · [Shadow outline](#shadow-outline) · [Quick webcam setup for the people effects](#quick-webcam-setup-for-the-people-effects) · [Testing with simulated people](#testing-with-simulated-people) · [During the show](#during-the-show) · [Commands](#commands) · [Limits](#limits)
+**Ignore the projection** keeps people visible to the camera while the projection lands on them (its colours on their bodies otherwise hide them against the wall). See [When the projection lands on people](#when-the-projection-lands-on-people).
+
+Contents: [How it works](#how-it-works) · [Setting it up](#setting-it-up) · [Settings](#settings) · [When the projection lands on people](#when-the-projection-lands-on-people) · [Shadow outline](#shadow-outline) · [Quick webcam setup for the people effects](#quick-webcam-setup-for-the-people-effects) · [Testing with simulated people](#testing-with-simulated-people) · [During the show](#during-the-show) · [Commands](#commands) · [Limits](#limits)
 
 ## How it works
 
@@ -42,9 +44,54 @@ All in the projector's chip popover, under **People**, once **Don't light people
 | **Black / Dim** | Black: no light on people. Dim: the **Level** of light that still lands on them (0.15 keeps a faint glow). |
 | **Show mask** | Tints the mask in pink over the editor's picture and in the Cameras panel. Never shown on the projector. |
 
+Two more settings sit right under **Don't light people** (they work with it on or off):
+
+| Setting | What it does |
+|---|---|
+| **Ignore the projection** | The camera also finds people the projection lands on. Needs the light learned once: see [When the projection lands on people](#when-the-projection-lands-on-people). Off by default. |
+| **Hold people for** | When the camera loses someone for a moment (the projection hid them, a missed picture, a quick turn), they stay covered and followed where they were heading, for this long. Default 1 s; 0 drops them at once. It applies to every camera and to the people in the room. |
+
 The line under the settings reads, for example, `people mask P1 working (FaceTime HD Camera, 30 masks/s, 0.4 ms, covers 12%, strength 1.00)`.
 
 **Latency.** The camera and the model are always a little late (typically 60 to 120 ms), so a moving person is slightly ahead of their mask. Lumencast compensates in three ways: Grow; the masks of the last 150 ms are kept, so the trailing side never uncovers early; and where the body is arriving, the mask is pushed further ahead by how fast that edge moves. A cell turns on at half strength and only turns off again well below that, so soft edges do not flicker.
+
+## When the projection lands on people
+
+The projector lights people with the same colours and patterns as the wall behind them. To a normal camera they melt into the picture: the segmentation model can lose them, and the tracker's background model (which compares with a picture of the empty room) sees the whole changing wall as "people" or nothing at all. That is worst exactly when it matters: when someone walks in, and at fast edges.
+
+**Ignore the projection** fixes this in software. Lumencast knows what each projector shows, so it can predict what the camera should see on the empty, lit wall, and find people as whatever does not match:
+
+1. **Learn how the projection looks** (once, about 3 seconds): the projector shows black, white, red, green, blue and a mid grey (every other projector goes black), and the camera picture of each is taken. From them Lumencast learns, for every part of the camera picture, how the camera sees the room's own light and each of the projector's colours (with how the colours bleed into each other), the projector's and camera's brightness curve, and the camera's delay (the time from a new frame on the projector to the camera picture showing it).
+2. **Every camera picture** is compared with the projector frame from one camera delay ago, warped into the camera picture through the alignment and passed through what was learned: the predicted picture of the empty lit wall. Where the live picture differs in colour, more than the brightness there explains, there is a person. A person in skin and clothes reflects the projected pattern differently from the wall, so they stand out even when the pattern is all over them.
+3. That projection-aware mask is **combined** with the others: a pixel is a person if the segmentation model says so **or** the projection-aware mask does. Inside the projector's light it replaces the tracker's background model; outside it nothing changes. Every effect that uses the camera's person mask (Don't light people, Shadow outline, Silhouettes, hand tips) gets the combined mask.
+
+### Setting it up
+
+1. Align the camera to the projector first (**Align webcam to projector…**, above).
+2. In the projector's chip popover, under **People**, switch on **Ignore the projection**. The line under it says `Needs light calibration`.
+3. Click **Learn how the projection looks…** (also in the Align window, once the camera is aligned). Keep people out of the picture and the room's light as it will be during the show. It ends with, for example, `Learned how the projection looks: latency 120 ms (7 frames), fit 6% (good), lights 64% of the picture`. Under 10% is good, up to 25% usable; more than that, dim the room and learn it again.
+4. The line now reads `Working (people in 8% of the lit area)`. Walk into the light: the mask should hold on you even where the projection is bright and busy.
+
+![Ignore the projection](../../design/screenshots/50_ignore_the_projection.png)
+
+What was learned is saved in Lumencast's data folder (one small file per projector, camera and alignment), not in the project: it describes this camera and projector in this room. It survives a restart. Aligning again (the camera moved) asks for the light to be learned again by itself.
+
+### What keeps it safe
+
+- **Cameras that change their exposure.** Most webcams brighten and re-balance their colours by themselves. Lumencast measures the camera's brightness and colour balance every picture on the wall away from people, so the prediction follows. While learning, it corrects the pictures the same way on parts of the picture the projector does not reach.
+- **The wall's detail.** A poster or a seam the learned light misses is learned slowly, only where nobody stands.
+- **No floods.** A patch bigger than a person is never reported, and when most of the lit area differs at once (the room's lights went on, the projector was changed) the projection-aware mask pauses instead of blacking out the show: `Paused: most of the picture differs from the learned light`. Don't light people's own safety (pause when it suddenly covers most of the image) still applies on top.
+- **The camera moved.** When the empty wall keeps not matching for a few seconds, Health says `Ignore the projection on P1: camera seems to have moved: align again`, and the projection-aware mask stops until you align (and learn the light) again.
+- **Where the camera cannot tell.** Where neither the room nor the projector gives enough light (for example on a person Don't light people has just blacked out, in a dark room), the projection-aware mask keeps what it had for a second and a half, and **Hold people for** keeps the person covered. A little room light, or **Dim** instead of Black, gives the camera something to see.
+
+**Cost.** About 1 ms per camera picture on an Apple M2 (a 1280 × 720 webcam), on a thread of its own, plus a small copy of each learned projector's output read back after every frame (never waited for). The people mask processing itself (about 1.4 ms per new mask) also runs on its own thread now, so neither holds up the editor's frame.
+
+### The hardware way: light the camera can see and the projector cannot
+
+For a permanent installation, the most robust fix is a camera that does not see the projection at all:
+
+- **An infrared camera.** A USB camera without an infrared-cut filter (many cheap "night vision" or "NoIR" webcams), an **850 nm infrared flood light** pointed at the people, and an **infrared-pass filter** over the lens. The projector's light is visible light, so it is invisible to this camera: people are seen against a steady wall whatever plays. It is just another camera in the Cameras panel, so everything works with it (align it like any camera; the dots are visible light, so align it with **Click 4 corners** or **Touch the dots**, or briefly take the filter off). Ignore the projection is then not needed.
+- **The LD2450 radar.** A 24 GHz radar sensor that tracks up to three people's positions on the floor, ignoring light completely. The ESP32 sketch in `firmware/` sends them over Wi-Fi to the sensor bus (tick **Listen for sensors** in the Cameras panel). Radar people join the people in the room (Follow spot, Footsteps, events, the primary viewer); they do not draw a body mask.
 
 ## Shadow outline
 
@@ -122,17 +169,22 @@ Simulated people never reach the locked Show view unless **Allow simulation in S
 | `align-camera 1 default start` | Run the dots on the running editor. |
 | `align-camera 1 default point 0.1 0.12 0 0` … then `align-camera 1 default solve` | Enter point pairs (camera picture x y, projector image x y, 0..1) by hand and solve. |
 | `align-camera 1 default clear` | Forget the alignment. |
+| `align-camera 1 default light` | Learn how the projection looks to the camera (running editor, after the alignment; about 3 s). |
+| `people-mask 1 ignore-projection on` / `off` | Ignore the projection. |
+| `people-hold 1.5`, `people-hold` | Hold people the camera loses for 1.5 s (0..3, default 1); alone: report it. |
 | `simulate at-projector 1` | A virtual camera at P1's lens. |
 | `fx 1 space aligned` | Place a people effect through the alignment. |
 
-`status` ends with each mask's state, for example `; people mask P1 working (…)`, and each outline's (`; shadow outline P1 working (glow, 0.05 ms)`). `list` and `get-project` show the settings and the alignments. Agents use `set_people_mask`, `set_shadow_outline` and `align_camera` (see [Agents and MCP](12-ai-agents-mcp.md)).
+`status` ends with each mask's state, for example `; people mask P1 working (…)`, each outline's (`; shadow outline P1 working (glow, 0.05 ms)`), Ignore the projection's (`; ignore the projection P1: Working (people in 8% of the lit area), 0.9 ms`) and how many people are held right now. `list` and `get-project` show the settings and the alignments. Agents use `set_people_mask` (with `ignore_projection`), `set_people_hold`, `set_shadow_outline` and `align_camera` (with action `light`) (see [Agents and MCP](12-ai-agents-mcp.md)).
 
 ## Limits
 
 - **One camera cannot see people hidden behind others.** Someone standing in another person's shadow, seen from the camera, is masked only as far as the front person covers them. Next to the lens that is exactly the projector's view, so it rarely matters.
 - **Parallax.** The alignment is exact for the wall. The further the camera is from the lens, the more a person standing well in front of the wall is offset in the mask (about camera-to-lens distance × the person's distance from the wall / the projector's distance from the wall). Mount the camera next to the lens, or raise Grow; with full calibrations of both, Lumencast uses the people's depth instead of the wall.
 - **Latency.** Very fast movement (running, a swung arm) can briefly outrun the mask; raise Grow if you see light on people's edges.
-- **The camera sees the projection.** A normal camera next to the lens sees the projected picture on people too, which can confuse the tracker; the segmentation model copes better. An infrared camera with an 850 nm light ignores the projection.
+- **The camera sees the projection.** A normal camera next to the lens sees the projected picture on people too, which can confuse the tracker and the segmentation model. Switch on [Ignore the projection](#when-the-projection-lands-on-people), or use an infrared camera with an 850 nm light, which does not see the projection at all.
+- **Ignore the projection's limits.** Where two projectors overlap, both must have their light learned (each is learned with the other black). A person in the same colour as the wall, lit only by black content in a dark room, gives the camera nothing to tell them apart by; segmentation, the hold and the people mask's own margins cover them. A camera far from the lens also sees the shadows people cast on the wall as "different" and masks them too (harmless for Don't light people; the outline gets a little wider). Learn the light again when the room's own lighting changes a lot.
+- **Radar and other cameras do not yet steer the mask.** A radar person or a person seen by another camera where this camera's mask has nothing does not (yet) widen the hold there; that is planned.
 - Dim **Level** is a share of the light, so 0.5 looks brighter than half.
 - **The outline follows the mask, not the body.** It hugs the people mask (grown, held a moment and pushed ahead of moving people), so it is a little larger and rounder than the person; the mask's grid is coarse, so the outline is smoothed rather than following every finger.
 

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Contents: [Camera prompt never appears](#the-camera-prompt-never-appears) · [No camera found](#no-camera-found) · [Projector shows the menu bar](#the-projector-shows-the-menu-bar-or-dock) · [Wrong screen](#output-on-the-wrong-screen) · [AirPlay lag](#airplay-is-laggy) · [Blank preview window](#a-preview-window-is-blank) · [Name changed](#the-projector-name-changed) · [Port busy](#port-7878-is-busy) · [Menu bar](#the-menu-bar-is-missing-or-an-item-is-greyed-out) · [Phone camera](#the-phone-camera-does-not-connect) · [Other](#other-things-people-hit)
+Contents: [Camera prompt never appears](#the-camera-prompt-never-appears) · [No camera found](#no-camera-found) · [Projector shows the menu bar](#the-projector-shows-the-menu-bar-or-dock) · [Wrong screen](#output-on-the-wrong-screen) · [AirPlay lag](#airplay-is-laggy) · [Blank preview window](#a-preview-window-is-blank) · [Name changed](#the-projector-name-changed) · [Port busy](#port-7878-is-busy) · [Menu bar](#the-menu-bar-is-missing-or-an-item-is-greyed-out) · [Phone camera](#the-phone-camera-does-not-connect) · [People mask loses people in the light](#the-people-mask-loses-people-in-the-projection) · [Other](#other-things-people-hit)
 
 ## The camera prompt never appears
 
@@ -108,6 +108,22 @@ See [Calibration](13-calibration.md).
 ## The phone camera does not connect
 
 The phone and the computer must be on the same network, and venue Wi-Fi often keeps devices apart: use the phone's hotspot. Open the `https://` address in Chrome and tap **Advanced → Proceed** on the certificate warning. More fixes: [Use your phone as a camera](18-phone-camera.md#troubleshooting).
+
+## The people mask loses people in the projection
+
+**Symptom:** Don't light people (or a Silhouette, or the Shadow outline) works on people in front of a plain wall, but flickers or misses them where bright, busy content lands on them, often just as they walk in.
+
+**Cause:** the projection paints people in the same colours as the wall, so the camera loses them.
+
+**Fix:**
+
+1. Under **People** in the projector's chip popover, switch on **Ignore the projection** and click **Learn how the projection looks…** (the camera must be aligned first). See [When the projection lands on people](15-keep-light-off-people.md#when-the-projection-lands-on-people).
+2. Raise **Hold people for** (default 1 s) if people still blink out for a moment.
+3. `Fit 30% (poor: learn it again)`: dim the room, check nothing moved in front of the camera, and learn it again.
+4. `Paused: most of the picture differs from the learned light`: the room's light changed a lot (lights on, a door open) or the projector was swapped; learn the light again.
+5. Health says `camera seems to have moved: align again`: the camera was knocked. Align again, then learn the light again.
+6. A camera with fully automatic exposure is handled, but a camera that can lock its exposure and white balance (in its own settings app) gives the steadiest results.
+7. For a permanent install, an infrared camera does not see the projection at all (see [the hardware way](15-keep-light-off-people.md#the-hardware-way-light-the-camera-can-see-and-the-projector-cannot)).
 
 ## Other things people hit
 

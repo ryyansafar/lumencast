@@ -31,6 +31,7 @@ Pick the line that matches you.
 - **My show has several moments.** Record them as [cues](14-cues.md) and step through them with GO.
 - **I have no webcam, but an Android phone.** [Use your phone as a camera](18-phone-camera.md).
 - **People walk through the projection and get dazzled.** Turn on [Don't light people](15-keep-light-off-people.md).
+- **The camera loses people where the projection lands on them.** Turn on [Ignore the projection](15-keep-light-off-people.md#when-the-projection-lands-on-people).
 - **You want people's shadows to be part of the show.** Turn on [Shadow outline](15-keep-light-off-people.md#shadow-outline).
 - **I am running a drawing workshop.** Read [Draw on the wall](16-draw-on-the-wall.md): a drawing camera, Touch the dots, bare hands.
 - **I want the audience to control music.** Read [Events out](17-events-out-music.md): people and zones send OSC messages and MIDI notes to Ableton or TouchDesigner.
@@ -55,7 +56,7 @@ Pick the line that matches you.
 | [12 Agents and MCP](12-ai-agents-mcp.md) | The MCP server, what other programs can and cannot do. |
 | [13 Calibration](13-calibration.md) | Teach Lumencast the room: a MacBook-webcam walkthrough, importing and aligning a LiDAR scan, projector and camera calibration, tap mode and the live check. |
 | [14 Cues](14-cues.md) | Making cues, fades, running a show with GO, OSC / WebSocket, MIDI and the phone remote. |
-| [15 Keep light off people](15-keep-light-off-people.md) | Don't light people: a camera next to the lens, Align webcam to projector, Grow, Feather, Black or Dim, Shadow outline (glow, neon, contours, sparks, echo around people's shadows), the quick webcam setup that puts people effects exactly on people. |
+| [15 Keep light off people](15-keep-light-off-people.md) | Don't light people: a camera next to the lens, Align webcam to projector, Grow, Feather, Black or Dim, Ignore the projection (people lit by the projection stay found), Hold people for, Shadow outline (glow, neon, contours, sparks, echo around people's shadows), the quick webcam setup that puts people effects exactly on people. |
 | [16 Draw on the wall](16-draw-on-the-wall.md) | A smart-board wall with bare hands: the drawing camera, Touch the dots, Touching wall or Pointer held, several people drawing at once, hand cursors. |
 | [17 Events out](17-events-out-music.md) | Send audience entrances, exits, counts and zones to music software over OSC and MIDI. |
 | [18 Use your phone as a camera](18-phone-camera.md) | Add phone camera: an Android phone's camera over Wi-Fi from a QR code, no app; mounting, power and network troubles. |

@@ -106,6 +106,7 @@ These are new `SourceKind`s, so they map onto any surface like the existing sour
 ## Honest limits
 - With one camera, depth comes from the floor assumption, so jumping or sitting reads wrong. Two or more calibrated cameras (or a depth camera) remove that limit.
 - **Patent caution:** projector-camera calibration uses only generic point correspondences and PnP. Avoid the structured-light local-homography method covered by US10008007B2 (Moreno–Taubin).
-- Projector light on people confuses a normal camera. Infrared lighting, an infrared-pass camera, or the radar fixes that.
+- Projector light on people confuses a normal camera. Infrared lighting, an infrared-pass camera, or the radar fixes that. In software, **Ignore the projection** (guide 15) predicts the lit wall from the projector frames and a learned light model and finds people as the difference; people the camera loses are held for a moment (Hold people for).
+- **Next step: presence hints.** A radar person, or a person another calibrated camera sees, who maps into a projector's area where the fused mask has nothing should widen that camera's hold (and lower the projection-aware threshold) locally. It needs the room → camera picture mapping per camera and a per-region threshold in `projection_subtract`; not built yet.
 - Head-coupled illusions work for one viewer at a time. Everyone else sees a distorted image.
 - Calibration is only as good as the taps. The wizard measures and shows the error.

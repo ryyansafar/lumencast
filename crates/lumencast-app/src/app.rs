@@ -315,9 +315,7 @@ impl App {
             let camera = s.camera().flatten();
             live.movement.insert(s.id, crate::people::people_level(frame, react.input, camera, react.sensitivity));
         }
-        let layers = self.pmask.update(&project, frame, now);
-        self.engine.people_masks = layers.masks;
-        self.engine.shadow_outlines = layers.outlines;
+        self.pmask.submit(&project, frame, now);
         live.people = frame.clone();
         self.engine.live = live;
         for m in self.pmask.masks.values_mut() {
@@ -359,6 +357,10 @@ impl App {
         let began = Instant::now();
         let (project, layers) = self.st.output_frame();
         self.engine.crossfades = lumencast_render::crossfades(&project, &layers);
+        if let Some(people) = self.pmask.collect(&self.st.project) {
+            self.engine.people_masks = people.masks;
+            self.engine.shadow_outlines = people.outlines;
+        }
         if let Some(status) = self.engine.render(&self.rs.device, &self.rs.queue, &project, time, with_room) {
             self.room_status = status.unwrap_or_else(|e| format!("Model error: {e}"));
         }

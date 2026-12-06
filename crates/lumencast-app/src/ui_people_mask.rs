@@ -101,7 +101,7 @@ fn simulated_people_seen_from_the_projector_are_not_lit() {
     }
     // Wherever the mask is empty, the show is untouched.
     let to_camera = live.mapping.as_ref().unwrap().inverse().unwrap();
-    let mask = live.processor.frame().mask.clone();
+    let mask = live.frame.mask.clone();
     let free: Vec<Vec2> = (0..400)
         .map(|i| Vec2::new(0.02 + 0.96 * (i % 20) as f32 / 19.0, 0.02 + 0.96 * (i / 20) as f32 / 19.0))
         .filter(|uv| {

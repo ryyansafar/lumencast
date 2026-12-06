@@ -59,7 +59,7 @@ impl AwareState {
         match self {
             AwareState::Off => "Off".into(),
             AwareState::NotAligned => "Align the camera to this projector first".into(),
-            AwareState::NeedsLight => "Needs light calibration: learn how the projection looks".into(),
+            AwareState::NeedsLight => "Needs light calibration".into(),
             AwareState::Learning => "Learning how the projection looks…".into(),
             AwareState::Waiting => "Waiting for the camera".into(),
             AwareState::Working { coverage } => format!("Working (people in {:.0}% of the lit area)", coverage * 100.0),

@@ -122,6 +122,8 @@ mod ui_people_mask;
 #[cfg(test)]
 mod ui_phone_camera;
 #[cfg(test)]
+mod ui_projection;
+#[cfg(test)]
 mod ui_selection;
 #[cfg(test)]
 mod ui_shadow_outline;

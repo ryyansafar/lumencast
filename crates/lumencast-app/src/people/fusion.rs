@@ -47,3 +47,30 @@ impl CameraState {
         CameraPeople { people, mask, ..view }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    fn mask(counter: u64, on: u8) -> Mask {
+        Mask { width: 8, height: 4, alpha: Arc::new(vec![on; 32]), counter }
+    }
+
+    #[test]
+    fn fuses_again_only_when_an_input_is_new() {
+        let mut s = CameraState::default();
+        let seg = WorkerMasks { seg: Some(mask(1, 0)), tracker: None };
+        let p = ProjectionMask { mask: mask(7, 255), inside: Arc::new(vec![true; 32]) };
+        let (a, fallback) = s.fuse(&seg, Some(&p)).unwrap();
+        assert!(!fallback && a.alpha.iter().all(|v| *v == 255));
+        let (b, _) = s.fuse(&seg, Some(&p)).unwrap();
+        assert!(Arc::ptr_eq(&a.alpha, &b.alpha), "the same mask, not fused again");
+        let newer = WorkerMasks { seg: Some(mask(2, 0)), tracker: None };
+        let (c, _) = s.fuse(&newer, Some(&p)).unwrap();
+        assert_ne!(c.counter, a.counter);
+        let (d, _) = s.fuse(&newer, None).unwrap();
+        assert_eq!(d, mask(2, 0), "without the projection-aware mask: the segmentation as it is");
+    }
+}

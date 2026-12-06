@@ -168,6 +168,9 @@ impl App {
 
     /// One frame of learning the light.
     pub(crate) fn light_tick(&mut self, w: &mut CameraAlign) {
+        if w.light.is_none() {
+            return;
+        }
         let pic = self.align_picture(w);
         let mirror = self.st.project.people.camera(w.camera.as_deref()).mirror;
         self.projection.learning = Some((w.projector, w.camera.clone()));

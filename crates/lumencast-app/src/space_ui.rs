@@ -282,6 +282,7 @@ impl App {
         let mut tool = self.space.tool.take();
         self.cameras.align = None;
         self.pmask.paused.clear();
+        self.projection.learning = None;
         self.people.touch_camera = None;
         match &mut tool {
             Some(SpaceTool::Camera(w)) => self.camera_tick(w),

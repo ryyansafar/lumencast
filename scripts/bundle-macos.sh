@@ -49,10 +49,12 @@ done
 
 cd "$root"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+# The command-line tool is built from the same commit as the editor, so the two never
+# disagree about which commands exist.
 if [ "$profile" = release ]; then
-    cargo build --release -p lumencast-app
+    cargo build --release -p lumencast-app -p lumencast-cli
 else
-    cargo build -p lumencast-app
+    cargo build -p lumencast-app -p lumencast-cli
 fi
 binary="$root/target/$profile/lumencast"
 [ -x "$binary" ] || { echo "error: $binary was not built" >&2; exit 1; }

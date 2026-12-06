@@ -194,3 +194,35 @@ fn dark_spots_hold_what_was_on() {
     assert_eq!(centre(&f), 0, "not forever");
     let _ = PROJ;
 }
+
+/// What one camera picture costs: `cargo test --release -p lumencast-core -- --ignored
+/// --nocapture subtraction_cost`.
+#[test]
+#[ignore]
+fn subtraction_cost() {
+    let mut scene = Scene::default();
+    let model = scene.learn();
+    let frames: Vec<OutputFrame> = (0..8).map(|k| content(k as f32 * 0.1)).collect();
+    // A 1280 x 720 camera picture, as most webcams deliver.
+    let big: Vec<u8> = {
+        let small = scene.picture(&frames[0], &[Body::at(0.4)]);
+        let mut out = Vec::with_capacity(1280 * 720 * 4);
+        for y in 0..720 {
+            for x in 0..1280 {
+                let i = ((y * CAM.1 as usize / 720) * CAM.0 as usize + x * CAM.0 as usize / 1280) * 4;
+                out.extend_from_slice(&small[i..i + 4]);
+            }
+        }
+        out
+    };
+    let mut sub = Subtractor::new();
+    let n = 200;
+    let started = std::time::Instant::now();
+    for k in 0..n {
+        let frame = &frames[k % frames.len()];
+        let pic = Picture { width: 1280, height: 720, rgba: &big, counter: k as u64 + 1, mirror: false };
+        sub.update(k as f64 / 30.0, &pic, &[Layer { model: &model, to_projector: scene.to_projector, frame }], None);
+    }
+    let ms = started.elapsed().as_secs_f64() * 1000.0 / n as f64;
+    println!("Subtractor: {ms:.2} ms per 1280 x 720 picture");
+}

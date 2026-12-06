@@ -223,3 +223,24 @@ fn the_field_holds_the_distance_from_the_body_and_motion_the_edge_speed() {
     }
     assert!((40.0..80.0).contains(&f.motion), "edge speed {} cells/s", f.motion);
 }
+
+/// What one new mask costs: `cargo test --release -p lumencast-core -- --ignored --nocapture
+/// mask_processing_cost`.
+#[test]
+#[ignore]
+fn mask_processing_cost() {
+    let (w, h) = (256, 144);
+    let mut p = MaskProcessor::new();
+    let params = MaskParams { grow_cells: 12.0, feather_cells: 6.0 };
+    let n = 300;
+    let started = std::time::Instant::now();
+    for k in 0..n {
+        let x = 40 + (k % 160);
+        let m = mask(w, h, k as u64 + 1, |px, py| {
+            (x..x + 24).contains(&px) && py > 30 || (x + 30..x + 50).contains(&px) && py > 60
+        });
+        p.update(k as f64 / 30.0, Some(&m), params);
+    }
+    let ms = started.elapsed().as_secs_f64() * 1000.0 / f64::from(n);
+    println!("MaskProcessor: {ms:.2} ms per new mask ({w} x {h} in, {:?} grid)", p.grid());
+}

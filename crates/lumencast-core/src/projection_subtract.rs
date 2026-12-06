@@ -327,8 +327,8 @@ impl Subtractor {
         if errs.len() < 50 {
             return;
         }
-        errs.sort_by(f32::total_cmp);
-        let median = errs[errs.len() / 2];
+        let mid = errs.len() / 2;
+        let median = *errs.select_nth_unstable_by(mid, f32::total_cmp).1;
         self.misfit =
             if self.out.health == SubtractHealth::Waiting { median } else { self.misfit * 0.8 + median * 0.2 };
         if self.misfit > MOVED_MISFIT {
@@ -545,9 +545,13 @@ fn robust_line(xs: &[(f32, f32)], prior: (f32, f32)) -> (f32, f32) {
         (a as f32, b as f32)
     };
     let (a, b) = fit(xs);
-    let mut res: Vec<(f32, usize)> = xs.iter().enumerate().map(|(i, (x, y))| ((y - a * x - b).abs(), i)).collect();
-    res.sort_by(|p, q| p.0.total_cmp(&q.0));
-    let keep: Vec<(f32, f32)> = res[..res.len() * 4 / 5].iter().map(|(_, i)| xs[*i]).collect();
+    let mut res: Vec<f32> = xs.iter().map(|(x, y)| (y - a * x - b).abs()).collect();
+    let cut = res.len() * 4 / 5;
+    if cut == 0 {
+        return (a, b);
+    }
+    let limit = *res.select_nth_unstable_by(cut - 1, f32::total_cmp).1;
+    let keep: Vec<(f32, f32)> = xs.iter().copied().filter(|(x, y)| (y - a * x - b).abs() <= limit).collect();
     if keep.len() < 20 {
         return (a, b);
     }

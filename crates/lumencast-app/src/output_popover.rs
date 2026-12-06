@@ -168,6 +168,8 @@ impl App {
             }
         }
         widgets::hairline(ui, GAP_4);
+        self.edges_block(ui, id);
+        widgets::hairline(ui, GAP_4);
         self.people_mask_block(ui, id);
         widgets::hairline(ui, GAP_4);
         if ui.button("Revert calibration…").clicked() {

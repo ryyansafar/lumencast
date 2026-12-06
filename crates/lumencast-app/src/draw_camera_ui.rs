@@ -20,7 +20,7 @@ fn choice_label(choice: &Option<Option<String>>) -> String {
 
 impl App {
     /// The cameras offered: the default, the connected ones and the people cameras.
-    fn drawing_camera_choices(&mut self) -> Vec<Option<String>> {
+    pub(crate) fn drawing_camera_choices(&mut self) -> Vec<Option<String>> {
         let mut out: Vec<Option<String>> = vec![None];
         out.extend(self.cameras.device_names().into_iter().map(Some));
         out.extend(crate::people::people_cameras(&self.st.project, &[]));

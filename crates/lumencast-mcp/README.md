@@ -100,6 +100,8 @@ edge). Ids come from `list` or `get_project`.
 | `remove_surface` | `id` | Deletes a surface |
 | `set_points` | `surface`, `points` | Replaces the outline (quad: exactly 4, TL TR BR BL); refuses an outline with almost no area, warns about one that crosses itself |
 | `set_mask` | `surface`, `mask?`, `feather?`, `grow?` | Makes it a mask (`true`) or a normal surface (`false`); a mask's soft edge (0..100 px) and how far its edge moves (−50..50 px) |
+| `set_soft_edges` | `surface?` or `projector?`, `on?`, `width?` (0..400 px), `shape?`: `smooth` / `long`, `edges?`: `all` / `top-bottom` / `left-right` | Soft edges: the surface fades to black towards its outline so no border shows; with `projector` and `on`, every surface of that projector at once |
+| `set_projector_fade` | `projector`, `on?`, `width?` (0..400 px) | The projector's whole image fades to black towards its border (hides the grey frame of the image); guides are never faded |
 | `move_surface` | `surface`, `dx`, `dy` | Moves a surface (fractions of the image) |
 | `set_look` | `surface`, `pattern?`, `color?`, `color_b?`, `speed?`, `scale?`, `opacity?`, `enabled?`, `locked?` | Changes what a surface shows; `locked` stops mouse drags in the editor from moving it |
 | `set_source` | `surface`, `kind`: `pattern` / `image` / `camera` / `scene`, `path?` (image), `camera?`, `mirror?` (camera), `preset?`, `depth?`, `contrast?` (`punch?` also works), `light?` (scene) | Pattern, a PNG/JPEG file (relative to the project folder or absolute), a live camera, or a trompe-l'oeil scene (`window`, `tunnel`, `cubes`, `room`, `bricks`) |

@@ -143,6 +143,29 @@ Available for every source except Image. Turn on **React to movement** and what 
 - **Movement changes:** **Brightness**, **Speed** or **Size**. Speed and Size work on patterns only.
 - **Rest level** (Advanced): the level when nothing moves.
 
+## Soft edges
+
+Turn on **Soft edges** and the surface fades to black towards its outline, so its content melts into the dark room and no rectangle shows on the wall. It is off for every surface until you switch it on, so existing shows look exactly as before.
+
+- **Width:** 0 to 400 projector pixels (measured on a 1080-line image, so it looks the same at any resolution), default 80. How far in from the outline the fade reaches. It is measured on the projector's image, so a quad you stretched across a wall fades by the same amount on every side, and its corners come out round. A fade wider than the surface is narrowed so its middle still reaches full light.
+- **Shape:** **Smooth** (an even S-curve) or **Long fade** (stays dim for longer, so the fade looks wider and gentler).
+- **Edges:** **All**, **Top and bottom** or **Left and right** (for example, only the top and bottom of a banner fade).
+
+![Soft edges in the Look section, and the wall fading on the map](../../design/screenshots/52_look_soft_edges.png)
+
+Off and on, side by side: [soft edges off](../../design/renders/soft_edges_off.png), [soft edges on](../../design/renders/soft_edges_on.png), [a drawn shape with the long fade](../../design/renders/soft_edges_drawn_shape.png), [projector edge fade](../../design/renders/projector_edge_fade.png).
+
+Soft edges work on rectangles and on drawn shapes, dents included. A mask has no soft edges (it has its own **Feather**). With several surfaces selected, a change applies to all of them. To switch soft edges on or off for every surface of a projector at once, use **Soft edges on all surfaces** in the projector's output popover (one undo step; see [Projectors and outputs](03-projectors-and-outputs.md)). Text command: `soft-edges <surface> on|off|width <px>|shape smooth|long|edges all|top-bottom|left-right`.
+
+### Full immersion: no visible borders
+
+To make the projection feel like it has no edges at all:
+
+1. Turn on **Soft edges** for each surface (or **Soft edges on all surfaces** on the projector chip).
+2. If content fills the whole projector image, turn on **Projector edge fade** on the projector chip: the whole image fades to black towards its border, which hides the faint grey frame of the image.
+3. Turn **Guides on projector** off (or go to the **Show** view): the outlines, corner labels and crosshair are editing aids and disappear from the projectors.
+4. Know the physical limits. A projector cannot make true black: "black" still glows faintly, so the grey rectangle of the whole image can stay visible in a very dark room. Darker room content near the edges, a projector with high contrast, or a black matte (cloth or card) around the image help.
+
 ## Advanced
 
 Switch **Advanced** on (top bar) to add controls at the bottom of Look, without moving anything above: a **Points (projector pixels)** table and the **Rest level** slider. Advanced also fills in the command field in the bottom bar, the frame rate on chips, lens shift in the output popover, and more room settings. Turning Advanced on or off never moves a control.

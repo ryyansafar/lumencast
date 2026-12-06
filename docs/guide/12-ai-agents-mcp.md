@@ -71,6 +71,8 @@ Positions are fractions of the projector picture: x and y run from 0 to 1, (0,0)
 | `add_surface`, `remove_surface` | Add a `quad` or `polygon` surface, or delete one. |
 | `set_points`, `move_surface` | Replace a surface's outline, or move it. An outline with almost no area is refused; one that crosses itself is kept with a warning. |
 | `set_mask` | Make a surface a mask (or a normal surface again) and give it a soft edge (`feather`, 0..100 px) or move its edge (`grow`, −50..50 px). |
+| `set_soft_edges` | Soft edges: a surface fades to black towards its outline (`on`, `width` 0..400 px, `shape` `smooth`/`long`, `edges` `all`/`top-bottom`/`left-right`), or `projector` with `on` for every surface of it at once. |
+| `set_projector_fade` | The projector's whole image fades to black towards its border (`on`, `width` 0..400 px). |
 | `set_look` | Pattern, colours, speed, scale, opacity, whether it is enabled. |
 | `set_source` | `pattern`, `image` (PNG or JPEG path) or `camera` (with `camera` and `mirror`). |
 | `set_react` | React to movement: target, sensitivity, rest level and camera. |

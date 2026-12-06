@@ -17,6 +17,8 @@ use crate::command_people::{apply_people, parse_people, PeopleCmd};
 use crate::command_scene::{
     apply_scene, parse_mask_edge, parse_role, parse_scene, parse_viewer, parse_wall_size, scene_note,
 };
+use crate::command_soft::{apply_soft, parse_soft};
+pub use crate::command_soft::{FadeChange, SoftChange, SoftCmd};
 use crate::command_source::{apply_source, camera_name, parse_react, parse_source, react_note, rest_of_line};
 pub use crate::command_space::CalibStep;
 use crate::command_space::{apply_calibrate, apply_clear_camera, parse_calibrate, parse_camera_calibration};
@@ -134,6 +136,17 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
   mask <surface> feather <0..100> | grow <-50..50>
                                a mask's soft edge, and how far its edge moves out
                                (or in, below 0), in projector pixels
+  soft-edges <surface> on|off | width <0..400> | shape smooth|long |
+             edges all|top-bottom|left-right
+                               the surface fades to black towards its outline, so
+                               no border shows (width in projector pixels at 1080
+                               lines; long = a gentler fade)
+  soft-edges <projector> all on|off
+                               soft edges on (or off) for every surface of that
+                               projector, e.g. soft-edges P1 all on
+  projector-fade <projector> on|off | width <0..400>
+                               the projector's whole image fades to black towards
+                               its border (hides the faint grey frame of the image)
   people-mask <projector> on|off
                                don't light people: black (or dim) where the camera
                                sees people in front of this projector (on/off also
@@ -399,6 +412,9 @@ pub enum Command {
         camera: Option<String>,
         step: AlignStep,
     },
+    /// Soft edges of a surface or of every surface on a projector, and a projector's edge fade
+    /// (see `command_soft`).
+    Soft(SoftCmd),
 }
 
 pub(crate) fn num<T: std::str::FromStr>(words: &[&str], i: usize, what: &str) -> Result<T, CoreError> {
@@ -503,6 +519,9 @@ impl Command {
         }
         if let Some(mask) = parse_mask(&verb, line, &words) {
             return mask;
+        }
+        if let Some(soft) = parse_soft(&verb, &words) {
+            return soft;
         }
         if let Some(outline) = parse_outline(&verb, &words) {
             return outline;
@@ -628,7 +647,8 @@ impl Command {
                 | Command::PeopleMask { change: MaskChange::Report, .. }
                 | Command::ShadowOutline { change: OutlineChange::Report, .. }
                 | Command::People(PeopleCmd::Hold { seconds: None })
-        ) && !self.is_cue_playback()
+        ) && !matches!(self, Command::Soft(c) if c.is_report())
+            && !self.is_cue_playback()
             && !self.is_live()
     }
 
@@ -748,6 +768,7 @@ impl Command {
             Command::PeopleMask { projector, change } => apply_people_mask(project, *projector, change),
             Command::ShadowOutline { projector, change } => apply_outline(project, *projector, change),
             Command::AlignCamera { projector, camera, step } => apply_align(project, *projector, camera, step),
+            Command::Soft(cmd) => apply_soft(cmd, project),
             _ => self.apply_to_surface(project),
         }
     }

@@ -10,6 +10,7 @@ pub mod image;
 pub mod server;
 pub mod tools;
 pub mod tools_mask;
+pub mod tools_soft;
 
 use std::path::PathBuf;
 

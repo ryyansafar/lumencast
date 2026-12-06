@@ -119,9 +119,11 @@ impl App {
             .default_width(2.0 * TILE_W + 40.0)
             .default_height(560.0)
             .show(ctx, |ui| {
-                self.cameras_toolbar(ui);
-                ui.add_space(GAP_4);
+                // The toolbar scrolls with the tiles: with the phone camera card open it is tall,
+                // and a fixed toolbar left the tiles a sliver of the window.
                 egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+                    self.cameras_toolbar(ui);
+                    ui.add_space(GAP_4);
                     if keys.is_empty() {
                         ui.label(
                             RichText::new(

@@ -8,6 +8,7 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use crate::scene::{QuickPlacement, DEFAULT_WALL_WIDTH};
+use crate::soft_edge::SoftEdges;
 pub use crate::source::{React, ReactTarget, Source, SourceKind};
 
 pub const COORD_MIN: f32 = -0.5;
@@ -108,6 +109,10 @@ pub struct Surface {
     /// never set it) have none, and it is not written while it is zero.
     #[serde(default, skip_serializing_if = "MaskEdge::is_sharp")]
     pub mask_edge: MaskEdge,
+    /// The content fades to black towards the outline (no visible border). Older files have
+    /// none (off), and it is not written while it is off with the default settings.
+    #[serde(default, skip_serializing_if = "SoftEdges::is_default")]
+    pub soft_edges: SoftEdges,
 }
 
 /// Feather 0..100 projector pixels (how soft a mask's edge is).

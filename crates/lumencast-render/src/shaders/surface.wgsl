@@ -1,13 +1,19 @@
 // Draws one surface onto the projector output. Geometry is the surface outline triangulated
 // in output space; each fragment maps back into the surface's content texture through a 3x3
 // matrix (an inverse homography for quads, a bounding-box mapping for drawn shapes), so quads
-// are perspective-correct by construction.
+// are perspective-correct by construction. Soft edges (soft_edge.wgsl, appended) fade the opacity
+// towards the outline.
 
 struct SurfaceU {
     // Upper-left 3x3 = output uv -> homogeneous content uv.
     inv_h: mat4x4<f32>,
     // x = opacity, y = brightness (React to movement), z = 1 to mirror the content left to right
     params: vec4<f32>,
+    // Soft edges, see soft_edge.wgsl.
+    soft: vec4<f32>,
+    scale: vec4<f32>,
+    edges: array<vec4<f32>, 256>,
+    corners: array<vec4<f32>, 512>,
 };
 
 @group(0) @binding(0) var<uniform> u: SurfaceU;
@@ -35,5 +41,5 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     if any(c < vec2<f32>(-0.001)) || any(c > vec2<f32>(1.001)) { discard; }
     if u.params.z > 0.5 { c.x = 1.0 - c.x; }
     let rgb = textureSampleLevel(content, samp, clamp(c, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
-    return vec4<f32>(rgb * u.params.y, u.params.x);
+    return vec4<f32>(rgb * u.params.y, u.params.x * soft_level(in.uv));
 }

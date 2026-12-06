@@ -44,6 +44,8 @@ pub(crate) struct CrossfadeUniform {
     pub a: [f32; 4],
     pub b: [f32; 4],
     pub mix: [f32; 4],
+    /// The surface's soft edges (`shaders/soft_edge.wgsl`).
+    pub soft: crate::soft_edge::SoftUniform,
 }
 
 /// The crossfade pipeline: uniform, two textures and a sampler.
@@ -86,7 +88,7 @@ impl CrossfadePass {
         ];
         let layout = device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("crossfade"), entries: &entries });
-        let module = device.create_shader_module(wgpu::include_wgsl!("shaders/crossfade.wgsl"));
+        let module = crate::soft_edge::shader_module(device, "crossfade", include_str!("shaders/crossfade.wgsl"));
         let pipeline = gpu::pipeline(
             device,
             PipelineDesc {

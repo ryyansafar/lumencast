@@ -79,6 +79,7 @@ mod shadow_outline_live;
 mod shadow_outline_ui;
 mod shortcuts;
 mod show_view;
+mod soft_edges_ui;
 mod source_ui;
 mod space_panel;
 mod space_ui;
@@ -129,6 +130,8 @@ mod ui_selection;
 mod ui_shadow_outline;
 #[cfg(test)]
 mod ui_snapshots;
+#[cfg(test)]
+mod ui_soft_edges;
 #[cfg(test)]
 mod ui_space;
 #[cfg(test)]

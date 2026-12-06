@@ -1,6 +1,7 @@
 //! The People block of a projector's output popover: the camera's alignment with this
 //! projector ("Align webcam to projector…", used by the people mask and by every people effect
-//! placed "Aligned to projector") and the "Don't light people" mask's settings.
+//! placed "Aligned to projector"), the "Don't light people" mask's settings and the shadow
+//! outline (`shadow_outline_ui`).
 
 use eframe::egui::{self, RichText};
 use lumencast_core::people_mask::{MaskMode, PeopleMask, FEATHER_RANGE, GROW_RANGE};
@@ -15,9 +16,9 @@ impl App {
     pub(crate) fn people_mask_block(&mut self, ui: &mut egui::Ui, id: u32) {
         widgets::overline(ui, "People");
         let settings = self.st.project.people.mask(id).cloned().unwrap_or_else(|| PeopleMask::new(id));
-        // The mapping in use right now (it knows the simulation's stand-in camera), else what
-        // the project knows.
-        let live = self.pmask.masks.get(&id).filter(|_| settings.enabled);
+        // The mapping in use right now (it knows the simulation's stand-in camera; the mask or
+        // the outline is on), else what the project knows.
+        let live = self.pmask.masks.get(&id).filter(|_| self.st.project.people.watches_shadows(id));
         let text = match live.and_then(|l| Some((l.camera_label.clone(), l.mapping.as_ref()?.source.describe()))) {
             Some((cam, how)) => format!("{cam}: {how}"),
             None => match lumencast_core::mapping_note(&self.st.project, id, settings.camera.as_deref()) {
@@ -51,6 +52,7 @@ impl App {
             self.st.checkpoint_gesture(ui.input(|i| i.pointer.any_down()));
             *self.st.project.people.mask_mut(id) = m;
         }
+        self.shadow_outline_block(ui, id);
         let drawable = self.st.project.projector(id).is_some_and(|p| {
             p.surfaces.iter().any(|s| matches!(s.source.kind, lumencast_core::SourceKind::Drawing(_)))
         });
@@ -101,7 +103,7 @@ impl App {
         ui.checkbox(&mut self.pmask.preview, "Show mask")
             .on_hover_text("Tints the mask over the editor's picture and the Cameras panel (never on the projector)");
         let line = match self.pmask.masks.get(&id) {
-            Some(live) => live.warning(id).unwrap_or_else(|| live.status(id, std::time::Instant::now())),
+            Some(live) => live.warning(id).unwrap_or_else(|| live.mask_status(id, std::time::Instant::now())),
             None => "Starting…".into(),
         };
         ui.label(RichText::new(line).font(caption()).color(TEXT_2));

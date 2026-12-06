@@ -202,3 +202,24 @@ fn someone_walking_up_to_the_lens_stays_masked() {
     q.update(0.1, Some(&mask(w, h, 2, move |x, _| x < w * 3 / 4)), zero);
     assert_eq!(q.frame().health, MaskHealth::TooMuch);
 }
+
+#[test]
+fn the_field_holds_the_distance_from_the_body_and_motion_the_edge_speed() {
+    let mut p = MaskProcessor::new();
+    let (w, h) = MaskProcessor::grid_for(320, 180);
+    let body = |x0: u32, c: u64| mask(w, h, c, move |x, _| (x0..x0 + 10).contains(&x));
+    let f = p.update(0.0, Some(&body(100, 1)), PARAMS).clone();
+    let field = |f: &MaskFrame, x: u32| field_cells(f.field.alpha[((h / 2) * w + x) as usize]);
+    assert_eq!((f.field.width, f.field.height), (w, h));
+    assert_eq!(field(&f, 105), 0.0, "inside the body");
+    assert!((field(&f, 115) - 6.0).abs() < 0.2, "6 cells right of the body: {}", field(&f, 115));
+    assert!((field(&f, 96) - 4.0).abs() < 0.2, "4 cells left of it: {}", field(&f, 96));
+    assert_eq!(field(&f, 300), FIELD_RANGE_CELLS, "far away: the top of the range");
+    assert_eq!(f.motion, 0.0, "the first mask has no motion");
+    // Moving right 2 cells per frame at 30 fps: 60 cells per second.
+    let mut f = f;
+    for i in 1..6u32 {
+        f = p.update(f64::from(i) / 30.0, Some(&body(100 + 2 * i, u64::from(i) + 1)), PARAMS).clone();
+    }
+    assert!((40.0..80.0).contains(&f.motion), "edge speed {} cells/s", f.motion);
+}

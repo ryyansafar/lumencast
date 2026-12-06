@@ -28,6 +28,9 @@ pub struct Project {
     /// Cameras watching people, their tracking settings, sensors and the people simulation.
     #[serde(default, skip_serializing_if = "crate::people_setup::PeopleSetup::is_default")]
     pub people: crate::people_setup::PeopleSetup,
+    /// People events sent to music software over OSC and MIDI. Older files have none.
+    #[serde(default, skip_serializing_if = "crate::people_events::EventsConfig::is_default")]
+    pub events: crate::people_events::EventsConfig,
     /// Next projector id (P1, P2, ...). Projectors and surfaces are numbered separately. Older
     /// files without these fields get them from the ids already in use when they are loaded.
     #[serde(default)]
@@ -182,6 +185,7 @@ impl Default for Project {
             projectors: Vec::new(),
             room: RoomConfig::default(),
             people: Default::default(),
+            events: Default::default(),
             next_projector_id: 1,
             next_surface_id: 1,
             space: Default::default(),
@@ -222,12 +226,17 @@ impl Project {
         }
     }
 
-    /// Takes every projector's people mask on/off switch from `other` (they may be switched
-    /// during the locked show; nothing else may change there).
+    /// Takes every projector's people mask and shadow outline on/off switches from `other` (they
+    /// may be switched during the locked show; nothing else may change there).
     pub fn keep_people_mask_switches_from(&mut self, other: &Project) {
         for m in &other.people.masks {
             if self.people.mask(m.projector).is_none_or(|mine| mine.enabled != m.enabled) {
                 self.people.mask_mut(m.projector).enabled = m.enabled;
+            }
+        }
+        for o in &other.people.outlines {
+            if self.people.outline(o.projector).is_none_or(|mine| mine.enabled != o.enabled) {
+                self.people.outline_mut(o.projector).enabled = o.enabled;
             }
         }
     }
@@ -420,6 +429,8 @@ impl Project {
             b.check().map_err(CoreError::Invalid)?;
         }
         self.people.check().map_err(CoreError::Invalid)?;
+        let projector_ids: Vec<u32> = self.projectors.iter().map(|p| p.id).collect();
+        self.events.check(&projector_ids).map_err(CoreError::Invalid)?;
         self.cues.validate().map_err(CoreError::Invalid)
     }
 
@@ -429,7 +440,14 @@ impl Project {
     pub fn cameras_in_use(&self) -> Vec<Option<String>> {
         let mut out: Vec<Option<String>> = Vec::new();
         let tracked = self.people.cameras.iter().filter(|c| c.tracking).map(|c| c.camera.as_deref());
-        let masks = self.people.masks.iter().filter(|m| m.enabled).map(|m| m.camera.as_deref());
+        let people = &self.people;
+        let masks = people
+            .masks
+            .iter()
+            .map(|m| (m.projector, m.camera.as_deref()))
+            .chain(people.outlines.iter().filter(|o| people.mask(o.projector).is_none()).map(|o| (o.projector, None)))
+            .filter(|(id, _)| people.watches_shadows(*id))
+            .map(|(_, cam)| cam);
         for cam in self.surfaces().filter_map(Surface::camera).chain(tracked).chain(masks) {
             if !crate::people_setup::is_hub_camera(cam) {
                 continue;

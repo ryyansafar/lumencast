@@ -18,6 +18,7 @@ use crate::convert::{self, SUPPORTED};
 use crate::motion::{thumbnail, MotionMeter};
 use crate::network::{self, CameraSpec, NetOptions};
 use crate::permission::{permission, Permission};
+use crate::phone;
 use crate::{list_devices, DeviceInfo, Frame, Status};
 
 /// Wait between attempts to open (or reopen) a camera.
@@ -52,7 +53,7 @@ pub(crate) fn with_pool<T>(f: impl FnOnce() -> T) -> T {
 /// What a camera's threads share with its [`Camera`] handle (local and network cameras alike).
 #[derive(Default)]
 pub(crate) struct Shared {
-    status: Mutex<Status>,
+    pub(crate) status: Mutex<Status>,
     frame: Mutex<Option<Arc<Frame>>>,
     meter: Mutex<MotionMeter>,
     pub(crate) name: Mutex<String>,
@@ -136,7 +137,8 @@ impl Camera {
         Camera::open(CameraSpec::from_wanted(device.as_deref()))
     }
 
-    /// Starts a local or network camera. Returns at once.
+    /// Starts a local, network or phone camera. Returns at once. Network and phone cameras
+    /// need no camera permission.
     pub fn open(spec: CameraSpec) -> Camera {
         match spec {
             CameraSpec::Local(device) => {
@@ -145,6 +147,9 @@ impl Camera {
                 })
             }
             CameraSpec::Url(url) => Camera::open_url(&url, NetOptions::default()),
+            CameraSpec::Phone(name) => Camera::spawn(Some(phone::phone_key(&name)), format!("Phone: {name}"), {
+                move |s, st, _| phone::supervise(s, st, &name)
+            }),
         }
     }
 

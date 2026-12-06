@@ -205,9 +205,23 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                stroke; cursor = a ring where each hand points
   clear <surface>              wipe a Drawable wall (live)
   people                       list the people the cameras see (live)
+  phone-camera [on|off]        the phone camera page: phones send their camera to
+                               Lumencast over Wi-Fi (live; alone: its address,
+                               PIN and the phones sending)
   learn-background [camera]    learn the empty room now (live)
   tracking [camera] on|off     follow people in that camera's picture
   pose [camera] on|off         body keypoints (heads, hands, feet) for that camera
+  events on|off                send people events to music software (OSC and MIDI)
+  events osc <host> <port>     where OSC events go (default 127.0.0.1 9000)
+  events midi <port>|virtual|off
+                               where MIDI notes go; virtual is the 'Lumencast' port
+  events channel <1..16>       the MIDI channel music events use
+  events test                  send one of every message (live)
+  zone add <name> floor x0 z0 x1 z1
+                               an event zone on the floor, in room metres
+  zone add <name> projector <P> x0 y0 x1 y1
+                               an event zone in a projector image (0..1)
+  zone remove <name>           delete an event zone
   simulate on|off [1..6] [motion]
                                simulated people in the 3D room, seen by virtual
                                cameras (mixed, walk, stand, wave, touch, crouch,
@@ -259,6 +273,17 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                the camera that sees them, how far past the body the
                                mask reaches and its soft edge (projector pixels at
                                1080 lines), black or dimmed to a level
+  shadow-outline <projector> on|off
+                               draw around the shadows people cast on this
+                               projector's wall, outside their bodies (on/off also
+                               works in Show; uses the people mask's camera and
+                               Grow, with or without the mask on)
+  shadow-outline <projector> style glow|neon|contours|sparks|echo |
+              color cycle|content|<r> <g> <b> | thickness <1..80> |
+              strength <0..1> | speed <0..4> | fill on|off
+                               how it looks, its colour (cycling, from the picture
+                               or fixed), line width in projector pixels at 1080
+                               lines, and whether the shadow is filled with colour
   align-camera <projector> <camera> start|solve|clear
                                map a camera's picture onto a projector's image: start
                                projects dots one at a time and finds them (running

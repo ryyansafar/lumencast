@@ -25,6 +25,7 @@ pub mod scan;
 pub mod scan_fixture;
 mod scan_gpu;
 pub mod scene;
+pub mod shadow_outline;
 pub mod snapshot;
 pub mod soft_edge;
 pub mod trompe;

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Contents: [Camera prompt never appears](#the-camera-prompt-never-appears) · [No camera found](#no-camera-found) · [Projector shows the menu bar](#the-projector-shows-the-menu-bar-or-dock) · [Wrong screen](#output-on-the-wrong-screen) · [AirPlay lag](#airplay-is-laggy) · [Blank preview window](#a-preview-window-is-blank) · [Name changed](#the-projector-name-changed) · [Port busy](#port-7878-is-busy) · [Menu bar](#the-menu-bar-is-missing-or-an-item-is-greyed-out) · [Other](#other-things-people-hit)
+Contents: [Camera prompt never appears](#the-camera-prompt-never-appears) · [No camera found](#no-camera-found) · [Projector shows the menu bar](#the-projector-shows-the-menu-bar-or-dock) · [Wrong screen](#output-on-the-wrong-screen) · [AirPlay lag](#airplay-is-laggy) · [Blank preview window](#a-preview-window-is-blank) · [Name changed](#the-projector-name-changed) · [Port busy](#port-7878-is-busy) · [Menu bar](#the-menu-bar-is-missing-or-an-item-is-greyed-out) · [Phone camera](#the-phone-camera-does-not-connect) · [Other](#other-things-people-hit)
 
 ## The camera prompt never appears
 
@@ -104,6 +104,10 @@ To check that commands, remotes and the outputs keep running with the editor in 
 - **"Pose model: pose model 'rtmo-s-640.onnx' not found".** Run `scripts/fetch-models.sh` once, or use a printed tag or Capture instead.
 
 See [Calibration](13-calibration.md).
+
+## The phone camera does not connect
+
+The phone and the computer must be on the same network, and venue Wi-Fi often keeps devices apart: use the phone's hotspot. Open the `https://` address in Chrome and tap **Advanced → Proceed** on the certificate warning. More fixes: [Use your phone as a camera](18-phone-camera.md#troubleshooting).
 
 ## Other things people hit
 

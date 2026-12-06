@@ -189,6 +189,8 @@ pub struct App {
     pub(crate) cameras: Cameras,
     /// People for the people effects: the cameras' workers, the simulation, the room.
     pub(crate) people: crate::people::PeopleHub,
+    /// People events sent to music software over OSC and MIDI.
+    pub(crate) events_out: crate::events_out::EventsOut,
     /// The projector image on screen this frame (Map view), for dropping files on surfaces.
     pub(crate) raster: Option<egui::Rect>,
     pub(crate) prefs: Prefs,
@@ -262,6 +264,7 @@ impl App {
             control: None,
             cameras: Cameras::default(),
             people: Default::default(),
+            events_out: Default::default(),
             raster: None,
             prefs,
             data_dir: launch.data_dir,
@@ -304,6 +307,7 @@ impl App {
         let sensors = self.remote.sensor_people();
         self.people.root = self.st.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
         let frame = self.people.update(&project, |k| cameras.picture(k), sensors, self.st.locked());
+        self.events_out.tick(&project, frame, now);
         for s in project.surfaces().filter(|s| !s.is_mask()) {
             let Some(react) = s.active_react().filter(|r| r.input != lumencast_core::ReactInput::Movement) else {
                 continue;
@@ -311,7 +315,9 @@ impl App {
             let camera = s.camera().flatten();
             live.movement.insert(s.id, crate::people::people_level(frame, react.input, camera, react.sensitivity));
         }
-        self.engine.people_masks = self.pmask.update(&project, frame, now);
+        let layers = self.pmask.update(&project, frame, now);
+        self.engine.people_masks = layers.masks;
+        self.engine.shadow_outlines = layers.outlines;
         live.people = frame.clone();
         self.engine.live = live;
         for m in self.pmask.masks.values_mut() {

@@ -46,6 +46,8 @@ pub const COVERAGE_HARD_CAP: f32 = 0.9;
 pub const COVERAGE_RESUME: f32 = 0.5;
 /// The leading edge is pushed at most this far ahead, in grid cells.
 const MAX_LEAD_CELLS: f32 = 24.0;
+/// [`MaskFrame::field`] holds distances up to this many grid cells (255 = this far or more).
+pub const FIELD_RANGE_CELLS: f32 = 64.0;
 const ON: f32 = 0.5;
 const STAY_ON: f32 = 0.25;
 
@@ -96,6 +98,11 @@ pub struct MaskFrame {
     pub coverage: f32,
     /// How far the leading edge is pushed now, in grid cells.
     pub lead_cells: f32,
+    /// How far every cell is from the held body (before Grow), in grid cells, as 0..255 for
+    /// 0..[`FIELD_RANGE_CELLS`]: the distance field the shadow outline is drawn from.
+    pub field: Mask,
+    /// How fast the body's edge moves, grid cells per second (0 when it stands still).
+    pub motion: f32,
 }
 
 /// One projector's mask processing state.
@@ -191,6 +198,7 @@ impl MaskProcessor {
             alpha.iter().enumerate().map(|(i, a)| *a >= ON || (!first && prev[i] && *a >= STAY_ON)).collect();
         // Where the body arrived since the last mask, and how fast its edge moves.
         let mut lead_cells = 0.0;
+        let mut motion = 0.0;
         let mut core = on.clone();
         if let (false, Some(t0)) = (first, self.last_new) {
             let arrived: Vec<bool> = on.iter().zip(&prev).map(|(a, b)| *a && !*b).collect();
@@ -199,7 +207,8 @@ impl MaskProcessor {
             let dt = (now - t0).clamp(1.0 / 120.0, 0.5) as f32;
             if count > 0 {
                 let step = count as f32 / edge as f32;
-                lead_cells = (step / dt * LATENCY_S).min(MAX_LEAD_CELLS);
+                motion = step / dt;
+                lead_cells = (motion * LATENCY_S).min(MAX_LEAD_CELLS);
                 if lead_cells >= 0.5 {
                     let d = distance(&arrived, w, h);
                     for (c, d) in core.iter_mut().zip(&d) {
@@ -243,6 +252,9 @@ impl MaskProcessor {
         let covered = out.iter().zip(&inside).filter(|(a, i)| **i && **a >= 128).count();
         self.counter += 1;
         self.out.mask = Mask { width: size.0, height: size.1, alpha: Arc::new(out), counter: self.counter };
+        self.out.field =
+            Mask { width: size.0, height: size.1, alpha: Arc::new(encode_field(&d)), counter: self.counter };
+        self.out.motion = motion;
         let coverage = covered as f32 / cells as f32;
         self.out.coverage = coverage;
         self.out.lead_cells = lead_cells;
@@ -259,6 +271,16 @@ impl MaskProcessor {
             self.recent.pop_front();
         }
     }
+}
+
+/// Distances in cells as 0..255 for 0..[`FIELD_RANGE_CELLS`].
+fn encode_field(d: &[f32]) -> Vec<u8> {
+    d.iter().map(|d| (d.min(FIELD_RANGE_CELLS) / FIELD_RANGE_CELLS * 255.0).round() as u8).collect()
+}
+
+/// A [`MaskFrame::field`] value back in grid cells.
+pub fn field_cells(v: u8) -> f32 {
+    f32::from(v) / 255.0 * FIELD_RANGE_CELLS
 }
 
 /// `m` averaged down (or sampled up) to `size`, 0..1.

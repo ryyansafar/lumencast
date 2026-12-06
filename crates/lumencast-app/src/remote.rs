@@ -142,6 +142,8 @@ pub struct Remote {
     pub refused: Option<String>,
     /// The project listens for sensors (people from radars, phones and tools) on the bus.
     pub people_sensors: bool,
+    /// Phones used as cameras (`phone_camera_live.rs`).
+    pub phone_camera: crate::phone_camera_live::PhoneCamera,
 }
 
 impl Remote {

@@ -14,6 +14,7 @@ use crate::theme::*;
 impl App {
     /// The window's contents; false closes it.
     pub(crate) fn camera_align_window(&mut self, ui: &mut egui::Ui, w: &mut CameraAlign) -> bool {
+        self.align_camera_picker(ui, w);
         let cam = crate::cameras_panel::camera_label(&w.camera);
         let intro = match w.mode {
             AlignMode::Touch => format!(
@@ -120,6 +121,38 @@ impl App {
             }
         });
         keep
+    }
+
+    /// Which camera aligns: the webcam, a phone camera, a network camera... Changing it starts
+    /// the same kind of alignment again with the new camera.
+    fn align_camera_picker(&mut self, ui: &mut egui::Ui, w: &mut CameraAlign) {
+        let choices = self.drawing_camera_choices();
+        let mut pick = w.camera.clone();
+        ui.add_enabled_ui(!w.running, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Camera").color(TEXT_2));
+                egui::ComboBox::from_id_salt(("align-camera-pick", w.projector))
+                    .width(220.0)
+                    .selected_text(crate::cameras_panel::camera_label(&pick))
+                    .show_ui(ui, |ui| {
+                        for c in &choices {
+                            ui.selectable_value(&mut pick, c.clone(), crate::cameras_panel::camera_label(c));
+                        }
+                    });
+            });
+        });
+        if pick == w.camera {
+            return;
+        }
+        let touch = w.touch.as_ref().map(|t| t.align.targets.len());
+        let saved = self.st.project.space.alignment(w.projector, pick.as_deref()).and_then(|a| a.matrix());
+        let mut fresh = CameraAlign::new(w.projector, pick);
+        match (w.mode, touch) {
+            (AlignMode::Touch, Some(count)) => fresh.start_touch(count, saved),
+            (AlignMode::Clicks, _) => fresh.start_clicks(),
+            _ => {}
+        }
+        *w = fresh;
     }
 
     /// The camera picture, turned as tracking sees it; returns a click there.

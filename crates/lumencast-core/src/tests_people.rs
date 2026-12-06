@@ -38,6 +38,9 @@ fn live_commands_never_mutate_and_need_an_editor() {
     let mut p = Project::default();
     for line in [
         "people",
+        "phone-camera",
+        "phone-camera on",
+        "phone-camera off",
         "learn-background",
         "learn-background FaceTime HD Camera",
         "clear 1",
@@ -50,6 +53,8 @@ fn live_commands_never_mutate_and_need_an_editor() {
         assert!(c.is_live() && !c.mutates(), "{line}");
         assert_eq!(c.apply(&mut p), Err(CoreError::Invalid(NEEDS_EDITOR.into())), "{line}");
     }
+    assert_eq!(Command::parse("phone-camera ON").unwrap(), Command::People(PeopleCmd::PhoneCamera { on: Some(true) }));
+    assert!(Command::parse("phone-camera maybe").is_err());
     assert_eq!(
         Command::parse("learn-background Desk cam").unwrap(),
         Command::People(PeopleCmd::LearnBackground { camera: Some("Desk cam".into()) })

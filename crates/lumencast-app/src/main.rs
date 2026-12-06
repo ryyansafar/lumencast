@@ -30,6 +30,8 @@ mod draw_camera_ui;
 mod dropfiles;
 mod edit;
 mod edit_shape;
+mod events_out;
+mod events_ui;
 mod first_run;
 mod guide_fx;
 mod guides;
@@ -56,6 +58,9 @@ mod people_mask_live;
 mod people_mask_ui;
 mod people_ui;
 mod phone;
+mod phone_camera;
+mod phone_camera_live;
+mod phone_cert;
 mod prefs;
 mod project_io;
 mod remote;
@@ -66,6 +71,8 @@ mod room_people;
 mod room_viewer;
 mod scene_ui;
 mod selection;
+mod shadow_outline_live;
+mod shadow_outline_ui;
 mod shortcuts;
 mod show_view;
 mod soft_edges_ui;
@@ -85,6 +92,8 @@ mod video_ui;
 mod widgets;
 mod windows;
 
+#[cfg(test)]
+mod phone_camera_tests;
 #[cfg(test)]
 mod scene_mask_tests;
 #[cfg(test)]
@@ -108,7 +117,11 @@ mod ui_people;
 #[cfg(test)]
 mod ui_people_mask;
 #[cfg(test)]
+mod ui_phone_camera;
+#[cfg(test)]
 mod ui_selection;
+#[cfg(test)]
+mod ui_shadow_outline;
 #[cfg(test)]
 mod ui_snapshots;
 #[cfg(test)]

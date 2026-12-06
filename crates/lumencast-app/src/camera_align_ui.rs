@@ -21,6 +21,11 @@ impl App {
                  follows your hand. A pink ring on the wall shows where it sees your hand once 4 targets \
                  are touched."
             ),
+            AlignMode::Light => format!(
+                "The projector shows black, white, red, green, blue and grey for about 3 seconds, while {cam} \
+                 learns how the projection looks. Keep people out of the projection and the room's light as \
+                 it will be in the show."
+            ),
             _ => format!(
                 "The projector goes black and shows dots one at a time; {cam} finds them. Keep the camera \
                  still, and keep people out of the projection for these few seconds."
@@ -54,6 +59,9 @@ impl App {
         if w.mode == AlignMode::Touch {
             return self.touch_buttons(ui, w);
         }
+        if w.mode == AlignMode::Light {
+            return self.light_buttons(ui, w);
+        }
         let mut keep = true;
         ui.horizontal(|ui| {
             let label = if w.found.is_empty() && !w.running && w.message.is_none() { "Start" } else { "Retry" };
@@ -75,6 +83,49 @@ impl App {
                 keep = false;
             }
         });
+        self.learn_light_button(ui, w);
+        keep
+    }
+
+    /// "Learn how the projection looks", once the camera is aligned.
+    fn learn_light_button(&mut self, ui: &mut egui::Ui, w: &mut CameraAlign) {
+        let aligned =
+            lumencast_core::people_mask::alignment_for(&self.st.project.space, w.projector, w.camera.as_deref())
+                .is_some_and(|a| a.matrix().is_some());
+        let learned = self.projection.model(&self.st.project, w.projector, &w.camera).map(|m| m.describe());
+        let label =
+            if learned.is_some() { "Learn how the projection looks again" } else { "Learn how the projection looks" };
+        let hover = "Shows black, white and colours for about 3 s, so people lit by the projection are still found \
+                     (Ignore the projection, under People)";
+        if ui.add_enabled(aligned && !w.running, egui::Button::new(label)).on_hover_text(hover).clicked() {
+            if let Err(e) = self.start_light_learn(w.projector, w.camera.clone()) {
+                w.message = Some((true, e));
+            } else {
+                w.start_light(self.now);
+            }
+        }
+        if let Some(text) = learned {
+            ui.label(RichText::new(format!("Light: {text}")).font(caption()).color(TEXT_2));
+        }
+    }
+
+    /// Learning the light: learn again, back to the dots, Done.
+    fn light_buttons(&mut self, ui: &mut egui::Ui, w: &mut CameraAlign) -> bool {
+        let mut keep = true;
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!w.running, egui::Button::new("Learn again")).clicked() {
+                w.start_light(self.now);
+            }
+            if ui.add_enabled(!w.running, egui::Button::new("Align again")).clicked() {
+                w.start_dots(self.now);
+            }
+            if ui.button("Done").clicked() {
+                keep = false;
+            }
+        });
+        if let Some(text) = self.projection.model(&self.st.project, w.projector, &w.camera).map(|m| m.describe()) {
+            ui.label(RichText::new(format!("Light: {text}")).font(caption()).color(TEXT_2));
+        }
         keep
     }
 
@@ -172,6 +223,7 @@ impl App {
             AlignMode::Touch => {
                 w.touch.as_ref().map_or_else(Vec::new, |t| t.align.points.iter().map(|p| p.camera).collect())
             }
+            AlignMode::Light => Vec::new(),
         };
         for (i, p) in points.iter().enumerate() {
             let s = at(*p);

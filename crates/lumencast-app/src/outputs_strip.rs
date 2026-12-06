@@ -288,7 +288,7 @@ impl App {
             outputs: self.st.project.projectors.iter().filter_map(|p| self.output_note(p)).collect(),
             untitled: self.st.path.is_none(),
             dirty: self.st.dirty,
-            people_masks: self.pmask.warnings(),
+            people_masks: self.pmask.warnings().into_iter().chain(self.projection.warnings()).collect(),
             events_out: self.events_out.problem(&self.st.project.events).into_iter().collect(),
         });
         items.extend(self.phone_camera_health().into_iter().map(|text| health::Item {

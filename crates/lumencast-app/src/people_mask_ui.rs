@@ -1,7 +1,8 @@
 //! The People block of a projector's output popover: the camera's alignment with this
 //! projector ("Align webcam to projector…", used by the people mask and by every people effect
-//! placed "Aligned to projector"), the "Don't light people" mask's settings and the shadow
-//! outline (`shadow_outline_ui`).
+//! placed "Aligned to projector"), the "Don't light people" mask's settings, "Ignore the
+//! projection" (people lit by the projection are still found), how long people the camera loses
+//! are held, and the shadow outline (`shadow_outline_ui`).
 
 use eframe::egui::{self, RichText};
 use lumencast_core::people_mask::{MaskMode, PeopleMask, FEATHER_RANGE, GROW_RANGE};
@@ -48,6 +49,14 @@ impl App {
         if m.enabled {
             self.mask_settings(ui, id, &mut m);
         }
+        widgets::switch_row(ui, &mut m.ignore_projection, "Ignore the projection").on_hover_text(
+            "Also finds people the projection lands on (its colours on their bodies hide them from the camera), \
+             from how the projection looks to this camera",
+        );
+        if m.ignore_projection {
+            self.projection_line(ui, id, &m);
+        }
+        self.hold_people_row(ui);
         if m != settings {
             self.st.checkpoint_gesture(ui.input(|i| i.pointer.any_down()));
             *self.st.project.people.mask_mut(id) = m;
@@ -59,6 +68,41 @@ impl App {
         if drawable || self.st.project.people.draw(id).is_some() {
             widgets::hairline(ui, GAP_8);
             self.drawing_camera_block(ui, id, "chip");
+        }
+    }
+
+    /// "Ignore the projection"'s state, and the button that learns the light.
+    fn projection_line(&mut self, ui: &mut egui::Ui, id: u32, m: &PeopleMask) {
+        use crate::projection_live::AwareState;
+        let state = self.projection.state(id);
+        let colour = if state.warning(id).is_some() { WARN } else { TEXT_2 };
+        ui.label(RichText::new(state.line()).font(caption()).color(colour));
+        let aligned = !matches!(state, AwareState::NotAligned | AwareState::Off);
+        let label = if matches!(state, AwareState::NeedsLight) {
+            "Learn how the projection looks…"
+        } else {
+            "Learn the projection again…"
+        };
+        let hover = "The projector shows black, white and colours for about 3 s while the camera learns how the \
+                     projection looks (keep people out of the picture)";
+        let learning = matches!(state, AwareState::Learning);
+        if aligned && ui.add_enabled(!learning, egui::Button::new(label)).on_hover_text(hover).clicked() {
+            match self.start_light_learn(id, m.camera.clone()) {
+                Ok(_) => self.ui.chip_popover = None,
+                Err(e) => self.st.status = e,
+            }
+        }
+    }
+
+    /// "Hold people for": how long someone the camera loses is still covered (every camera).
+    fn hold_people_row(&mut self, ui: &mut egui::Ui) {
+        let (lo, hi) = lumencast_core::people_hold::HOLD_RANGE;
+        let mut hold = self.st.project.people.hold_s;
+        widgets::slider_row(ui, "Hold people for", egui::Slider::new(&mut hold, lo..=hi).suffix(" s"))
+            .on_hover_text("Someone the camera loses for a moment is still covered and followed where they were heading, for this long (every camera)");
+        if hold != self.st.project.people.hold_s {
+            self.st.checkpoint_gesture(ui.input(|i| i.pointer.any_down()));
+            self.st.project.people.hold_s = hold;
         }
     }
 

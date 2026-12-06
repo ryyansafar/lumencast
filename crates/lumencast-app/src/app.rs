@@ -220,6 +220,8 @@ pub struct App {
     pub(crate) space: crate::space_ui::SpaceTools,
     /// "Don't light people" masks at work.
     pub(crate) pmask: crate::people_mask_live::PeopleMaskRuntime,
+    /// "Ignore the projection": projector copies, light models, projection-aware masks.
+    pub(crate) projection: crate::projection_live::ProjectionRuntime,
     /// Cue triggers from OSC, WebSocket, the phone remote and MIDI.
     pub(crate) remote: crate::remote::Remote,
     /// Running with the editor window covered or minimised (`background.rs`).
@@ -285,9 +287,11 @@ impl App {
             pasteboard: (-1, false),
             space: Default::default(),
             pmask: Default::default(),
+            projection: Default::default(),
             remote: Default::default(),
             bg: Default::default(),
         };
+        app.projection.data_dir = app.data_dir.clone();
         app.note_file();
         app.files.recovery = autosave::find_recovery(app.st.path.as_deref(), &app.data_dir);
         if let Some(text) = failed {
@@ -306,7 +310,15 @@ impl App {
         let cameras = &self.cameras;
         let sensors = self.remote.sensor_people();
         self.people.root = self.st.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
-        let frame = self.people.update(&project, |k| cameras.picture(k), sensors, self.st.locked());
+        self.projection.begin_frame(&project);
+        let aware = &mut self.projection;
+        let mut hook = |key: &Option<String>,
+                        pic: &crate::people::Picture,
+                        mirror: bool,
+                        hint: Option<&lumencast_core::people::Mask>| {
+            aware.mask_for(&project, now, key, pic, mirror, hint)
+        };
+        let frame = self.people.update(&project, |k| cameras.picture(k), sensors, self.st.locked(), &mut hook);
         self.events_out.tick(&project, frame, now);
         for s in project.surfaces().filter(|s| !s.is_mask()) {
             let Some(react) = s.active_react().filter(|r| r.input != lumencast_core::ReactInput::Movement) else {
@@ -364,6 +376,7 @@ impl App {
         if let Some(status) = self.engine.render(&self.rs.device, &self.rs.queue, &project, time, with_room) {
             self.room_status = status.unwrap_or_else(|e| format!("Model error: {e}"));
         }
+        self.projection.capture(&self.rs.device, &self.rs.queue, &self.engine, self.now);
         self.stats.render_ms = began.elapsed().as_secs_f32() * 1000.0;
     }
 

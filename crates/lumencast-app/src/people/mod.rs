@@ -5,6 +5,7 @@
 //! see the same person), merged with the sensor bus's people, predicted 80 ms ahead, with a
 //! primary viewer. The result is a [`PeopleFrame`] handed to the renderer every frame.
 
+mod fusion;
 pub mod record;
 mod workers;
 
@@ -16,6 +17,7 @@ use glam::{Vec2, Vec3};
 use lumencast_core::people::{
     fuse, CameraPeople, Keypoint, Mask, Observation, PeopleFrame, Person2D, RoomPerson, KEYPOINTS,
 };
+use lumencast_core::people_fusion::ProjectionMask;
 use lumencast_core::people_setup::{is_hub_camera, CameraSetup, VIDEO_CAMERA, VIRTUAL_CAMERA};
 use lumencast_core::people_sim::{render_picture, virtual_view, Crowd};
 use lumencast_core::space::CameraCalibration;
@@ -25,6 +27,11 @@ use lumencast_video::{VideoOptions, VideoPlayer};
 
 pub use record::Recorder;
 pub use workers::CameraWorkers;
+
+/// "Ignore the projection" for one camera's new picture: the camera key, the picture, the
+/// camera's Mirror and the last fused person mask (kept out of the wall's fits). Returns the
+/// projection-aware mask while it is healthy.
+pub type ProjectionHook<'a> = dyn FnMut(&Option<String>, &Picture, bool, Option<&Mask>) -> Option<ProjectionMask> + 'a;
 
 /// A camera picture for the Cameras panel's thumbnails and for the workers.
 #[derive(Clone)]
@@ -47,6 +54,8 @@ const SIM_PICTURE: (u32, u32) = (320, 180);
 /// The people pipeline of the editor.
 pub struct PeopleHub {
     workers: HashMap<Option<String>, CameraWorkers>,
+    /// Fusion and held people per camera.
+    states: HashMap<Option<String>, fusion::CameraState>,
     videos: HashMap<String, VideoCamera>,
     merger: PeopleMerger,
     pictures: HashMap<Option<String>, Picture>,
@@ -72,6 +81,7 @@ impl Default for PeopleHub {
     fn default() -> Self {
         Self {
             workers: HashMap::new(),
+            states: HashMap::new(),
             videos: HashMap::new(),
             merger: PeopleMerger::new(MergerConfig::default()),
             pictures: HashMap::new(),
@@ -205,16 +215,24 @@ impl PeopleHub {
         }
     }
 
+    /// People held right now (the camera lost them a moment ago), over every camera.
+    pub fn held(&self) -> usize {
+        self.states.values().map(|s| s.hold.held(self.frame.time)).sum()
+    }
+
     /// One frame: reads every people camera (`hub_frame` gives a hub camera's newest picture),
     /// runs the workers and the simulation and builds the [`PeopleFrame`]. `show_locked`: the
-    /// locked Show view, where the simulation only runs when explicitly allowed.
+    /// locked Show view, where the simulation only runs when explicitly allowed. `projection`
+    /// gives a camera's projection-aware mask ("Ignore the projection").
     pub fn update(
         &mut self,
         project: &Project,
         hub_frame: impl Fn(Option<&str>) -> Option<Picture>,
         sensors: Vec<lumencast_sensors::PeopleFrame>,
         show_locked: bool,
+        projection: &mut ProjectionHook,
     ) -> &PeopleFrame {
+        self.sync_linger(project.people.hold_s);
         let time = self.frozen_time.unwrap_or_else(|| self.started.elapsed().as_secs_f64());
         let sim = &project.people.sim;
         let simulating = sim.enabled && (!show_locked || sim.allow_in_show);
@@ -289,6 +307,7 @@ impl PeopleHub {
             .cloned()
             .collect();
         self.workers.retain(|k, _| worker_keys.contains(k));
+        self.states.retain(|k, _| worker_keys.contains(k));
         let mut cameras: Vec<CameraPeople> = Vec::new();
         for key in &worker_keys {
             let setup = project.people.camera(key.as_deref());
@@ -300,7 +319,11 @@ impl PeopleHub {
                 workers.feed(p.width, p.height, &p.rgba, p.counter, Instant::now());
             }
             let aspect = pictures.get(key).map_or(16.0 / 9.0, |p| p.width as f32 / p.height.max(1) as f32);
-            let mut view = camera_people(key.clone(), label, aspect, workers, &setup);
+            let hint = self.frame.cameras.iter().find(|c| c.key == *key).and_then(|c| c.mask.as_ref());
+            let aware = pictures.get(key).and_then(|p| projection(key, p, setup.mirror, hint));
+            let state = self.states.entry(key.clone()).or_default();
+            let view = camera_people(key.clone(), label, aspect, workers, &setup, state, aware.as_ref());
+            let mut view = state.hold(time, view, project.people.hold_s);
             if let Some(real) = sim_views.iter().find(|v| v.key == *key) {
                 view.simulated = true;
                 view.calibration = real.calibration.clone();
@@ -328,6 +351,15 @@ impl PeopleHub {
         let default_camera = default_alias;
         self.frame = PeopleFrame { time, cameras, room, primary_viewer: self.merger.primary_id(), default_camera };
         &self.frame
+    }
+
+    /// Room people the sensors and cameras lose are kept at least as long as camera people.
+    fn sync_linger(&mut self, hold_s: f32) {
+        let linger = hold_s.max(MergerConfig::default().linger);
+        if (self.merger.config().linger - linger).abs() > 1e-4 {
+            let cfg = MergerConfig { linger, ..self.merger.config().clone() };
+            self.merger.set_config(cfg);
+        }
     }
 
     fn video_picture(&mut self, key: &str, path: &str, project: &Project) -> Option<Picture> {
@@ -402,13 +434,16 @@ impl PeopleHub {
     }
 }
 
-/// What one camera's workers see now.
+/// What one camera's workers see now, with its person mask fused (`aware`: the
+/// projection-aware mask while it is healthy).
 fn camera_people(
     key: Option<String>,
     label: String,
     aspect: f32,
     w: &CameraWorkers,
     setup: &CameraSetup,
+    state: &mut fusion::CameraState,
+    aware: Option<&ProjectionMask>,
 ) -> CameraPeople {
     let blobs = w.people();
     let poses = w.poses();
@@ -416,31 +451,32 @@ fn camera_people(
         Some(r) if !r.people.is_empty() => r.people.iter().map(person_from_pose).collect(),
         _ => blobs.as_ref().map(|b| b.people.iter().map(person_from_blob).collect()).unwrap_or_default(),
     };
-    let seg = w.segmentation();
-    let (mut mask, fallback) = match (&seg, &blobs) {
-        (Some(s), _) => (
-            Some(Mask {
-                width: s.mask.width,
-                height: s.mask.height,
-                alpha: Arc::new(s.mask.alpha.clone()),
-                counter: s.frame,
-            }),
-            false,
-        ),
-        (None, Some(b)) if !b.mask.soft.is_empty() => (
-            Some(Mask {
+    // Masks go on in the picture the camera is calibrated in.
+    let seg = w.segmentation().map(|s| {
+        let m = Mask {
+            width: s.mask.width,
+            height: s.mask.height,
+            alpha: Arc::new(s.mask.alpha.clone()),
+            counter: s.frame,
+        };
+        setup.tracking_mask(m)
+    });
+    let tracker = match (&seg, &blobs) {
+        (None, Some(b)) if !b.mask.soft.is_empty() => {
+            let m = Mask {
                 width: b.mask.width,
                 height: b.mask.height,
                 alpha: Arc::new(b.mask.soft.clone()),
                 counter: b.frame,
-            }),
-            true,
-        ),
-        _ => (None, false),
+            };
+            Some(setup.tracking_mask(m))
+        }
+        _ => None,
     };
-    // People and masks go on in the picture the camera is calibrated in.
+    let fused = state.fuse(&fusion::WorkerMasks { seg, tracker }, aware);
+    let (mask, fallback) = fused.map_or((None, false), |(m, f)| (Some(m), f));
+    // People go on in the picture the camera is calibrated in.
     people = people.into_iter().map(|p| setup.tracking_person(p)).collect();
-    mask = mask.map(|m| setup.tracking_mask(m));
     CameraPeople {
         key,
         label,

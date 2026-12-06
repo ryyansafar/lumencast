@@ -386,6 +386,12 @@ impl App {
             if self.st.project.projector(pid).is_some_and(|p| !p.blackout) {
                 self.engine.guides.insert(pid, lumencast_render::guides::GuideSet { guides, scale });
             }
+            if matches!(&self.space.tool, Some(SpaceTool::CameraAlign(w)) if w.blacks_out_others()) {
+                for p in self.st.project.projectors.iter().filter(|p| p.id != pid) {
+                    let black = vec![crate::camera_align::full_fill([0, 0, 0, 255])];
+                    self.engine.guides.insert(p.id, lumencast_render::guides::GuideSet { guides: black, scale });
+                }
+            }
         }
         let Some(marker) = self.space.check_marker else { return };
         for p in self.st.project.projectors.iter().filter(|p| !p.blackout) {

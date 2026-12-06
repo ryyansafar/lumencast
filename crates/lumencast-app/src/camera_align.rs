@@ -35,6 +35,14 @@ pub fn dot_layout() -> Vec<Vec2> {
     out
 }
 
+/// A fill over the whole projector image.
+pub fn full_fill(color: [u8; 4]) -> Guide {
+    Guide::Fill {
+        points: vec![Vec2::new(-0.01, -0.01), Vec2::new(1.01, -0.01), Vec2::ONE * 1.01, Vec2::new(-0.01, 1.01)],
+        color,
+    }
+}
+
 /// The four targets of Click 4 corners.
 pub const CORNERS: [Vec2; 4] = [Vec2::new(0.1, 0.1), Vec2::new(0.9, 0.1), Vec2::new(0.9, 0.9), Vec2::new(0.1, 0.9)];
 
@@ -43,6 +51,8 @@ pub enum AlignMode {
     Dots,
     Clicks,
     Touch,
+    /// Learn how the projection looks (`camera_light`).
+    Light,
 }
 
 /// The alignment in progress.
@@ -65,6 +75,8 @@ pub struct CameraAlign {
     pub clicks: Vec<Vec2>,
     /// Touch the dots, while that mode runs.
     pub touch: Option<crate::camera_touch::TouchMode>,
+    /// Learning the light, while it runs.
+    pub light: Option<crate::camera_light::LightLearn>,
     /// Each point's error after the last solve, projector pixels.
     pub errors: Vec<f32>,
     /// The result or the problem: (is a problem, text).
@@ -88,6 +100,7 @@ impl CameraAlign {
             found: Vec::new(),
             clicks: Vec::new(),
             touch: None,
+            light: None,
             errors: Vec::new(),
             message: None,
             texture: None,
@@ -97,6 +110,7 @@ impl CameraAlign {
     /// Switches to Touch the dots with `count` targets (4 or 9); `saved` is the alignment saved
     /// before (the cursor's first guess).
     pub fn start_touch(&mut self, count: usize, saved: Option<glam::DMat3>) {
+        self.light = None;
         self.mode = AlignMode::Touch;
         self.running = false;
         self.touch = Some(crate::camera_touch::TouchMode::new(count, saved));
@@ -107,6 +121,7 @@ impl CameraAlign {
 
     /// Starts (or restarts) the dots at `now`.
     pub fn start_dots(&mut self, now: f64) {
+        self.light = None;
         self.mode = AlignMode::Dots;
         self.targets = dot_layout();
         self.i = 0;
@@ -122,6 +137,7 @@ impl CameraAlign {
 
     /// Switches to Click 4 corners.
     pub fn start_clicks(&mut self) {
+        self.light = None;
         self.mode = AlignMode::Clicks;
         self.running = false;
         self.targets = CORNERS.to_vec();
@@ -146,6 +162,7 @@ impl CameraAlign {
             AlignMode::Dots => format!("Found {} of {} dots", self.found.len(), self.targets.len()),
             AlignMode::Clicks => format!("Click target {} of 4 in the picture", (self.clicks.len() + 1).min(4)),
             AlignMode::Touch => self.touch.as_ref().map_or_else(String::new, |t| t.progress()),
+            AlignMode::Light => self.light.as_ref().map_or_else(|| "Learned the light".into(), |l| l.progress()),
         }
     }
 
@@ -182,7 +199,20 @@ impl CameraAlign {
                 target_guides(&targets, true)
             }
             AlignMode::Touch => self.touch.as_ref().map_or_else(Vec::new, |t| t.guides()),
+            AlignMode::Light => match self.light.as_ref().and_then(|l| l.pattern()) {
+                Some(p) => {
+                    let [r, g, b] = p.rgb();
+                    vec![full_fill([r, g, b, 255])]
+                }
+                None => Vec::new(),
+            },
         }
+    }
+
+    /// While the light is learned every other projector is black, so only this one's light
+    /// is measured.
+    pub fn blacks_out_others(&self) -> bool {
+        self.mode == AlignMode::Light && self.light.is_some()
     }
 
     /// One frame of the dots at `now` with the camera's newest picture: waits [`SETTLE`] and a
@@ -272,7 +302,7 @@ impl App {
     }
 
     /// The picture the alignment works on: the camera's newest (as it arrives).
-    fn align_picture(&self, w: &CameraAlign) -> Option<Picture> {
+    pub(crate) fn align_picture(&self, w: &CameraAlign) -> Option<Picture> {
         let key = w.camera.as_deref();
         let p = if is_hub_camera(key) { self.cameras.picture(key) } else { self.people.picture(&w.camera).cloned() }?;
         Some(Picture { width: p.width, height: p.height, rgba: p.rgba, counter: p.counter })
@@ -285,6 +315,10 @@ impl App {
         self.people.touch_camera = (w.mode == AlignMode::Touch).then(|| w.camera.clone());
         if w.mode == AlignMode::Touch {
             self.touch_tick(w);
+            return;
+        }
+        if w.mode == AlignMode::Light {
+            self.light_tick(w);
             return;
         }
         if !(w.running && w.mode == AlignMode::Dots) {
@@ -355,11 +389,16 @@ impl App {
                 self.st.project.space.set_alignment(a);
                 let (quality, poor) = lumencast_core::people_mask::rating(err);
                 let what = match w.mode {
-                    AlignMode::Dots => format!("{n} of {total} dots"),
+                    AlignMode::Dots | AlignMode::Light => format!("{n} of {total} dots"),
                     AlignMode::Clicks => "4 corners".into(),
                     AlignMode::Touch => format!("{n} touches"),
                 };
-                w.message = Some((poor, format!("Aligned with {what}: {err:.1} px error ({quality}).")));
+                let next = if self.st.project.people.mask(w.projector).is_some_and(|m| m.ignore_projection) {
+                    " Now learn how the projection looks."
+                } else {
+                    ""
+                };
+                w.message = Some((poor, format!("Aligned with {what}: {err:.1} px error ({quality}).{next}")));
                 self.st.status = format!("Camera aligned to P{}", w.projector);
                 chime();
             }

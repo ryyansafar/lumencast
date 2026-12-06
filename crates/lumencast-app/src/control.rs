@@ -269,10 +269,15 @@ impl App {
                             let now = std::time::Instant::now();
                             let bg = self.bg.status_suffix(&self.out.rates, now);
                             let masks = self.pmask.status_suffix(now);
+                            let aware = self.projection.status_suffix(&self.st.project);
+                            let held = match self.people.held() {
+                                0 => String::new(),
+                                n => format!("; {n} held (the camera lost them a moment ago)"),
+                            };
                             let phones =
                                 self.remote.phone_camera.describe().map(|p| format!("; {p}")).unwrap_or_default();
                             format!(
-                                "{reply}; {} people seen by {} camera(s){sim}{bg}{masks}{phones}",
+                                "{reply}; {} people seen by {} camera(s){sim}{held}{bg}{masks}{aware}{phones}",
                                 f.count(),
                                 f.cameras.len()
                             )
@@ -296,8 +301,14 @@ impl App {
             return Ok("sent one of every events-out message".into());
         }
         if let Command::AlignCamera { projector, camera, step } = cmd {
-            if let lumencast_core::command::AlignStep::Touch { targets } = step {
-                return self.start_touch_align(*projector, camera.clone(), usize::from(*targets));
+            match step {
+                lumencast_core::command::AlignStep::Touch { targets } => {
+                    return self.start_touch_align(*projector, camera.clone(), usize::from(*targets));
+                }
+                lumencast_core::command::AlignStep::Light => {
+                    return self.start_light_learn(*projector, camera.clone());
+                }
+                _ => {}
             }
             return self.start_camera_align(*projector, camera.clone());
         }

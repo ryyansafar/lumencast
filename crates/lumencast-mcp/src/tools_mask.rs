@@ -41,6 +41,19 @@ pub struct SetPeopleMask {
     /// Dim mode: share of light that still lands on people, 0..1.
     #[serde(default)]
     pub level: Option<f32>,
+    /// "Ignore the projection": also find people the projection lands on (camouflaged by its
+    /// colours). Needs align_camera with action "light" first. Changes the camera's person mask
+    /// for every effect.
+    #[serde(default)]
+    pub ignore_projection: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetPeopleHold {
+    /// How long a person the camera loses is kept where they were heading, with their
+    /// silhouette, 0..3 seconds (default 1; 0 drops them at once). None: report it.
+    #[serde(default)]
+    pub seconds: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
@@ -106,6 +119,9 @@ pub enum AlignAction {
     /// Touch the dots: the projector shows numbered targets and a person touches each with a
     /// hand, holding still for a second (running editor only). Works from any camera angle.
     Touch,
+    /// Learn how the projection looks to the camera (black, white, red, green, blue and grey
+    /// for about 3 s; running editor; after the alignment), for ignore_projection.
+    Light,
     /// Solve from the points measured so far.
     Solve,
     /// Forget the alignment.
@@ -152,6 +168,9 @@ pub fn set_people_mask(p: &SetPeopleMask) -> Result<String, String> {
         (Some(MaskModeArg::Dim), None) => lines.push(format!("people-mask {id} mode dim")),
         (None, None) => {}
     }
+    if let Some(on) = p.ignore_projection {
+        lines.push(format!("people-mask {id} ignore-projection {}", if on { "on" } else { "off" }));
+    }
     if let Some(on) = p.on {
         lines.push(format!("people-mask {id} {}", if on { "on" } else { "off" }));
     }
@@ -159,6 +178,14 @@ pub fn set_people_mask(p: &SetPeopleMask) -> Result<String, String> {
         return Ok(format!("people-mask {id}"));
     }
     Ok(batch(lines))
+}
+
+pub fn set_people_hold(p: &SetPeopleHold) -> Result<String, String> {
+    let (lo, hi) = lumencast_core::people_hold::HOLD_RANGE;
+    match p.seconds {
+        Some(s) => Ok(format!("people-hold {}", check_range("seconds", s, lo, hi)?)),
+        None => Ok("people-hold".into()),
+    }
 }
 
 fn style_word(s: OutlineStyleArg) -> &'static str {
@@ -219,6 +246,7 @@ pub fn align_camera(p: &AlignCamera) -> Result<String, String> {
             n @ (4 | 9) => format!("touch {n}"),
             n => return Err(format!("touch takes 4 or 9 targets, got {n}")),
         },
+        AlignAction::Light => "light".to_string(),
         AlignAction::Solve => "solve".to_string(),
         AlignAction::Clear => "clear".to_string(),
     };
@@ -240,6 +268,7 @@ mod tests {
             feather: Some(10.0),
             mode: Some(MaskModeArg::Dim),
             level: Some(0.2),
+            ignore_projection: None,
         };
         let line = set_people_mask(&all).unwrap();
         assert_eq!(
@@ -261,8 +290,12 @@ mod tests {
             feather: None,
             mode: None,
             level: None,
+            ignore_projection: None,
         };
         assert_eq!(set_people_mask(&only_on).unwrap(), "people-mask 2 off");
+        let ignore = SetPeopleMask { ignore_projection: Some(true), on: None, ..only_on };
+        assert_eq!(set_people_mask(&ignore).unwrap(), "people-mask 2 ignore-projection on");
+        let only_on = SetPeopleMask { ignore_projection: None, on: Some(false), ..ignore };
         let bad = SetPeopleMask { grow: Some(999.0), ..only_on };
         assert!(set_people_mask(&bad).is_err());
     }
@@ -321,5 +354,19 @@ mod tests {
         assert!(lumencast_core::Command::parse(&line).unwrap().is_live());
         assert!(align_camera(&AlignCamera { targets: Some(5), ..touch }).is_err());
         assert!(align_camera(&AlignCamera { camera: " ".into(), ..a }).is_err());
+        let light = AlignCamera { projector: 1, camera: "default".into(), action: AlignAction::Light, targets: None };
+        let line = align_camera(&light).unwrap();
+        assert_eq!(line, "align-camera 1 default light");
+        assert!(lumencast_core::Command::parse(&line).unwrap().is_live());
+    }
+
+    #[test]
+    fn hold_tool_maps_to_commands() {
+        assert_eq!(set_people_hold(&SetPeopleHold { seconds: Some(0.5) }).unwrap(), "people-hold 0.5");
+        assert_eq!(set_people_hold(&SetPeopleHold { seconds: None }).unwrap(), "people-hold");
+        assert!(set_people_hold(&SetPeopleHold { seconds: Some(5.0) }).is_err());
+        let mut project = Project::default();
+        Command::parse("people-hold 0.5").unwrap().apply(&mut project).unwrap();
+        assert_eq!(project.people.hold_s, 0.5);
     }
 }

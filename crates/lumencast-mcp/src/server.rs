@@ -234,13 +234,25 @@ impl LumencastServer {
         projector shows black (or a dim level), so nobody is dazzled and their shadow is a clean cut-out. on: \
         true/false (allowed during the locked show). camera: a camera name or \"default\". grow 0..200 and \
         feather 0..100: projector pixels at 1080 lines past the body (cover the camera's delay) and the soft \
-        edge. mode \"black\" or \"dim\" with level 0..1 (light left on people). The camera must be aligned to \
+        edge. mode \"black\" or \"dim\" with level 0..1 (light left on people). ignore_projection: also find \
+        people the projection lands on (its colours on their bodies camouflage them), from how the projection \
+        looks to the camera (learn it first with align_camera action \"light\"). The camera must be aligned to \
         the projector first (align_camera). Only the fields you pass change; none: report the settings.")]
     async fn set_people_mask(
         &self,
         Parameters(p): Parameters<crate::tools_mask::SetPeopleMask>,
     ) -> Result<CallToolResult, ErrorData> {
         self.exec(crate::tools_mask::set_people_mask(&p)).await
+    }
+
+    #[tool(description = "How long a person the cameras lose for a moment (camouflaged by the projection, a \
+        missed picture) is kept where they were heading, with their silhouette, so the people mask keeps \
+        covering them: seconds 0..3 (default 1; 0 drops them at once). Without seconds: report it.")]
+    async fn set_people_hold(
+        &self,
+        Parameters(p): Parameters<crate::tools_mask::SetPeopleHold>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.exec(crate::tools_mask::set_people_hold(&p)).await
     }
 
     #[tool(description = "Shadow outline on a projector: draws around the shadows people cast on the wall, live, \
@@ -263,7 +275,9 @@ impl LumencastServer {
         them in the camera picture (about 10 s; needs the running editor; check the result with get_project or \
         list). \"touch\": touch the dots: the projector shows `targets` (4 or 9) numbered targets and a person \
         touches each with a hand, holding still for a second (any camera angle; exact for hands on the wall). \
-        \"solve\": solve from points already measured. \"clear\": forget it. camera: name or \"default\".")]
+        \"light\": learn how the projection looks to the camera (black, white, red, green, blue and grey for \
+        about 3 s, after the alignment; needed for set_people_mask ignore_projection). \"solve\": solve from \
+        points already measured. \"clear\": forget it. camera: name or \"default\".")]
     async fn align_camera(
         &self,
         Parameters(p): Parameters<crate::tools_mask::AlignCamera>,

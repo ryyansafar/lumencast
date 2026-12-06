@@ -319,6 +319,11 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                the camera that sees them, how far past the body the
                                mask reaches and its soft edge (projector pixels at
                                1080 lines), black or dimmed to a level
+  people-mask <projector> ignore-projection on|off
+                               the camera also finds people the projection lands
+                               on (needs align-camera ... light first)
+  people-hold <0..3>           how long, in seconds, a person the camera loses is
+                               kept where they were heading (default 1)
   shadow-outline <projector> on|off
                                draw around the shadows people cast on this
                                projector's wall, outside their bodies (on/off also
@@ -334,6 +339,10 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                map a camera's picture onto a projector's image: start
                                projects dots one at a time and finds them (running
                                editor), solve uses the points found, clear forgets it
+  align-camera <projector> <camera> light
+                               learn how the projection looks to the camera (black,
+                               white, red, green, blue, grey; about 3 s; running
+                               editor, after the alignment)
   align-camera <projector> <camera> touch [4|9]
                                touch the dots: the projector shows 4 or 9 numbered
                                targets and you touch each with a hand, holding

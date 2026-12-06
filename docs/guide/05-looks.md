@@ -151,7 +151,7 @@ Turn on **Soft edges** and the surface fades to black towards its outline, so it
 - **Shape:** **Smooth** (an even S-curve) or **Long fade** (stays dim for longer, so the fade looks wider and gentler).
 - **Edges:** **All**, **Top and bottom** or **Left and right** (for example, only the top and bottom of a banner fade).
 
-![Soft edges in the Look section, and the wall fading on the map](../../design/screenshots/48_look_soft_edges.png)
+![Soft edges in the Look section, and the wall fading on the map](../../design/screenshots/52_look_soft_edges.png)
 
 Off and on, side by side: [soft edges off](../../design/renders/soft_edges_off.png), [soft edges on](../../design/renders/soft_edges_on.png), [a drawn shape with the long fade](../../design/renders/soft_edges_drawn_shape.png), [projector edge fade](../../design/renders/projector_edge_fade.png).
 

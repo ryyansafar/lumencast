@@ -137,12 +137,12 @@ fn ui_snapshots_soft_edges() {
     command(&mut h, "soft-edges 1 width 120");
     h.run_steps(3);
     scroll_left_panel(&mut h);
-    h.render().expect("render").save(dir.join("48_look_soft_edges.png")).unwrap();
-    println!("wrote 48_look_soft_edges.png");
+    h.render().expect("render").save(dir.join("52_look_soft_edges.png")).unwrap();
+    println!("wrote 52_look_soft_edges.png");
     command(&mut h, "soft-edges P1 all on");
     command(&mut h, "projector-fade 1 on");
     h.state_mut().ui.chip_popover = Some(1);
     h.run_steps(8);
-    h.render().expect("render").save(dir.join("49_projector_edges.png")).unwrap();
-    println!("wrote 49_projector_edges.png");
+    h.render().expect("render").save(dir.join("53_projector_edges.png")).unwrap();
+    println!("wrote 53_projector_edges.png");
 }

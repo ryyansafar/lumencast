@@ -56,7 +56,7 @@ Click a selected chip to open it. From top to bottom:
 
 ![The output popover](../../design/screenshots/13_output_popover.png)
 
-![The Edges block: soft edges on all surfaces and the projector edge fade](../../design/screenshots/49_projector_edges.png)
+![The Edges block: soft edges on all surfaces and the projector edge fade](../../design/screenshots/53_projector_edges.png)
 
 If you choose a real display when only one display is connected, the projector picture covers your only screen. Press **Esc** once to take it out of full screen for this session only; the saved projector target does not change and the editor shows a toast. Press **F** on the output, or open its chip and click **Back to fullscreen**, to go back. To really switch the projector to **Preview window (this screen)**, press Esc again within 2 seconds or choose that target in the chip. Closing the output window has the same two-step protection. Esc does nothing while the show is locked.
 

@@ -120,6 +120,37 @@ fn fx_settings_follow_the_source_and_keep_the_project_valid() {
 }
 
 #[test]
+fn spray_style_spread_palette_and_drips_parse_apply_and_are_refused_elsewhere() {
+    use crate::effects::{BrushStyle, PalettePos};
+    let mut p = Project::default();
+    let id = first(&p);
+    run(&mut p, &format!("source {id} drawing")).unwrap();
+    run(&mut p, &format!("fx {id} brush-style spray")).unwrap();
+    run(&mut p, &format!("fx {id} spread 0.8")).unwrap();
+    run(&mut p, &format!("fx {id} drips on")).unwrap();
+    run(&mut p, &format!("fx {id} palette on")).unwrap();
+    run(&mut p, &format!("fx {id} palette position top")).unwrap();
+    run(&mut p, &format!("fx {id} palette colors #ffffff #000 #ff0066")).unwrap();
+    let SourceKind::Drawing(fx) = &p.surface(id).unwrap().source.kind else { panic!() };
+    assert_eq!(fx.style, BrushStyle::Spray);
+    assert!((fx.spread - 0.8).abs() < 1e-6 && fx.drips);
+    assert!(fx.palette.on && fx.palette.position == PalettePos::Top);
+    assert_eq!(fx.palette.colors.len(), 3);
+    assert_eq!(fx.palette.colors[0], [1.0, 1.0, 1.0], "#ffffff");
+    assert_eq!(fx.palette.colors[1], [0.0, 0.0, 0.0], "#000 short form");
+    assert!((fx.palette.colors[2][0] - 1.0).abs() < 1e-6, "#ff0066 red channel");
+    // Bad inputs are refused and leave the surface alone.
+    assert!(run(&mut p, &format!("fx {id} brush-style felt")).unwrap_err().to_string().contains("brush style"));
+    assert!(run(&mut p, &format!("fx {id} spread 9")).is_err());
+    assert!(run(&mut p, &format!("fx {id} palette colors nope")).unwrap_err().to_string().contains("colour"));
+    // The settings belong to the Drawable wall only.
+    run(&mut p, &format!("source {id} follow-spot")).unwrap();
+    assert!(run(&mut p, &format!("fx {id} brush-style spray")).unwrap_err().to_string().contains("Drawable wall"));
+    assert!(run(&mut p, &format!("fx {id} palette on")).unwrap_err().to_string().contains("Drawable wall"));
+    assert!(p.validate().is_ok());
+}
+
+#[test]
 fn tracking_simulation_react_input_and_follow_viewer() {
     let mut p = Project::default();
     let id = first(&p);

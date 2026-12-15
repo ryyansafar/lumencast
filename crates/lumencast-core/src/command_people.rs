@@ -9,8 +9,8 @@
 use crate::command::{num, ranged, strip_quotes, Command};
 use crate::command_source::{camera_name, rest_of_line};
 use crate::effects::{
-    check_video_path, Backdrop, FxSpace, Palette, SilhouetteFx, SilhouetteStyle, SpotAt, VideoLoop, ViewFit,
-    SILHOUETTE_PARAMS, THRESHOLD_RANGE, TRAIL_RANGE, VIDEO_SPEED_RANGE,
+    check_video_path, Backdrop, BrushStyle, FxSpace, Palette, PalettePos, SilhouetteFx, SilhouetteStyle, SpotAt,
+    VideoLoop, ViewFit, MAX_SWATCHES, SILHOUETTE_PARAMS, THRESHOLD_RANGE, TRAIL_RANGE, VIDEO_SPEED_RANGE,
 };
 use crate::error::CoreError;
 use crate::people_setup::{SimMotion, MAX_SIM_PEOPLE};
@@ -134,6 +134,20 @@ pub enum FxSetting {
     DrawCamera(Option<Option<String>>),
     DrawWhen(crate::draw_setup::DrawWhen),
     Cursor(bool),
+    /// Drawable wall: Marker or Spray brush.
+    BrushStyle(crate::effects::BrushStyle),
+    /// Drawable wall: let heavy spray paint drip downward.
+    Drips(bool),
+    /// Drawable wall: the on-wall colour palette.
+    Palette(PaletteSetting),
+}
+
+/// A change to a Drawable wall's on-wall palette.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PaletteSetting {
+    On(bool),
+    Position(crate::effects::PalettePos),
+    Colors(Vec<[f32; 3]>),
 }
 
 impl FxSetting {
@@ -350,8 +364,21 @@ fn fx_range(name: &str) -> Option<(f32, f32)> {
         "brush" => BRUSH_RANGE,
         "reach" => REACH_RANGE,
         "hold" => HOLD_RANGE,
+        "spread" => SPREAD_RANGE,
         _ => return None,
     })
+}
+
+/// A `#rrggbb` or `rrggbb` colour (also `#rgb`) to linear-ish 0..1 values, like the `color`
+/// command takes.
+fn parse_hex(s: &str) -> Option<[f32; 3]> {
+    let h = s.trim().trim_start_matches('#');
+    let bytes = match h.len() {
+        3 => h.chars().map(|c| u8::from_str_radix(&format!("{c}{c}"), 16)).collect::<Result<Vec<_>, _>>().ok()?,
+        6 => (0..3).map(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16)).collect::<Result<Vec<_>, _>>().ok()?,
+        _ => return None,
+    };
+    Some([f32::from(bytes[0]) / 255.0, f32::from(bytes[1]) / 255.0, f32::from(bytes[2]) / 255.0])
 }
 
 fn parse_fx(line: &str, words: &[&str]) -> Result<PeopleCmd, CoreError> {
@@ -393,16 +420,54 @@ fn parse_fx(line: &str, words: &[&str]) -> Result<PeopleCmd, CoreError> {
             )
         }
         "cursor" => FxSetting::Cursor(on_off(words.get(3))?),
+        "brush-style" | "brushstyle" | "style" => {
+            let w = words.get(3).ok_or_else(|| CoreError::Parse("expected marker or spray".into()))?;
+            FxSetting::BrushStyle(
+                BrushStyle::parse(w).ok_or_else(|| CoreError::Parse(format!("unknown brush style '{w}' (marker or spray)")))?,
+            )
+        }
+        "drips" => FxSetting::Drips(on_off(words.get(3))?),
+        "palette" => FxSetting::Palette(parse_palette(words)?),
         name => match fx_range(name) {
             Some((lo, hi)) => FxSetting::Param(name.to_string(), ranged(words, 3, name, lo, hi)?),
             None => {
                 return Err(CoreError::Parse(format!(
-                    "unknown setting '{name}' (use camera, mirror, flip, crop, fit, space, size, softness, intensity, at, spacing, fade, brush, reach, hold, draw-camera, draw-when or cursor)"
+                    "unknown setting '{name}' (use camera, mirror, flip, crop, fit, space, size, softness, intensity, at, spacing, fade, brush, spread, reach, hold, brush-style, drips, palette, draw-camera, draw-when or cursor)"
                 )))
             }
         },
     };
     Ok(PeopleCmd::Fx { id, setting })
+}
+
+fn parse_palette(words: &[&str]) -> Result<PaletteSetting, CoreError> {
+    let what = words.get(3).map(|w| w.to_ascii_lowercase()).unwrap_or_default();
+    match what.as_str() {
+        "on" => Ok(PaletteSetting::On(true)),
+        "off" => Ok(PaletteSetting::On(false)),
+        "position" | "pos" => {
+            let w = words.get(4).ok_or_else(|| CoreError::Parse("expected bottom or top".into()))?;
+            Ok(PaletteSetting::Position(
+                PalettePos::parse(w)
+                    .ok_or_else(|| CoreError::Parse(format!("unknown position '{w}' (bottom or top)")))?,
+            ))
+        }
+        "colors" | "colours" => {
+            let colors: Vec<[f32; 3]> = words[4.min(words.len())..]
+                .iter()
+                .map(|w| parse_hex(w).ok_or_else(|| CoreError::Parse(format!("'{w}' is not a #rrggbb colour"))))
+                .collect::<Result<_, _>>()?;
+            if colors.is_empty() {
+                return Err(CoreError::Parse("expected one or more #rrggbb colours".into()));
+            }
+            if colors.len() > MAX_SWATCHES {
+                return Err(CoreError::Invalid(format!("at most {MAX_SWATCHES} palette colours")));
+            }
+            Ok(PaletteSetting::Colors(colors))
+        }
+        "" => Err(CoreError::Parse("expected on, off, position or colors".into())),
+        other => Err(CoreError::Parse(format!("unknown palette setting '{other}' (on, off, position or colors)"))),
+    }
 }
 
 fn parse_camera_switch(verb: &str, words: &[&str]) -> Result<PeopleCmd, CoreError> {
@@ -477,6 +542,28 @@ fn apply_fx(kind: &mut SourceKind, id: u32, setting: &FxSetting) -> Result<(), C
         FxSetting::DrawCamera(_) | FxSetting::DrawWhen(_) | FxSetting::Cursor(_) => {
             return Err(CoreError::Invalid("the drawing camera is kept per projector".into()))
         }
+        FxSetting::BrushStyle(style) => match kind {
+            SourceKind::Drawing(fx) => fx.style = *style,
+            _ => {
+                return Err(CoreError::Invalid(format!(
+                    "brush-style is a Drawable wall setting; surface {id} is not one"
+                )))
+            }
+        },
+        FxSetting::Drips(on) => match kind {
+            SourceKind::Drawing(fx) => fx.drips = *on,
+            _ => return Err(CoreError::Invalid(format!("drips is a Drawable wall setting; surface {id} is not one"))),
+        },
+        FxSetting::Palette(setting) => match kind {
+            SourceKind::Drawing(fx) => match setting {
+                PaletteSetting::On(on) => fx.palette.on = *on,
+                PaletteSetting::Position(p) => fx.palette.position = *p,
+                PaletteSetting::Colors(c) => fx.palette.colors = c.clone(),
+            },
+            _ => {
+                return Err(CoreError::Invalid(format!("palette is a Drawable wall setting; surface {id} is not one")))
+            }
+        },
         FxSetting::At(at) => match kind {
             SourceKind::FollowSpot(fx) => fx.at = *at,
             _ => return Err(CoreError::Invalid(format!("'at' is a Follow spot setting; surface {id} is not one"))),
@@ -493,6 +580,7 @@ fn apply_fx(kind: &mut SourceKind, id: u32, setting: &FxSetting) -> Result<(), C
                 (SourceKind::Drawing(fx), "fade") => &mut fx.fade,
                 (SourceKind::Drawing(fx), "reach") => &mut fx.reach,
                 (SourceKind::Drawing(fx), "hold") => &mut fx.hold,
+                (SourceKind::Drawing(fx), "spread") => &mut fx.spread,
                 (k, n) => return Err(CoreError::Invalid(format!("{} has no '{n}' setting", k.label()))),
             };
             *slot = *v;

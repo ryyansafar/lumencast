@@ -493,7 +493,13 @@ impl PeoplePass {
             ),
             None => hand_samples(fx, mapping, camera, input.people),
         };
-        st.drawing.update(&hands, input.time, fx.hold);
+        let opts = lumencast_core::effects::PaintOpts {
+            hold: fx.hold,
+            continuous: fx.style.continuous(),
+            palette: fx.palette.on.then_some(&fx.palette),
+            fallback: [s.source.color_a, s.source.color_b],
+        };
+        st.drawing.update(&hands, input.time, &opts);
         let cursors = match draw {
             Some(d) if d.cursor => {
                 crate::people_draw::cursors(&hands, &st.drawing, fx.brush / mapping.size.y.max(0.05))
@@ -508,7 +514,7 @@ impl PeoplePass {
         let n = segments.len().min(ITEMS / 2);
         for (i, seg) in segments.iter().take(n).enumerate() {
             u.items[2 * i] = [seg.a.x, seg.a.y, seg.b.x, seg.b.y];
-            u.items[2 * i + 1] = [width, f32::from(seg.color), 0.0, 0.0];
+            u.items[2 * i + 1] = [width, seg.rgb[0], seg.rgb[1], seg.rgb[2]];
         }
         let dt = u.head[P0][1];
         let decay = if fresh {

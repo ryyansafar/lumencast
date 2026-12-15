@@ -737,8 +737,149 @@ impl FootstepsFx {
     }
 }
 
+/// How a Drawable wall's brush lays paint down: a solid soft line (Marker, the default) or a
+/// soft, grainy airbrush that builds up where you linger (Spray).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BrushStyle {
+    /// A solid soft-edged line, the original Drawable wall brush.
+    #[default]
+    Marker,
+    /// An airbrush: a soft speckled cone of paint that darkens as you hold the can on one spot.
+    Spray,
+}
+
+impl BrushStyle {
+    pub const ALL: [BrushStyle; 2] = [BrushStyle::Marker, BrushStyle::Spray];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            BrushStyle::Marker => "Marker",
+            BrushStyle::Spray => "Spray",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<BrushStyle> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "marker" | "pen" | "solid" => Some(BrushStyle::Marker),
+            "spray" | "airbrush" | "can" => Some(BrushStyle::Spray),
+            _ => None,
+        }
+    }
+
+    /// True for the default (so it is left out of saved files).
+    pub fn is_marker(&self) -> bool {
+        *self == BrushStyle::Marker
+    }
+
+    /// Spray lays paint down continuously, even on a spot a hand holds still.
+    pub fn continuous(self) -> bool {
+        self == BrushStyle::Spray
+    }
+}
+
+/// Where the on-wall colour palette sits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PalettePos {
+    /// Along the bottom edge of the wall.
+    #[default]
+    Bottom,
+    /// Along the top edge of the wall.
+    Top,
+}
+
+impl PalettePos {
+    pub fn label(self) -> &'static str {
+        match self {
+            PalettePos::Bottom => "Bottom",
+            PalettePos::Top => "Top",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<PalettePos> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "bottom" | "down" | "foot" => Some(PalettePos::Bottom),
+            "top" | "up" | "head" => Some(PalettePos::Top),
+            _ => None,
+        }
+    }
+}
+
+/// How tall the palette strip is, as a fraction of the wall's height.
+pub const PALETTE_BAND: f32 = 0.11;
+/// Most swatches a palette may hold.
+pub const MAX_SWATCHES: usize = 16;
+
+/// A strip of colour swatches shown on the wall: a hand that hovers over one picks that colour
+/// for its next strokes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DrawPalette {
+    /// Whether the strip is shown and can be picked from.
+    pub on: bool,
+    /// Which edge it sits on.
+    pub position: PalettePos,
+    /// The swatch colours, left to right (1..=16).
+    pub colors: Vec<[f32; 3]>,
+}
+
+/// A pleasant default graffiti palette, including black and white.
+pub fn default_palette() -> Vec<[f32; 3]> {
+    vec![
+        [1.0, 1.0, 1.0],    // white
+        [0.03, 0.03, 0.03], // black
+        [0.92, 0.12, 0.12], // red
+        [1.0, 0.45, 0.0],   // orange
+        [1.0, 0.85, 0.0],   // yellow
+        [0.2, 0.82, 0.25],  // green
+        [0.0, 0.8, 0.95],   // cyan
+        [0.2, 0.35, 1.0],   // blue
+        [0.65, 0.2, 1.0],   // purple
+        [1.0, 0.25, 0.75],  // pink
+    ]
+}
+
+impl Default for DrawPalette {
+    fn default() -> Self {
+        Self { on: false, position: PalettePos::Bottom, colors: default_palette() }
+    }
+}
+
+impl DrawPalette {
+    /// True for the untouched default (so it is left out of saved files).
+    pub fn is_default(&self) -> bool {
+        *self == DrawPalette::default()
+    }
+
+    /// The swatches actually shown (clamped to [`MAX_SWATCHES`], never empty when on).
+    pub fn shown(&self) -> &[[f32; 3]] {
+        let n = self.colors.len().min(MAX_SWATCHES);
+        &self.colors[..n]
+    }
+
+    /// Which swatch a content point `p` (0..1 on the wall) is over, if any. Matches the strip the
+    /// shader draws, so picking works from any camera angle (the point is already content space).
+    pub fn hit(&self, p: Vec2) -> Option<usize> {
+        if !self.on {
+            return None;
+        }
+        let n = self.shown().len();
+        if n == 0 {
+            return None;
+        }
+        let in_band = match self.position {
+            PalettePos::Bottom => p.y >= 1.0 - PALETTE_BAND && p.y <= 1.0,
+            PalettePos::Top => p.y >= 0.0 && p.y <= PALETTE_BAND,
+        };
+        if !in_band || !(0.0..=1.0).contains(&p.x) {
+            return None;
+        }
+        let col = (p.x * n as f32) as usize;
+        Some(col.min(n - 1))
+    }
+}
+
 /// The Drawable wall source: hands paint strokes in the surface's colours (left hand colour A,
-/// right hand colour B).
+/// right hand colour B), or in a colour picked from the on-wall palette.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DrawingFx {
@@ -752,11 +893,33 @@ pub struct DrawingFx {
     /// Picture mode: how long (seconds) a hand must hold still over the surface to start a
     /// stroke (0.1..2).
     pub hold: f32,
+    /// Marker (solid line) or Spray (airbrush). Default Marker, so old walls look the same.
+    #[serde(skip_serializing_if = "BrushStyle::is_marker")]
+    pub style: BrushStyle,
+    /// Spray only: how wide and soft the spray cone is (0..1).
+    #[serde(skip_serializing_if = "is_default_spread")]
+    pub spread: f32,
+    /// The on-wall colour palette (off by default: the plain Drawable wall).
+    #[serde(skip_serializing_if = "DrawPalette::is_default")]
+    pub palette: DrawPalette,
+    /// Spray only: let heavy paint trickle downward in thin runs. Off by default.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub drips: bool,
 }
 
 impl Default for DrawingFx {
     fn default() -> Self {
-        Self { view: CameraView::default(), brush: 0.05, fade: 0.0, reach: 0.12, hold: 0.3 }
+        Self {
+            view: CameraView::default(),
+            brush: 0.05,
+            fade: 0.0,
+            reach: 0.12,
+            hold: 0.3,
+            style: BrushStyle::Marker,
+            spread: DEFAULT_SPREAD,
+            palette: DrawPalette::default(),
+            drips: false,
+        }
     }
 }
 
@@ -764,6 +927,12 @@ pub const BRUSH_RANGE: (f32, f32) = (0.01, 0.3);
 pub const DRAW_FADE_RANGE: (f32, f32) = (0.0, 120.0);
 pub const REACH_RANGE: (f32, f32) = (0.02, 0.5);
 pub const HOLD_RANGE: (f32, f32) = (0.1, 2.0);
+pub const SPREAD_RANGE: (f32, f32) = (0.0, 1.0);
+const DEFAULT_SPREAD: f32 = 0.5;
+
+fn is_default_spread(v: &f32) -> bool {
+    *v == DEFAULT_SPREAD
+}
 
 impl DrawingFx {
     pub fn check(&self, what: &str) -> Result<(), String> {
@@ -771,8 +940,28 @@ impl DrawingFx {
         check_range(&format!("{what} brush (m)"), self.brush, BRUSH_RANGE.0, BRUSH_RANGE.1)?;
         check_range(&format!("{what} fade (s)"), self.fade, DRAW_FADE_RANGE.0, DRAW_FADE_RANGE.1)?;
         check_range(&format!("{what} reach (m)"), self.reach, REACH_RANGE.0, REACH_RANGE.1)?;
-        check_range(&format!("{what} hold (s)"), self.hold, HOLD_RANGE.0, HOLD_RANGE.1).map(|_| ())
+        check_range(&format!("{what} hold (s)"), self.hold, HOLD_RANGE.0, HOLD_RANGE.1)?;
+        check_range(&format!("{what} spread"), self.spread, SPREAD_RANGE.0, SPREAD_RANGE.1)?;
+        check_palette(what, &self.palette)
     }
+}
+
+/// Checks a palette has 1..=[`MAX_SWATCHES`] colours in range.
+pub fn check_palette(what: &str, palette: &DrawPalette) -> Result<(), String> {
+    if palette.colors.is_empty() {
+        return Err(format!("{what} palette: needs at least one colour"));
+    }
+    if palette.colors.len() > MAX_SWATCHES {
+        return Err(format!("{what} palette: at most {MAX_SWATCHES} colours, got {}", palette.colors.len()));
+    }
+    for c in &palette.colors {
+        for v in c {
+            if !v.is_finite() || !(0.0..=1.0).contains(v) {
+                return Err(format!("{what} palette: colours are three values 0..1"));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A footprint left on a surface.
@@ -864,7 +1053,9 @@ impl Footsteps {
     }
 }
 
-pub use crate::drawing::{Drawing, HandSample, Segment, Stroke, HOLD_RADIUS, LOST_HAND, MAX_STROKES, MIN_STEP};
+pub use crate::drawing::{
+    Drawing, HandSample, PaintOpts, Segment, Stroke, HOLD_RADIUS, LOST_HAND, MAX_STROKES, MIN_STEP,
+};
 
 #[cfg(test)]
 mod tests {
@@ -946,25 +1137,29 @@ mod tests {
         HandSample { person: 1, hand: 1, at, touching }
     }
 
+    fn popts(hold: f32) -> PaintOpts<'static> {
+        PaintOpts { hold, continuous: false, palette: None, fallback: [[0.1, 0.8, 1.0], [1.0, 0.2, 0.6]] }
+    }
+
     #[test]
     fn holding_still_for_the_hold_time_starts_a_stroke() {
         let mut d = Drawing::default();
         let at = Vec2::new(0.4, 0.5);
         for i in 0..=8 {
-            d.update(&[hand(at, None)], i as f64 * 0.033, 0.3);
+            d.update(&[hand(at, None)], i as f64 * 0.033, &popts(0.3));
         }
         assert!(d.strokes().is_empty(), "0.26 s is not long enough");
-        d.update(&[hand(at, None)], 0.31, 0.3);
+        d.update(&[hand(at, None)], 0.31, &popts(0.3));
         assert_eq!(d.strokes().len(), 1, "held for 0.3 s");
         for i in 1..=10 {
-            d.update(&[hand(at + Vec2::new(0.02 * i as f32, 0.0), None)], 0.31 + i as f64 * 0.033, 0.3);
+            d.update(&[hand(at + Vec2::new(0.02 * i as f32, 0.0), None)], 0.31 + i as f64 * 0.033, &popts(0.3));
         }
         assert_eq!(d.strokes()[0].points.len(), 11);
-        assert_eq!(d.strokes()[0].color, 1, "right hand: colour B");
+        assert_eq!(d.strokes()[0].rgb, [1.0, 0.2, 0.6], "right hand: colour B");
         let segs = d.take_segments();
         assert_eq!(segs.len(), 11, "a dot, then ten pieces");
         assert!(d.take_segments().is_empty());
-        d.update(&[hand(Vec2::new(1.3, 0.5), None)], 1.0, 0.3);
+        d.update(&[hand(Vec2::new(1.3, 0.5), None)], 1.0, &popts(0.3));
         assert_eq!(d.painting(), 0, "leaving the surface ends the stroke");
     }
 
@@ -972,16 +1167,16 @@ mod tests {
     fn moving_hands_never_start_a_stroke_and_touching_starts_at_once() {
         let mut d = Drawing::default();
         for i in 0..30 {
-            d.update(&[hand(Vec2::new(0.1 + 0.05 * i as f32 % 0.8, 0.5), None)], i as f64 * 0.033, 0.3);
+            d.update(&[hand(Vec2::new(0.1 + 0.05 * i as f32 % 0.8, 0.5), None)], i as f64 * 0.033, &popts(0.3));
         }
         assert!(d.strokes().is_empty(), "waving across the surface");
-        d.update(&[hand(Vec2::new(0.5, 0.5), Some(false))], 2.0, 0.3);
+        d.update(&[hand(Vec2::new(0.5, 0.5), Some(false))], 2.0, &popts(0.3));
         assert!(d.strokes().is_empty(), "not near the wall");
-        d.update(&[hand(Vec2::new(0.5, 0.5), Some(true))], 2.1, 0.3);
-        d.update(&[hand(Vec2::new(0.55, 0.5), Some(true))], 2.15, 0.3);
+        d.update(&[hand(Vec2::new(0.5, 0.5), Some(true))], 2.1, &popts(0.3));
+        d.update(&[hand(Vec2::new(0.55, 0.5), Some(true))], 2.15, &popts(0.3));
         assert_eq!(d.strokes().len(), 1);
-        d.update(&[], 2.6, 0.3);
-        d.update(&[hand(Vec2::new(0.6, 0.5), Some(true))], 2.7, 0.3);
+        d.update(&[], 2.6, &popts(0.3));
+        d.update(&[hand(Vec2::new(0.6, 0.5), Some(true))], 2.7, &popts(0.3));
         assert_eq!(d.strokes().len(), 2, "lost for 0.45 s: a new stroke");
         let g = d.generation;
         d.clear();
@@ -991,8 +1186,8 @@ mod tests {
     #[test]
     fn faded_strokes_are_forgotten_and_persisting_ones_kept() {
         let mut d = Drawing::default();
-        d.update(&[hand(Vec2::splat(0.5), Some(true))], 0.0, 0.3);
-        d.update(&[], 1.0, 0.3);
+        d.update(&[hand(Vec2::splat(0.5), Some(true))], 0.0, &popts(0.3));
+        d.update(&[], 1.0, &popts(0.3));
         d.forget_faded(5.0, 0.0);
         assert_eq!(d.strokes().len(), 1, "fade 0 keeps strokes");
         d.forget_faded(5.0, 3.0);
@@ -1039,5 +1234,40 @@ mod tests {
         }
         assert_eq!(Palette::parse("lava"), Some(Palette::Lava));
         assert_eq!(VideoLoop::parse("ping-pong"), Some(VideoLoop::PingPong));
+        assert!(DrawingFx { spread: 2.0, ..Default::default() }.check("S4").unwrap_err().contains("spread"));
+        let empty = DrawPalette { on: true, colors: vec![], ..Default::default() };
+        assert!(check_palette("S4", &empty).unwrap_err().contains("at least one"));
+    }
+
+    #[test]
+    fn a_drawable_wall_with_the_feature_off_saves_as_it_always_did() {
+        // A default wall leaves out every new key, so projects that predate the feature stay
+        // byte-identical and reload unchanged.
+        let def = DrawingFx::default();
+        let ron = ron::ser::to_string(&def).unwrap();
+        for key in ["style", "spread", "palette", "drips"] {
+            assert!(!ron.contains(key), "default wall still mentions '{key}': {ron}");
+        }
+        assert_eq!(ron::from_str::<DrawingFx>(&ron).unwrap(), def, "an old file reloads unchanged");
+        assert_eq!(BrushStyle::parse("spray"), Some(BrushStyle::Spray));
+        assert_eq!(PalettePos::parse("top"), Some(PalettePos::Top));
+    }
+
+    #[test]
+    fn spray_and_palette_round_trip_when_on() {
+        let fx = DrawingFx {
+            style: BrushStyle::Spray,
+            spread: 0.8,
+            drips: true,
+            palette: DrawPalette {
+                on: true,
+                position: PalettePos::Top,
+                colors: vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            },
+            ..Default::default()
+        };
+        let ron = ron::ser::to_string(&fx).unwrap();
+        assert!(ron.contains("style") && ron.contains("palette") && ron.contains("drips"));
+        assert_eq!(ron::from_str::<DrawingFx>(&ron).unwrap(), fx);
     }
 }

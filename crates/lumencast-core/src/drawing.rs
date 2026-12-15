@@ -12,13 +12,15 @@ use std::collections::HashMap;
 
 use glam::Vec2;
 
+use crate::effects::DrawPalette;
+
 /// One drawn line piece (content points), new since the renderer last asked.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Segment {
     pub a: Vec2,
     pub b: Vec2,
-    /// 0 = colour A (left hand), 1 = colour B (right hand).
-    pub color: u8,
+    /// The paint colour (linear RGB), per stroke.
+    pub rgb: [f32; 3],
     pub at: f64,
 }
 
@@ -26,7 +28,8 @@ pub struct Segment {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stroke {
     pub points: Vec<Vec2>,
-    pub color: u8,
+    /// The paint colour (linear RGB) chosen for this stroke.
+    pub rgb: [f32; 3],
     pub started: f64,
     pub last: f64,
 }
@@ -42,6 +45,24 @@ pub struct HandSample {
     /// Room mode: within reach of the wall. `None` in picture mode, where holding still over the
     /// surface for the hold time starts a stroke.
     pub touching: Option<bool>,
+}
+
+/// What a frame's hands paint with, besides where they are.
+pub struct PaintOpts<'a> {
+    /// Picture mode: seconds a hand holds still to start a stroke.
+    pub hold: f32,
+    /// Spray: lay paint down every frame, even on a spot the hand holds still (build-up).
+    pub continuous: bool,
+    /// The on-wall palette, if one is shown (a hand over a swatch picks that colour, no stroke).
+    pub palette: Option<&'a DrawPalette>,
+    /// The two surface colours (colour A, colour B), used until a hand picks from the palette.
+    pub fallback: [[f32; 3]; 2],
+}
+
+impl Default for PaintOpts<'_> {
+    fn default() -> Self {
+        Self { hold: 0.3, continuous: false, palette: None, fallback: [[0.1, 0.8, 1.0], [1.0, 0.2, 0.6]] }
+    }
 }
 
 /// A hand may move this far (content units) while holding still to start a stroke.
@@ -72,6 +93,10 @@ pub struct Drawing {
     holding: HashMap<(u64, u8), (f64, Vec2, f64)>,
     /// Held strokes lifted by stillness: the hand must move away from here first.
     lifted: HashMap<(u64, u8), Vec2>,
+    /// Each hand's current paint colour, picked from the palette (else the fallback is used).
+    current: HashMap<(u64, u8), [f32; 3]>,
+    /// Each hand's current swatch index, to show which swatch is active on the wall.
+    selected: HashMap<(u64, u8), usize>,
     fresh: Vec<Segment>,
     /// Bumped on [`Drawing::clear`], so the renderer wipes its canvas.
     pub generation: u64,
@@ -80,11 +105,22 @@ pub struct Drawing {
 impl Drawing {
     /// Feeds this frame's hands: a touching hand paints at once; a hand whose touching is not
     /// known (`None`) starts painting after holding still over the surface for `hold` seconds and
-    /// paints until it is lost, leaves the surface or stays still for [`LIFT_STILL`].
-    pub fn update(&mut self, hands: &[HandSample], now: f64, hold: f32) {
+    /// paints until it is lost, leaves the surface or stays still for [`LIFT_STILL`]. A hand over
+    /// an on-wall palette swatch picks that colour and paints nothing.
+    pub fn update(&mut self, hands: &[HandSample], now: f64, opts: &PaintOpts) {
         for h in hands.iter().filter(|h| h.at.is_finite()) {
             let key = (h.person, h.hand);
-            if self.jumped(key, h.at) || self.lift_if_still(key, h, now) || !self.wants_paint(key, h, now, hold) {
+            // Picking a colour from the palette: select it, start no stroke, end any in progress.
+            if let Some(i) = opts.palette.and_then(|p| p.hit(h.at)) {
+                if let Some(c) = opts.palette.and_then(|p| p.shown().get(i).copied()) {
+                    self.current.insert(key, c);
+                    self.selected.insert(key, i);
+                }
+                self.active.remove(&key);
+                self.holding.remove(&key);
+                continue;
+            }
+            if self.jumped(key, h.at) || self.lift_if_still(key, h, now) || !self.wants_paint(key, h, now, opts.hold) {
                 self.active.remove(&key);
                 if !inside(h.at) {
                     self.holding.remove(&key);
@@ -92,12 +128,28 @@ impl Drawing {
                 continue;
             }
             self.holding.remove(&key);
-            self.paint(key, h, now);
+            self.paint(key, h, now, opts);
         }
         self.active.retain(|_, a| now - a.seen <= LOST_HAND);
         self.holding.retain(|_, (_, _, seen)| now - *seen <= LOST_HAND);
         let active = &self.active;
         self.lifted.retain(|k, _| !active.contains_key(k));
+    }
+
+    /// The colour `key` paints with: its palette pick, else the fallback for that hand.
+    pub fn current_colour(&self, person: u64, hand: u8, fallback: [[f32; 3]; 2]) -> [f32; 3] {
+        self.current.get(&(person, hand)).copied().unwrap_or(fallback[usize::from(hand.min(1))])
+    }
+
+    /// Which of `n` swatches is currently picked by some hand (for the on-wall highlight).
+    pub fn swatch_active(&self, n: usize) -> Vec<bool> {
+        let mut out = vec![false; n];
+        for &i in self.selected.values() {
+            if i < n {
+                out[i] = true;
+            }
+        }
+        out
     }
 
     /// True if `key`'s stroke would jump to `at` (tracks crossed): the stroke ends here.
@@ -155,17 +207,22 @@ impl Drawing {
         }
     }
 
-    /// Adds `h` to its stroke, or starts one.
-    fn paint(&mut self, key: (u64, u8), h: &HandSample, now: f64) {
+    /// Adds `h` to its stroke, or starts one. Spray (`opts.continuous`) keeps depositing a dot on
+    /// a spot the hand holds still, so held paint builds up.
+    fn paint(&mut self, key: (u64, u8), h: &HandSample, now: f64, opts: &PaintOpts) {
         match self.active.get_mut(&key) {
             Some(a) => {
                 a.seen = now;
                 let stroke = &mut self.strokes[a.index];
                 let last = *stroke.points.last().expect("strokes start with a point");
+                let rgb = stroke.rgb;
                 if last.distance(h.at) >= MIN_STEP {
                     stroke.points.push(h.at);
                     stroke.last = now;
-                    self.fresh.push(Segment { a: last, b: h.at, color: stroke.color, at: now });
+                    self.fresh.push(Segment { a: last, b: h.at, rgb, at: now });
+                } else if opts.continuous {
+                    stroke.last = now;
+                    self.fresh.push(Segment { a: h.at, b: h.at, rgb, at: now });
                 }
             }
             None => {
@@ -173,9 +230,9 @@ impl Drawing {
                     self.strokes.remove(0);
                     self.active.values_mut().for_each(|a| a.index = a.index.saturating_sub(1));
                 }
-                let color = h.hand.min(1);
-                self.strokes.push(Stroke { points: vec![h.at], color, started: now, last: now });
-                self.fresh.push(Segment { a: h.at, b: h.at, color, at: now });
+                let rgb = self.current_colour(key.0, key.1, opts.fallback);
+                self.strokes.push(Stroke { points: vec![h.at], rgb, started: now, last: now });
+                self.fresh.push(Segment { a: h.at, b: h.at, rgb, at: now });
                 let index = self.strokes.len() - 1;
                 self.active.insert(key, ActiveStroke { index, seen: now, still: (h.at, now) });
             }

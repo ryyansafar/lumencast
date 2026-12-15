@@ -500,7 +500,7 @@ fn segment_distance(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
 }
 
 // Drawable wall canvas: the old paint (faded) plus this frame's segments. tex_b: old canvas.
-// items[2i] = (ax, ay, bx, by), items[2i+1] = (width, colour index, unused, unused).
+// items[2i] = (ax, ay, bx, by), items[2i+1] = (width, r, g, b) — the stroke's colour.
 @fragment
 fn fs_draw(in: VOut) -> @location(0) vec4<f32> {
     let p = aspect_uv(in.uv);
@@ -512,7 +512,7 @@ fn fs_draw(in: VOut) -> @location(0) vec4<f32> {
         let d = segment_distance(p, vec2<f32>(a.x * u.color_b.w, a.y), vec2<f32>(a.z * u.color_b.w, a.w));
         let w = max(b.x, 1e-3);
         let ink = 1.0 - smoothstep(w * 0.7, w, d);
-        let col = select(u.color_b.rgb, u.color_a.rgb, b.y < 0.5);
+        let col = b.yzw;
         c = vec4<f32>(mix(c.rgb, col, ink), max(c.a, ink));
     }
     return c;

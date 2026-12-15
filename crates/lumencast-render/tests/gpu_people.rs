@@ -163,6 +163,220 @@ fn painter(t: f32, _counter: u64) -> PeopleFrame {
     PeopleFrame { time: f64::from(t), cameras: vec![cam], ..Default::default() }
 }
 
+fn max_ch(px: &[u8]) -> u8 {
+    px[0].max(px[1]).max(px[2])
+}
+
+/// Where the picture is brightest (the middle of a held dab).
+fn brightest(run: &Run) -> (i32, i32) {
+    let (w, h) = (run.size[0], run.size[1]);
+    let mut best = (0i32, 0i32, 0u8);
+    for y in 0..h {
+        for x in 0..w {
+            let v = max_ch(&run.rgba[((y * w + x) * 4) as usize..][..3]);
+            if v > best.2 {
+                best = (x as i32, y as i32, v);
+            }
+        }
+    }
+    (best.0, best.1)
+}
+
+/// Mean brightness of the pixels whose distance from `(cx, cy)` is in `r0..=r1`.
+fn ring_mean(run: &Run, cx: i32, cy: i32, r0: f32, r1: f32) -> f32 {
+    let (w, h) = (run.size[0] as i32, run.size[1] as i32);
+    let (mut s, mut n) = (0.0f32, 0u32);
+    for y in (cy - r1 as i32)..=(cy + r1 as i32) {
+        for x in (cx - r1 as i32)..=(cx + r1 as i32) {
+            if x < 0 || y < 0 || x >= w || y >= h {
+                continue;
+            }
+            let d = (((x - cx).pow(2) + (y - cy).pow(2)) as f32).sqrt();
+            if d >= r0 && d <= r1 {
+                s += f32::from(max_ch(&run.rgba[((y * w + x) * 4) as usize..][..3]));
+                n += 1;
+            }
+        }
+    }
+    s / n.max(1) as f32
+}
+
+/// Total ink laid down (sum of the brightest channel over every pixel).
+fn ink(rgba: &[u8]) -> f64 {
+    rgba.chunks(4).map(|p| f64::from(max_ch(&p[..3]))).sum()
+}
+
+/// Saves a raw RGBA buffer to `design/renders/` when `LUMENCAST_PEOPLE_RENDERS=1`.
+fn save_rgba(name: &str, w: u32, h: u32, rgba: Vec<u8>) {
+    if std::env::var("LUMENCAST_PEOPLE_RENDERS").as_deref() != Ok("1") {
+        return;
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design/renders");
+    std::fs::create_dir_all(&dir).unwrap();
+    image::RgbaImage::from_raw(w, h, rgba).unwrap().save(dir.join(name)).unwrap();
+    println!("wrote design/renders/{name}");
+}
+
+/// Two equal-size pictures side by side, with a thin divider.
+fn side_by_side(a: &Run, b: &Run) -> (u32, u32, Vec<u8>) {
+    let (w, h) = (a.size[0], a.size[1]);
+    let gap = 6u32;
+    let out_w = w * 2 + gap;
+    let mut out = vec![0u8; (out_w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let src = ((y * w + x) * 4) as usize;
+            let da = ((y * out_w + x) * 4) as usize;
+            out[da..da + 4].copy_from_slice(&a.rgba[src..src + 4]);
+            let db = ((y * out_w + x + w + gap) * 4) as usize;
+            out[db..db + 4].copy_from_slice(&b.rgba[src..src + 4]);
+        }
+    }
+    (out_w, h, out)
+}
+
+/// One right hand held still at `at` (picture coordinates).
+fn hold_hand(at: Vec2) -> impl Fn(f32, u64) -> PeopleFrame {
+    move |t: f32, _| {
+        let mut k = [Keypoint::default(); KEYPOINTS];
+        k[RIGHT_WRIST] = Keypoint::new(at.x, at.y, 0.9);
+        k[LEFT_WRIST] = Keypoint::new(0.95, 0.95, 0.0);
+        let person = Person2D {
+            id: 1,
+            centroid: at,
+            feet: Vec2::new(at.x, 0.95),
+            bbox: [Vec2::new(at.x - 0.1, 0.1), Vec2::new(at.x + 0.1, 0.95)],
+            keypoints: Some(k),
+            confidence: 0.9,
+            ..Default::default()
+        };
+        let cam = CameraPeople { aspect: 16.0 / 9.0, people: vec![person], mask: None, ..Default::default() };
+        PeopleFrame { time: f64::from(t), cameras: vec![cam], ..Default::default() }
+    }
+}
+
+/// Two hands that each pick a palette swatch along the bottom, then paint a short tag above it.
+fn palette_painter(t: f32, _: u64) -> PeopleFrame {
+    let mut k = [Keypoint::default(); KEYPOINTS];
+    let right = if t < 0.4 {
+        Vec2::new(0.25, 0.95)
+    } else if t < 0.8 {
+        Vec2::new(0.42, 0.45)
+    } else {
+        let s = t - 0.8;
+        Vec2::new(0.42 + s * 0.14, 0.45 - (s * 5.0).sin() * 0.08)
+    };
+    let left = if t < 0.4 {
+        Vec2::new(0.75, 0.95)
+    } else if t < 0.8 {
+        Vec2::new(0.6, 0.6)
+    } else {
+        let s = t - 0.8;
+        Vec2::new(0.6 - s * 0.12, 0.6 + s * 0.06)
+    };
+    k[RIGHT_WRIST] = Keypoint::new(right.x, right.y, 0.9);
+    k[LEFT_WRIST] = Keypoint::new(left.x, left.y, 0.9);
+    let person = Person2D {
+        id: 1,
+        centroid: Vec2::new(0.5, 0.5),
+        feet: Vec2::new(0.5, 0.95),
+        bbox: [Vec2::new(0.2, 0.1), Vec2::new(0.8, 0.95)],
+        keypoints: Some(k),
+        confidence: 0.9,
+        ..Default::default()
+    };
+    let cam = CameraPeople { aspect: 16.0 / 9.0, people: vec![person], mask: None, ..Default::default() };
+    PeopleFrame { time: f64::from(t), cameras: vec![cam], ..Default::default() }
+}
+
+#[test]
+fn spray_is_denser_in_the_centre_builds_up_and_differs_from_the_marker() {
+    let Some((device, queue)) = device() else { return };
+    let spray = project(&[
+        "source 1 drawing",
+        "fx 1 brush 0.08",
+        "fx 1 mirror off",
+        "fx 1 cursor off",
+        "fx 1 brush-style spray",
+    ]);
+    let at = Vec2::new(0.5, 0.5);
+    let long = run(&device, &queue, &spray, 1.8, hold_hand(at));
+    save(&long, "spray_buildup.png");
+    assert!(lit_fraction(&long.rgba) > 0.003, "spray painted: {}", lit_fraction(&long.rgba));
+    let (cx, cy) = brightest(&long);
+    let centre = ring_mean(&long, cx, cy, 0.0, 5.0);
+    let edge = ring_mean(&long, cx, cy, 16.0, 26.0);
+    assert!(centre > edge * 1.3, "a spray dab is denser in the centre than at the edge: {centre} vs {edge}");
+
+    // Holding the can longer lays down more paint (build-up).
+    let short = run(&device, &queue, &spray, 0.55, hold_hand(at));
+    assert!(
+        ink(&long.rgba) > ink(&short.rgba) * 1.2,
+        "spray builds up over time: {} vs {}",
+        ink(&long.rgba),
+        ink(&short.rgba)
+    );
+
+    // Deterministic, and not the same picture as the marker.
+    let again = run(&device, &queue, &spray, 1.8, hold_hand(at));
+    assert_eq!(long.rgba, again.rgba, "the same spray gives the same picture");
+    let marker = project(&["source 1 drawing", "fx 1 brush 0.08", "fx 1 mirror off", "fx 1 cursor off"]);
+    let mk = run(&device, &queue, &marker, 1.8, hold_hand(at));
+    assert_ne!(mk.rgba, long.rgba, "spray is not the plain marker");
+    let (mx, my) = brightest(&mk);
+    let (mk_core, spray_core) = (ring_mean(&mk, mx, my, 0.0, 5.0), ring_mean(&long, cx, cy, 0.0, 5.0));
+    assert!(mk_core > 180.0 && spray_core > 180.0, "both saturate the core: {mk_core} / {spray_core}");
+    assert!((mk_core - spray_core).abs() < 30.0, "spray reaches the same core colour as the marker");
+    assert!(
+        ring_mean(&long, cx, cy, 16.0, 26.0) > ring_mean(&mk, mx, my, 16.0, 26.0),
+        "the spray cone spreads softer and wider than the marker edge"
+    );
+
+    // A look render: the same hand-drawn stroke as Marker (left) and Spray (right).
+    let marker_stroke = run(&device, &queue, &marker, 3.0, painter);
+    let spray_stroke = run(&device, &queue, &spray, 3.0, painter);
+    let (sw, sh, buf) = side_by_side(&marker_stroke, &spray_stroke);
+    save_rgba("spray_marker_vs_spray.png", sw, sh, buf);
+}
+
+#[test]
+fn the_on_wall_palette_renders_and_two_hands_paint_in_different_colours() {
+    let Some((device, queue)) = device() else { return };
+    let p = project(&[
+        "source 1 drawing",
+        "fx 1 brush 0.06",
+        "fx 1 mirror off",
+        "fx 1 cursor off",
+        "fx 1 brush-style spray",
+        "fx 1 palette on",
+    ]);
+    let r = run(&device, &queue, &p, 2.3, palette_painter);
+    save(&r, "spray_palette.png");
+    let (w, h) = (r.size[0], r.size[1]);
+    let band_row = ((h as f32 * 0.95) as u32).min(h - 1);
+    let band_lit = (0..w).filter(|&x| max_ch(&r.rgba[((band_row * w + x) * 4) as usize..][..3]) > 40).count();
+    assert!(band_lit as f32 / w as f32 > 0.7, "the palette strip fills the bottom: {band_lit}/{w}");
+    let mut red = 0;
+    let mut blue = 0;
+    for y in 0..(h as f32 * 0.82) as u32 {
+        for x in 0..w {
+            let px = &r.rgba[((y * w + x) * 4) as usize..][..3];
+            if max_ch(px) < 50 {
+                continue;
+            }
+            let (rr, gg, bb) = (i16::from(px[0]), i16::from(px[1]), i16::from(px[2]));
+            if rr > bb + 40 && rr > gg + 40 {
+                red += 1;
+            } else if bb > rr + 40 && bb > gg + 20 {
+                blue += 1;
+            }
+        }
+    }
+    assert!(red > 30 && blue > 30, "two hands painted two colours above the strip: red {red}, blue {blue}");
+    // The painted tags stay in the middle of the wall, not flooding it.
+    assert!(lit_fraction(&r.rgba) < 0.5, "the wall is not flooded: {}", lit_fraction(&r.rgba));
+}
+
 #[test]
 fn a_hand_held_still_paints_on_the_drawable_wall_and_clear_wipes_it() {
     let Some((device, queue)) = device() else { return };

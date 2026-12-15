@@ -40,6 +40,10 @@ struct U {
     p7: vec4<f32>,
     // spots, prints, segments, decay per frame
     counts: vec4<f32>,
+    // Drawable wall: brush style (0 marker, 1 spray), spread, drips (0/1), palette swatch count
+    draw0: vec4<f32>,
+    // Drawable wall: palette position (0 bottom, 1 top), palette on (0/1), frame, unused
+    draw1: vec4<f32>,
     items: array<vec4<f32>, 128>,
 };
 
@@ -499,21 +503,57 @@ fn segment_distance(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
     return distance(p, a + ab * t);
 }
 
+// How much paint one spray segment lays on pixel `uv` this frame: a soft radial falloff (denser
+// in the centre) broken up by hash grain, so the edge is a sparse speckle like real airbrush. The
+// grain shifts each frame, so holding the can on one spot fills more speckles over time (build-up).
+fn spray_dab(p: vec2<f32>, uv: vec2<f32>, a: vec2<f32>, b: vec2<f32>, w: f32, spread: f32, i: i32, frame: f32) -> f32 {
+    let d = segment_distance(p, a, b);
+    let radius = w * (0.8 + 1.8 * spread);
+    let t = clamp(d / radius, 0.0, 1.0);
+    let falloff = pow(1.0 - t, 1.0 + 3.0 * spread);
+    let cell = floor(uv / texel() * 0.8) + vec2<f32>(frame * 1.7, f32(i) * 0.37);
+    let g = hash12(cell);
+    // A pixel receives a dab when its speckle falls under the local density: nearly always in the
+    // centre, rarely at the rim.
+    return falloff * step(g, falloff);
+}
+
 // Drawable wall canvas: the old paint (faded) plus this frame's segments. tex_b: old canvas.
 // items[2i] = (ax, ay, bx, by), items[2i+1] = (width, r, g, b) — the stroke's colour.
+// draw0 = (style, spread, drips, palette count).
 @fragment
 fn fs_draw(in: VOut) -> @location(0) vec4<f32> {
     let p = aspect_uv(in.uv);
     var c = textureSampleLevel(tex_b, samp, in.uv, 0.0) * u.counts.w;
     let n = i32(u.counts.z);
+    let spray = u.draw0.x > 0.5;
+    let spread = u.draw0.y;
+    let frame = u.draw1.z;
     for (var i = 0; i < n; i++) {
         let a = u.items[2 * i];
         let b = u.items[2 * i + 1];
-        let d = segment_distance(p, vec2<f32>(a.x * u.color_b.w, a.y), vec2<f32>(a.z * u.color_b.w, a.w));
+        let pa = vec2<f32>(a.x * u.color_b.w, a.y);
+        let pb = vec2<f32>(a.z * u.color_b.w, a.w);
         let w = max(b.x, 1e-3);
-        let ink = 1.0 - smoothstep(w * 0.7, w, d);
         let col = b.yzw;
-        c = vec4<f32>(mix(c.rgb, col, ink), max(c.a, ink));
+        if spray {
+            // Semi-transparent build-up: each pass moves the pixel part way to the paint colour.
+            let add = spray_dab(p, in.uv, pa, pb, w, spread, i, frame) * 0.45;
+            c = vec4<f32>(mix(c.rgb, col, add), min(c.a + add, 1.0));
+        } else {
+            let d = segment_distance(p, pa, pb);
+            let ink = 1.0 - smoothstep(w * 0.7, w, d);
+            c = vec4<f32>(mix(c.rgb, col, ink), max(c.a, ink));
+        }
+    }
+    // Drips: where spray paint has pooled, let it trickle down a few thin runs and dry.
+    if spray && u.draw0.z > 0.5 {
+        let up = textureSampleLevel(tex_b, samp, in.uv - vec2<f32>(0.0, texel().y * 1.5), 0.0);
+        let colsel = hash12(vec2<f32>(floor(in.uv.x / (texel().x * 7.0)), 3.0));
+        let run = step(0.9, colsel);
+        if run > 0.5 && up.a > 0.6 && up.a > c.a + 0.04 {
+            c = vec4<f32>(mix(c.rgb, up.rgb, 0.18 * up.a), max(c.a, up.a * 0.92));
+        }
     }
     return c;
 }
@@ -558,6 +598,37 @@ fn fs_draw_show(in: VOut) -> @location(0) vec4<f32> {
         g += textureSampleLevel(tex_a, samp, in.uv + vec2<f32>(cos(a), sin(a)) * t, 0.0).rgb;
     }
     var col = c.rgb + g / 8.0 * 0.45;
+    // The on-wall palette strip: a row of swatches along one edge, the picked one framed in white.
+    // The band height matches PALETTE_BAND in the core so a hand picks the swatch it is over.
+    if u.draw1.y > 0.5 {
+        let sw_n = i32(u.draw0.w);
+        let band = 0.11;
+        let top = u.draw1.x > 0.5;
+        var inband = false;
+        var v = 0.0;
+        if top {
+            inband = in.uv.y <= band;
+            v = in.uv.y / band;
+        } else {
+            inband = in.uv.y >= 1.0 - band;
+            v = (in.uv.y - (1.0 - band)) / band;
+        }
+        if inband && sw_n > 0 {
+            let fx = in.uv.x * f32(sw_n);
+            let idx = clamp(i32(fx), 0, sw_n - 1);
+            // Swatches live in the reserved tail of `items` (last 16 slots), away from segments.
+            let sw = u.items[112 + idx];
+            let edgex = min(fract(fx), 1.0 - fract(fx));
+            let inside = step(0.06, edgex);
+            var sc = sw.rgb * inside;
+            // The picked swatch gets a bold white frame so you can see which colour is active.
+            if sw.w > 0.5 {
+                let frame = f32(edgex < 0.14 || v < 0.22 || v > 0.9);
+                sc = mix(sc, vec3<f32>(1.0), frame);
+            }
+            col = sc;
+        }
+    }
     let p = aspect_uv(in.uv);
     let n = min(i32(u.counts.x), 9);
     for (var i = 0; i < n; i++) {

@@ -15,8 +15,8 @@ use std::collections::HashMap;
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3};
 use lumencast_core::effects::{
-    Backdrop, Drawing, DrawingFx, FollowSpotFx, Footsteps, FootstepsFx, FxMapping, HandSample, SilhouetteFx,
-    SilhouetteStyle, SpotAt, ECHO_COPIES,
+    Backdrop, Drawing, DrawingFx, FollowSpotFx, Footsteps, FootstepsFx, FxMapping, HandSample, PalettePos,
+    SilhouetteFx, SilhouetteStyle, SpotAt, ECHO_COPIES, MAX_SWATCHES,
 };
 use lumencast_core::people::{CameraPeople, Plane, LEFT_WRIST, RIGHT_WRIST};
 use lumencast_core::{PeopleFrame, Project, SourceKind, Surface};
@@ -31,13 +31,16 @@ const SIM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const ECHO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 /// Most spots, prints (two slots each) or segments (two slots each) per frame.
 const ITEMS: usize = 128;
+/// The Drawable wall's palette swatches live in the last [`MAX_SWATCHES`] item slots, so segments
+/// (which fill from the start) and the palette never share a slot in one uniform write.
+const SWATCH_BASE: usize = ITEMS - MAX_SWATCHES;
 /// Wave steps per frame.
 const WAVE_STEPS: usize = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct FxUniform {
-    head: [[f32; 4]; 17],
+    head: [[f32; 4]; 19],
     items: [[f32; 4]; ITEMS],
 }
 
@@ -47,6 +50,10 @@ const COLOR_B: usize = 11;
 const AGES: usize = 12;
 const P7: usize = 15;
 const COUNTS: usize = 16;
+/// Drawable wall: brush style, spread, drips, palette count.
+const DRAW0: usize = 17;
+/// Drawable wall: palette position, palette on, frame, unused.
+const DRAW1: usize = 18;
 /// Head slots the Drawable wall's hand cursors use (p1..p6 and the echo ages).
 const CURSOR_SLOTS: [usize; 9] = [4, 5, 6, 7, 8, 9, 12, 13, 14];
 
@@ -511,7 +518,10 @@ impl PeoplePass {
         let canvas = st.canvas.get_or_insert_with(|| PingPong::new(device, FX_SIZE));
         let segments = st.drawing.take_segments();
         let width = fx.brush / mapping.size.y.max(0.05);
-        let n = segments.len().min(ITEMS / 2);
+        // Segments fill the start of `items`; the palette swatches sit in a reserved tail so one
+        // uniform write serves both the draw and show passes (queue writes are not interleaved
+        // with the passes between them).
+        let n = segments.len().min(SWATCH_BASE / 2);
         for (i, seg) in segments.iter().take(n).enumerate() {
             u.items[2 * i] = [seg.a.x, seg.a.y, seg.b.x, seg.b.y];
             u.items[2 * i + 1] = [width, seg.rgb[0], seg.rgb[1], seg.rgb[2]];
@@ -526,8 +536,20 @@ impl PeoplePass {
         };
         let colour = crate::people_draw::cursor_colour(s.source.color_a, s.source.color_b) as f32;
         u.head[COUNTS] = [cursors.len() as f32, colour, n as f32, decay];
+        let swatches = fx.palette.shown();
+        let flag = |b: bool| f32::from(u8::from(b));
+        // A frame tick so the spray grain shifts frame to frame (so held paint fills in).
+        let frame_tick = (input.time * 30.0).rem_euclid(4096.0) as f32;
+        u.head[DRAW0] = [flag(fx.style.continuous()), fx.spread, flag(fx.drips), swatches.len() as f32];
+        u.head[DRAW1] = [flag(fx.palette.position == PalettePos::Top), flag(fx.palette.on), frame_tick, 0.0];
         for (slot, c) in CURSOR_SLOTS.iter().zip(&cursors) {
             u.head[*slot] = *c;
+        }
+        if fx.palette.on && !swatches.is_empty() {
+            let active = st.drawing.swatch_active(swatches.len());
+            for (i, (c, &on)) in swatches.iter().zip(&active).enumerate() {
+                u.items[SWATCH_BASE + i] = [c[0], c[1], c[2], flag(on)];
+            }
         }
         queue.write_buffer(&st.uniform, 0, bytemuck::bytes_of(u));
         self.pass(device, enc, "fs_draw", canvas.write(), &st.uniform, [None, Some(canvas.read()), None, None], None);

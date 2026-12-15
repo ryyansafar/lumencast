@@ -377,6 +377,47 @@ fn the_on_wall_palette_renders_and_two_hands_paint_in_different_colours() {
     assert!(lit_fraction(&r.rgba) < 0.5, "the wall is not flooded: {}", lit_fraction(&r.rgba));
 }
 
+/// How far down the lit paint reaches (the largest y with a lit pixel), 0..1.
+fn lowest_paint(run: &Run) -> f32 {
+    let (w, h) = (run.size[0], run.size[1]);
+    for y in (0..h).rev() {
+        if (0..w).any(|x| max_ch(&run.rgba[((y * w + x) * 4) as usize..][..3]) > 40) {
+            return y as f32 / h as f32;
+        }
+    }
+    0.0
+}
+
+#[test]
+fn drips_let_heavy_spray_run_downward() {
+    let Some((device, queue)) = device() else { return };
+    let at = Vec2::new(0.5, 0.35);
+    let dry = project(&[
+        "source 1 drawing",
+        "fx 1 brush 0.1",
+        "fx 1 mirror off",
+        "fx 1 cursor off",
+        "fx 1 brush-style spray",
+    ]);
+    let wet = project(&[
+        "source 1 drawing",
+        "fx 1 brush 0.1",
+        "fx 1 mirror off",
+        "fx 1 cursor off",
+        "fx 1 brush-style spray",
+        "fx 1 drips on",
+    ]);
+    let no_drip = run(&device, &queue, &dry, 1.4, hold_hand(at));
+    let drip = run(&device, &queue, &wet, 1.4, hold_hand(at));
+    save(&drip, "spray_drips.png");
+    assert!(
+        lowest_paint(&drip) > lowest_paint(&no_drip) + 0.02,
+        "drips reach further down than a dry dab: {} vs {}",
+        lowest_paint(&drip),
+        lowest_paint(&no_drip)
+    );
+}
+
 #[test]
 fn a_hand_held_still_paints_on_the_drawable_wall_and_clear_wipes_it() {
     let Some((device, queue)) = device() else { return };

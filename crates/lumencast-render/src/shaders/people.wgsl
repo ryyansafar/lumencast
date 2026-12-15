@@ -546,13 +546,14 @@ fn fs_draw(in: VOut) -> @location(0) vec4<f32> {
             c = vec4<f32>(mix(c.rgb, col, ink), max(c.a, ink));
         }
     }
-    // Drips: where spray paint has pooled, let it trickle down a few thin runs and dry.
+    // Drips: where spray paint has pooled, let it trickle down a few thin runs and dry. Each
+    // frame a pixel inherits a little of the heavier paint just above it, so a run creeps down.
     if spray && u.draw0.z > 0.5 {
         let up = textureSampleLevel(tex_b, samp, in.uv - vec2<f32>(0.0, texel().y * 1.5), 0.0);
-        let colsel = hash12(vec2<f32>(floor(in.uv.x / (texel().x * 7.0)), 3.0));
-        let run = step(0.9, colsel);
-        if run > 0.5 && up.a > 0.6 && up.a > c.a + 0.04 {
-            c = vec4<f32>(mix(c.rgb, up.rgb, 0.18 * up.a), max(c.a, up.a * 0.92));
+        let colsel = hash12(vec2<f32>(floor(in.uv.x / (texel().x * 4.0)), 3.0));
+        let run = step(0.78, colsel);
+        if run > 0.5 && up.a > 0.3 && up.a > c.a + 0.02 {
+            c = vec4<f32>(mix(c.rgb, up.rgb, 0.3 * up.a), max(c.a, up.a * 0.975));
         }
     }
     return c;

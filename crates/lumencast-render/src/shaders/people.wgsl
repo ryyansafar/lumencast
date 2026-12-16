@@ -503,19 +503,28 @@ fn segment_distance(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
     return distance(p, a + ab * t);
 }
 
-// How much paint one spray segment lays on pixel `uv` this frame: a soft radial falloff (denser
-// in the centre) broken up by hash grain, so the edge is a sparse speckle like real airbrush. The
-// grain shifts each frame, so holding the can on one spot fills more speckles over time (build-up).
+// How opaque one spray segment lays paint on pixel `uv` this frame, like a spray can held at
+// normal distance: a solid, near-opaque core; a grainy speckled rim where the hash stipple lives;
+// and a faint sparse overspray just beyond the cone. The grain shifts each frame, so holding the
+// can on one spot keeps filling speckles and the whole blob builds to solid over time.
 fn spray_dab(p: vec2<f32>, uv: vec2<f32>, a: vec2<f32>, b: vec2<f32>, w: f32, spread: f32, i: i32, frame: f32) -> f32 {
     let d = segment_distance(p, a, b);
-    let radius = w * (0.8 + 1.8 * spread);
-    let t = clamp(d / radius, 0.0, 1.0);
-    let falloff = pow(1.0 - t, 1.0 + 3.0 * spread);
-    let cell = floor(uv / texel() * 0.8) + vec2<f32>(frame * 1.7, f32(i) * 0.37);
+    let radius = w * (1.2 + 1.5 * spread);
+    let inner = radius * 0.55;
+    let halo = radius * 1.5;
+    let cell = floor(uv / texel() * 0.9) + vec2<f32>(frame * 1.7, f32(i) * 0.37);
     let g = hash12(cell);
-    // A pixel receives a dab when its speckle falls under the local density: nearly always in the
-    // centre, rarely at the rim.
-    return falloff * step(g, falloff);
+    if d <= inner {
+        // Flat, opaque core: one confident pass already reads as a bold tag.
+        return 0.95;
+    }
+    // Beyond the core: a solid shoulder that fades smoothly out (no seam), with grainy spray
+    // speckle on top — dense just past the core, sparse overspray particles near the halo.
+    let t = clamp((d - inner) / max(halo - inner, 1e-4), 0.0, 1.0);
+    let base = 0.95 * (1.0 - smoothstep(0.0, 0.45, t));
+    let density = pow(1.0 - t, 1.4);
+    let speckle = select(0.0, 0.85 * density, g < density);
+    return max(base, speckle);
 }
 
 // Drawable wall canvas: the old paint (faded) plus this frame's segments. tex_b: old canvas.
@@ -537,8 +546,8 @@ fn fs_draw(in: VOut) -> @location(0) vec4<f32> {
         let w = max(b.x, 1e-3);
         let col = b.yzw;
         if spray {
-            // Semi-transparent build-up: each pass moves the pixel part way to the paint colour.
-            let add = spray_dab(p, in.uv, pa, pb, w, spread, i, frame) * 0.45;
+            // A bold core in one pass; the speckled rim and overspray still build up over passes.
+            let add = spray_dab(p, in.uv, pa, pb, w, spread, i, frame);
             c = vec4<f32>(mix(c.rgb, col, add), min(c.a + add, 1.0));
         } else {
             let d = segment_distance(p, pa, pb);

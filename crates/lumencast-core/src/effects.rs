@@ -928,7 +928,7 @@ pub const DRAW_FADE_RANGE: (f32, f32) = (0.0, 120.0);
 pub const REACH_RANGE: (f32, f32) = (0.02, 0.5);
 pub const HOLD_RANGE: (f32, f32) = (0.1, 2.0);
 pub const SPREAD_RANGE: (f32, f32) = (0.0, 1.0);
-const DEFAULT_SPREAD: f32 = 0.5;
+const DEFAULT_SPREAD: f32 = 0.6;
 
 fn is_default_spread(v: &f32) -> bool {
     *v == DEFAULT_SPREAD

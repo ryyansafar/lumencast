@@ -99,23 +99,30 @@ fn a_lost_camera_fades_the_mask_out_over_a_second() {
     assert!((p.frame().envelope - 1.0).abs() < 1e-6, "full once working");
     // The camera stops: the same mask (same counter) or none at all.
     let mut log = Vec::new();
-    while t < 3.0 {
+    while t < 4.0 {
         t += 1.0 / 30.0;
         let f = p.update(t, None, PARAMS);
         log.push((t, f.envelope, f.health));
     }
+    // Lost is declared after LOST_AFTER_S, then the mask is held full for LOST_HOLD_S more, then
+    // the fade begins and takes FADE_S.
     let lost_at = 20.0 / 30.0 + LOST_AFTER_S;
+    let fade_at = lost_at + f64::from(LOST_HOLD_S);
     for (t, env, health) in &log {
         if *t < lost_at - 0.02 {
             assert!((env - 1.0).abs() < 1e-6 && *health == MaskHealth::Working, "{t}: {env}");
         }
-        if *t > lost_at + 0.02 {
+        if (lost_at + 0.02..fade_at - 0.02).contains(t) {
             assert_eq!(*health, MaskHealth::CameraLost);
-            let expected = (1.0 - (*t - lost_at) as f32 / FADE_S).max(0.0);
+            assert!((env - 1.0).abs() < 1e-6, "held full through the hold at {t}: {env}");
+        }
+        if *t > fade_at + 0.02 {
+            assert_eq!(*health, MaskHealth::CameraLost);
+            let expected = (1.0 - (*t - fade_at) as f32 / FADE_S).max(0.0);
             assert!((env - expected).abs() < 0.06, "{t}: {env} vs {expected}");
         }
     }
-    assert_eq!(log.last().unwrap().1, 0.0, "gone after a second");
+    assert_eq!(log.last().unwrap().1, 0.0, "gone after the hold plus the fade");
     // It comes back quickly once pictures arrive again.
     for c in 21..30 {
         t += 1.0 / 30.0;
@@ -123,6 +130,34 @@ fn a_lost_camera_fades_the_mask_out_over_a_second() {
     }
     assert_eq!(p.frame().health, MaskHealth::Working);
     assert!(p.frame().envelope > 0.99);
+}
+
+#[test]
+fn a_brief_dropout_within_the_hold_never_lowers_the_mask() {
+    let mut p = MaskProcessor::new();
+    let (w, h) = MaskProcessor::grid_for(320, 180);
+    let m = |c| mask(w, h, c, |x, _| x < 20);
+    let mut t = 0.0;
+    for c in 1..=20 {
+        t = c as f64 / 30.0;
+        p.update(t, Some(&m(c)), PARAMS);
+    }
+    assert_eq!(p.frame().health, MaskHealth::Working);
+    assert!((p.frame().envelope - 1.0).abs() < 1e-6);
+    // The camera drops out for just short of LOST_AFTER_S + LOST_HOLD_S, then returns. The mask
+    // is held full the whole time: nobody is re-lit by a momentary webcam hiccup.
+    let gap = (LOST_AFTER_S + f64::from(LOST_HOLD_S)) - 0.05;
+    let resume = t + gap;
+    while t < resume {
+        t += 1.0 / 30.0;
+        let f = p.update(t, None, PARAMS);
+        assert!((f.envelope - 1.0).abs() < 1e-6, "held full during a brief dropout at {t}: {}", f.envelope);
+    }
+    // A fresh picture arrives: straight back to Working, still full.
+    t += 1.0 / 30.0;
+    let f = p.update(t, Some(&m(21)), PARAMS);
+    assert_eq!(f.health, MaskHealth::Working);
+    assert!((f.envelope - 1.0).abs() < 1e-6, "no dip on recovery: {}", f.envelope);
 }
 
 #[test]

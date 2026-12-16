@@ -10,10 +10,11 @@
 //!   [`HOLD_S`] are kept (a temporal maximum) so the trailing edge never uncovers early.
 //! * **Grow and Feather**: full strength up to Grow past the body, fading to nothing over
 //!   Feather, from an exact distance transform.
-//! * **Safety**: when the camera stops delivering, the mask fades out over [`FADE_S`]; when it
-//!   suddenly covers more than [`COVERAGE_CAP`] of the projector image (the camera sees the
-//!   projection, or the light changed) it fades out too and says so, instead of blacking out the
-//!   show.
+//! * **Safety**: when the camera stops delivering, the mask is held at full strength for
+//!   [`LOST_HOLD_S`] (so a brief dropout never re-lights a person) and then fades out over
+//!   [`FADE_S`]; when it suddenly covers more than [`COVERAGE_CAP`] of the projector image (the
+//!   camera sees the projection, or the light changed) it fades out at once and says so, instead
+//!   of blacking out the show.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -30,6 +31,10 @@ pub const LATENCY_S: f32 = 0.12;
 pub const HOLD_S: f64 = 0.15;
 /// No new mask for this long: the camera is lost, seconds.
 pub const LOST_AFTER_S: f64 = 0.6;
+/// Once the camera is lost the mask is held at full strength this much longer before the fade
+/// begins, so a brief webcam dropout never re-lights a person. On top of the leading-edge
+/// [`HOLD_S`]; the fade still completes if the camera stays gone, so the show never blacks out.
+pub const LOST_HOLD_S: f32 = 0.6;
 /// How long the mask takes to fade out (camera lost, too much covered), seconds.
 pub const FADE_S: f32 = 1.0;
 /// How long it takes to come back, seconds.
@@ -172,10 +177,21 @@ impl MaskProcessor {
             (true, false, true) => MaskHealth::TooMuch,
             _ => MaskHealth::Working,
         };
+        // A lost camera holds the mask at full strength for [`LOST_HOLD_S`] before the fade
+        // begins, so a brief dropout never re-lights a person. A coverage flood ([`MaskHealth::
+        // TooMuch`]) fades at once, since there the camera is still delivering and the mask is
+        // wrong, not merely stale.
+        let holding = self.out.health == MaskHealth::CameraLost
+            && self.last_new.is_some_and(|t| now - t < LOST_AFTER_S + f64::from(LOST_HOLD_S));
         let target = if self.out.health == MaskHealth::Working { 1.0 } else { 0.0 };
         let env = self.out.envelope;
-        self.out.envelope =
-            if target > env { (env + dt / RISE_S).min(target) } else { (env - dt / FADE_S).max(target) };
+        self.out.envelope = if holding {
+            env
+        } else if target > env {
+            (env + dt / RISE_S).min(target)
+        } else {
+            (env - dt / FADE_S).max(target)
+        };
         &self.out
     }
 

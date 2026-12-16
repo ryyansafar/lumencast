@@ -150,7 +150,7 @@ Simulated people never reach the locked Show view unless **Allow simulation in S
 - The mask works in the Show view and while the editor is behind other windows or minimised, as long as the projector output is on screen.
 - **People mask and Shadow outline on/off are the only such changes allowed in Show**: `lumencast-cli send "people-mask 1 off"` or `"shadow-outline 1 off"` (or MCP `set_people_mask` / `set_shadow_outline` with `on`). Nothing else about them can change while locked.
 - **Blackout** still overrides everything.
-- **The camera stops** (unplugged, lost): the mask fades out over a second and Health says `People mask on P1: camera lost`. The show keeps playing, people are lit again until the camera is back; it fades back in by itself.
+- **The camera stops** (unplugged, lost): the mask is first held at full strength for about half a second, so a brief webcam dropout never re-lights anyone, and only then fades out over a second. Health says `People mask on P1: camera lost`. The show keeps playing, people are lit again until the camera is back; it fades back in by itself.
 - **The mask suddenly covers most of the image** (it jumps past 60% within half a second, or covers 90%: the camera sees the projection, or the light changed): instead of blacking out the show, the mask fades out and Health says `it covered most of the image, so it is paused`. It comes back once it covers less than half. Someone walking up to the lens grows the mask gradually and stays masked.
 
 ## Commands

@@ -26,6 +26,17 @@ pub const NOTE_VELOCITY: u8 = 100;
 /// How long the person enter / leave note pulses are held by the sender.
 pub const PULSE_SECONDS: f64 = 0.08;
 pub const MAX_ZONES: usize = 32;
+/// Lumencast's own sensor-bus OSC input listens on this UDP port (see `lumencast-sensors`'s
+/// `OSC_PORT`). It is also the default events-out target port, so events sent to a loopback host
+/// here feed Lumencast's own listener instead of the music software they were meant for.
+pub const SENSOR_BUS_OSC_PORT: u16 = DEFAULT_OSC_PORT;
+
+/// True for a host name that resolves to this machine's loopback interface (`localhost`,
+/// `127.0.0.1` and the rest of `127.0.0.0/8`, `::1`, `[::1]`).
+fn is_loopback_host(host: &str) -> bool {
+    let h = host.trim().trim_start_matches('[').trim_end_matches(']');
+    h.eq_ignore_ascii_case("localhost") || h.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
+}
 
 fn one() -> u8 {
     1
@@ -182,6 +193,24 @@ impl Default for EventsConfig {
 impl EventsConfig {
     pub fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// A warning if events are being sent to Lumencast's own sensor-bus OSC input on this
+    /// machine (a loopback host on [`SENSOR_BUS_OSC_PORT`], which is also the default target):
+    /// the bus rejects those packets, so the music software they were meant for never hears
+    /// them and the bus logs a stream of malformed input. `None` when events are off or every
+    /// target is elsewhere. Pure, so callers (editor Health, the CLI) decide how to surface it.
+    pub fn loopback_warning(&self) -> Option<String> {
+        if !self.enabled {
+            return None;
+        }
+        let clashes = self.osc_targets.iter().any(|t| t.port == SENSOR_BUS_OSC_PORT && is_loopback_host(&t.host));
+        clashes.then(|| {
+            format!(
+                "events are sent to this computer on port {SENSOR_BUS_OSC_PORT}, which is also Lumencast's own \
+                 sensor input; point them at your music software's OSC port instead"
+            )
+        })
     }
 
     /// The MIDI output in words, for menus and replies.
@@ -623,6 +652,39 @@ mod tests {
         let mut missing = config;
         missing.zones = vec![EventZone::projector("p", 3, 0.0, 0.0, 1.0, 1.0)];
         assert!(missing.check(&[1]).unwrap_err().contains("projector 3"));
+    }
+
+    #[test]
+    fn loopback_warning_flags_the_sensor_bus_port() {
+        // Off by default, so nothing until events are turned on.
+        let mut config = EventsConfig::default();
+        assert!(config.loopback_warning().is_none(), "events off: no warning");
+        config.enabled = true;
+        // The default target is this machine on the sensor-bus port, so defaults loop.
+        assert_eq!(config.osc_targets[0], OscTarget::default());
+        assert_eq!(SENSOR_BUS_OSC_PORT, DEFAULT_OSC_PORT);
+        assert!(config.loopback_warning().is_some(), "the default target loops into Lumencast's own sensor input");
+        let on = |host: &str, port: u16| EventsConfig {
+            enabled: true,
+            osc_targets: vec![OscTarget { host: host.into(), port }],
+            ..EventsConfig::default()
+        };
+        for host in ["127.0.0.1", "127.0.0.5", "localhost", "LocalHost", "::1", "[::1]"] {
+            assert!(on(host, SENSOR_BUS_OSC_PORT).loopback_warning().is_some(), "{host} on the bus port is a loop");
+        }
+        // Another port on this machine, or the bus port on another machine, is fine.
+        assert!(on("127.0.0.1", 7000).loopback_warning().is_none(), "a different local port is fine");
+        assert!(on("192.168.1.50", SENSOR_BUS_OSC_PORT).loopback_warning().is_none(), "a remote host is fine");
+        // One safe target does not excuse a second that loops.
+        let mixed = EventsConfig {
+            enabled: true,
+            osc_targets: vec![
+                OscTarget { host: "192.168.1.50".into(), port: SENSOR_BUS_OSC_PORT },
+                OscTarget { host: "localhost".into(), port: SENSOR_BUS_OSC_PORT },
+            ],
+            ..EventsConfig::default()
+        };
+        assert!(mixed.loopback_warning().is_some(), "any looping target warns");
     }
 
     #[test]

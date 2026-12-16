@@ -15,6 +15,151 @@ fn first_surface(p: &Project) -> u32 {
 }
 
 #[test]
+fn parsing_and_applying_adversarial_commands_never_panics() {
+    // The command language is the editor's and the CLI's main untrusted surface. Feed a wide
+    // cross-product of verbs and nasty arguments and require that parsing, and then applying any
+    // command that parses, only ever returns Ok/Err — never panics (no slice overrun, no bad
+    // cast, no arithmetic overflow). It does not assert what the errors say; `command.rs` and the
+    // per-area tests cover the messages. This is the safety net under all of them.
+    let verbs = [
+        "",
+        "list",
+        "status",
+        "help",
+        "?",
+        "add-projector",
+        "remove-projector",
+        "add-quad",
+        "add",
+        "add-surface",
+        "remove",
+        "rm",
+        "delete",
+        "show",
+        "enable",
+        "hide",
+        "disable",
+        "lock",
+        "opacity",
+        "pattern",
+        "color",
+        "colour",
+        "color2",
+        "scale",
+        "source",
+        "scene",
+        "viewer",
+        "role",
+        "mask",
+        "size",
+        "mirror",
+        "react",
+        "sensitivity",
+        "rest",
+        "react-camera",
+        "points",
+        "output",
+        "resolution",
+        "speed",
+        "corner",
+        "point",
+        "move",
+        "blackout",
+        "calibrate",
+        "camera-calibration",
+        "people",
+        "events",
+        "soft",
+        "outline",
+        "shadow-outline",
+        "people-mask",
+        "align-camera",
+        "cue",
+        "go",
+        "back",
+        "release",
+        "record",
+        "goto",
+        "zone",
+        "nonsense-verb",
+    ];
+    let args = [
+        "",
+        "1",
+        "0",
+        "-1",
+        "P1",
+        "S1",
+        "p0",
+        "S99999999999999999999",
+        "2147483648",
+        "4294967296",
+        "nan",
+        "NaN",
+        "inf",
+        "-inf",
+        "1e40",
+        "-1e40",
+        "0.5",
+        "1.5",
+        "99999",
+        "9999999999999999999999999",
+        "0x10",
+        "٠٠",
+        "😀",
+        "\"a name\"",
+        "'x'",
+        "on",
+        "off",
+        "maybe",
+        "quad",
+        "polygon",
+        "virtual",
+        "display",
+        "room",
+        "0,0",
+        "1.0.0",
+        "..",
+        "---",
+        "0 0 1 0 1 1 0 1",
+    ];
+    let base = Project::default();
+    for v in verbs {
+        for a in &args {
+            for b in &args {
+                for line in [format!("{v} {a} {b}"), format!("{v} {a} {b} {b} {a}")] {
+                    if let Ok(cmd) = Command::parse(&line) {
+                        let mut p = base.clone();
+                        let _ = cmd.apply(&mut p);
+                    }
+                }
+            }
+        }
+    }
+    // A few pathological raw lines (long, ragged point lists, extreme numbers).
+    let mut p = base.clone();
+    for line in [
+        " ",
+        "\t",
+        "add-surface P1 polygon nan nan nan nan nan nan",
+        "points S1",
+        "resolution P1 99999999 1",
+        "color S1 1 1",
+        "move S1 inf inf",
+        "corner S1 99999999999999999999 0 0",
+        "add-surface P1 quad 0 0 0",
+        &format!("add-surface P1 polygon {}", "0.5 0.5 ".repeat(5000)),
+        &"opacity S1 ".repeat(2000),
+    ] {
+        if let Ok(cmd) = Command::parse(line) {
+            let _ = cmd.apply(&mut p);
+        }
+    }
+    // The parser still works normally afterwards.
+    assert!(Command::parse("list").is_ok());
+}
+
+#[test]
 fn default_project_is_valid_and_round_trips() {
     let p = Project::default();
     p.validate().unwrap();

@@ -228,7 +228,10 @@ impl LumencastServer {
         people: \"silhouette\" (`preset` liquid, echoes, neon, ripples, reveal or particles; tune it with \
         run_command `silhouette <id> ...`), \"follow-spot\", \"footsteps\" or \"drawing\" (a drawable wall; \
         tune them with run_command `fx <id> ...`; `fx <id> draw-camera <name>` makes one camera's hands the \
-        only ones that draw on that projector, `fx <id> draw-when touching|held`). Scenes use the surface's colours and speed (set_look). Camera access is granted by the user in the editor; until then a camera \
+        only ones that draw on that projector, `fx <id> draw-when touching|held`; for a spray-paint wall \
+        `fx <id> brush-style spray`, `fx <id> spread <0..1>`, `fx <id> drips on|off`, and an on-wall colour \
+        palette with `fx <id> palette on`, `fx <id> palette position bottom|top`, `fx <id> palette colors <#rrggbb> ...`). \
+        Scenes use the surface's colours and speed (set_look). Camera access is granted by the user in the editor; until then a camera \
         surface shows a dim test card.")]
     async fn set_source(&self, Parameters(p): Parameters<tools::SetSource>) -> Result<CallToolResult, ErrorData> {
         self.exec(tools::set_source(&p)).await

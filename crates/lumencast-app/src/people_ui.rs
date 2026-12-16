@@ -5,9 +5,9 @@
 
 use eframe::egui::{self, RichText};
 use lumencast_core::effects::{
-    Backdrop, CameraView, DrawingFx, FollowSpotFx, FootstepsFx, FxSpace, Palette, SilhouetteFx, SilhouetteStyle,
-    SpotAt, ViewFit, BRUSH_RANGE, DRAW_FADE_RANGE, HOLD_RANGE, REACH_RANGE, SPOT_SIZE_RANGE, STEP_FADE_RANGE,
-    STEP_SIZE_RANGE, STEP_SPACING_RANGE, THRESHOLD_RANGE, TRAIL_RANGE,
+    Backdrop, BrushStyle, CameraView, DrawingFx, FollowSpotFx, FootstepsFx, FxSpace, Palette, PalettePos, SilhouetteFx,
+    SilhouetteStyle, SpotAt, ViewFit, BRUSH_RANGE, DRAW_FADE_RANGE, HOLD_RANGE, MAX_SWATCHES, REACH_RANGE,
+    SPOT_SIZE_RANGE, STEP_FADE_RANGE, STEP_SIZE_RANGE, STEP_SPACING_RANGE, THRESHOLD_RANGE, TRAIL_RANGE,
 };
 use lumencast_core::source::{file_name, store_media, IMAGE_EXTENSIONS};
 use lumencast_core::{SourceKind, Surface};
@@ -217,11 +217,27 @@ fn steps(ui: &mut egui::Ui, fx: &mut FootstepsFx) {
 }
 
 fn drawing(ui: &mut egui::Ui, fx: &mut DrawingFx, env: &mut SourceEnv) {
-    ranged(ui, "Brush", &mut fx.brush, BRUSH_RANGE, " m");
+    let styles = ["Marker", "Spray"];
+    let cur = usize::from(fx.style == BrushStyle::Spray);
+    widgets::labelled(ui, "Brush", |ui| {
+        let picked =
+            ui.push_id("brush-style", |ui| widgets::segmented(ui, &styles, Some(cur), egui::vec2(72.0, CONTROL_H)));
+        if let Some(i) = picked.inner {
+            fx.style = if i == 0 { BrushStyle::Marker } else { BrushStyle::Spray };
+        }
+    });
+    ranged(ui, "Size", &mut fx.brush, BRUSH_RANGE, " m");
+    if fx.style == BrushStyle::Spray {
+        unit(ui, "Spread", &mut fx.spread);
+    }
     ranged(ui, "Fade", &mut fx.fade, DRAW_FADE_RANGE, " s");
     ui.label(RichText::new("Fade 0 keeps strokes until cleared.").font(caption()).color(TEXT_3));
     ranged(ui, "Reach", &mut fx.reach, REACH_RANGE, " m");
     ranged(ui, "Hold", &mut fx.hold, HOLD_RANGE, " s");
+    if fx.style == BrushStyle::Spray {
+        ui.checkbox(&mut fx.drips, "Let heavy paint drip").on_hover_text("Thin runs trickle down where spray pools");
+    }
+    palette_controls(ui, fx);
     ui.horizontal(|ui| {
         if ui.button("Clear drawing").clicked() {
             env.people_action = Some(PeopleAction::ClearDrawing);
@@ -230,6 +246,42 @@ fn drawing(ui: &mut egui::Ui, fx: &mut DrawingFx, env: &mut SourceEnv) {
             env.people_action = Some(PeopleAction::SaveDrawing);
         }
     });
+}
+
+/// The on-wall colour palette: on/off, where it sits, and the editable swatches.
+fn palette_controls(ui: &mut egui::Ui, fx: &mut DrawingFx) {
+    widgets::hairline(ui, GAP_8);
+    ui.checkbox(&mut fx.palette.on, "Colour palette on the wall")
+        .on_hover_text("A strip of swatches people hover over to pick a colour");
+    if !fx.palette.on {
+        return;
+    }
+    let places = ["Bottom", "Top"];
+    let cur = usize::from(fx.palette.position == PalettePos::Top);
+    widgets::labelled(ui, "Strip", |ui| {
+        let picked =
+            ui.push_id("palette-pos", |ui| widgets::segmented(ui, &places, Some(cur), egui::vec2(64.0, CONTROL_H)));
+        if let Some(i) = picked.inner {
+            fx.palette.position = if i == 0 { PalettePos::Bottom } else { PalettePos::Top };
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        for color in &mut fx.palette.colors {
+            let mut edit = *color;
+            if ui.color_edit_button_rgb(&mut edit).changed() {
+                *color = edit;
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        if fx.palette.colors.len() < MAX_SWATCHES && ui.button("Add colour").clicked() {
+            fx.palette.colors.push(*fx.palette.colors.last().unwrap_or(&[1.0, 1.0, 1.0]));
+        }
+        if fx.palette.colors.len() > 1 && ui.button("Remove last").clicked() {
+            fx.palette.colors.pop();
+        }
+    });
+    ui.label(RichText::new("Hover a swatch to paint in that colour.").font(caption()).color(TEXT_3));
 }
 
 fn camera_view(ui: &mut egui::Ui, id: u32, view: &mut CameraView, env: &mut SourceEnv) {

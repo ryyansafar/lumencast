@@ -101,7 +101,7 @@ fn the_look_shows_each_people_source_with_its_settings() {
         ("silhouette reveal", &["Cut-out: show it everywhere except the people"][..]),
         ("follow-spot", &["Mirror", "Open Cameras panel"][..]),
         ("footsteps", &["Mirror", "Open Cameras panel"][..]),
-        ("drawing", &["Clear drawing", "Save as PNG…"][..]),
+        ("drawing", &["Marker", "Spray", "Colour palette on the wall", "Clear drawing", "Save as PNG…"][..]),
     ] {
         show_source(&mut h, source);
         h.run_steps(3);
@@ -109,6 +109,17 @@ fn the_look_shows_each_people_source_with_its_settings() {
         for label in labels {
             assert!(shown.iter().any(|l| l == label), "{source}: '{label}' is shown: {shown:?}");
         }
+    }
+    // Spray adds Spread and Drips; the palette adds its colour editors.
+    show_source(&mut h, "drawing");
+    command(&mut h, "fx 1 brush-style spray");
+    command(&mut h, "fx 1 palette on");
+    h.run_steps(3);
+    let shown: Vec<String> = widget_rects(&h).into_iter().map(|(l, _)| l).collect();
+    // Painted labels (Spread, Strip) are not in the accessibility tree; check the queryable
+    // controls Spray and the palette add.
+    for label in ["Let heavy paint drip", "Add colour", "Remove last", "Top"] {
+        assert!(shown.iter().any(|l| l == label), "spray/palette: '{label}' is shown: {shown:?}");
     }
 }
 
@@ -139,5 +150,15 @@ fn ui_snapshots_people() {
         }
         animate(&mut h, 90, 1.0 / 30.0);
         save(&mut h, name);
+    }
+    // The Look section of a spray-graffiti wall with the colour palette on.
+    {
+        let mut h = people_harness("touch");
+        show_source(&mut h, "drawing");
+        for line in ["fx 1 brush-style spray", "fx 1 spread 0.6", "fx 1 drips on", "fx 1 palette on"] {
+            command(&mut h, line);
+        }
+        animate(&mut h, 20, 1.0 / 30.0);
+        save(&mut h, "54_spray_graffiti.png");
     }
 }

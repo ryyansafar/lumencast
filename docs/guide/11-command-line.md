@@ -191,11 +191,19 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                edge-glow amount size drift feather threshold
   fx <surface> camera <name>|default | mirror|flip on|off | crop x0 y0 x1 y1 |
                fit fill|stretch | space auto|aligned|picture|room | size|softness|
-               intensity|spacing|fade|brush|reach|hold <value> | at body|feet|head
+               intensity|spacing|fade|brush|spread|reach|hold <value> |
+               at body|feet|head
                                camera view and Follow spot / Footsteps / Drawable
                                wall settings (aligned: through the camera's
                                alignment with the projector, see align-camera;
                                auto uses it when there is one)
+  fx <surface> brush-style marker|spray | drips on|off |
+               palette on|off | palette position bottom|top |
+               palette colors <#rrggbb> <#rrggbb> ...
+                               Drawable wall look: Spray is a soft airbrush that
+                               builds up as you hold it (spread sets the cone,
+                               drips let heavy paint run); the palette is a strip
+                               of colour swatches on the wall a hand picks from
   fx <surface> draw-camera <name>|default|auto | draw-when auto|touching|held |
                cursor on|off
                                the drawing camera of a Drawable wall's projector:

@@ -4,7 +4,7 @@ Turn a projected wall into a giant drawing board, like a smart board, but with b
 
 You need one camera that sees the wall (a webcam is enough), a [Drawable wall](07-following-people.md#the-effects) surface, and about a minute to **Touch the dots**.
 
-Contents: [How it works](#how-it-works) · [Setting it up](#setting-it-up) · [Touch the dots](#touch-the-dots) · [Draw when](#draw-when) · [Several people](#several-people) · [Commands](#commands) · [Troubleshooting](#troubleshooting) · [Limits](#limits)
+Contents: [How it works](#how-it-works) · [Setting it up](#setting-it-up) · [Touch the dots](#touch-the-dots) · [Draw when](#draw-when) · [Spray graffiti](#spray-graffiti) · [The colour palette](#the-colour-palette) · [Several people](#several-people) · [Commands](#commands) · [Troubleshooting](#troubleshooting) · [Limits](#limits)
 
 ## How it works
 
@@ -22,7 +22,8 @@ Contents: [How it works](#how-it-works) · [Setting it up](#setting-it-up) · [T
 2. Give a surface the **Drawable wall** look: Look → **People** → Effect **Drawable wall**.
 3. In the Look, under the Drawable wall settings, choose the **Drawing camera** (the same block is in the projector's chip popover, under People).
 4. Click **Touch the dots…** and do [Touch the dots](#touch-the-dots).
-5. Draw. **Clear drawing** wipes the wall; **Save as PNG…** keeps a copy.
+5. Pick the **Brush**: Marker, or [Spray](#spray-graffiti) for a graffiti wall. Turn on the [colour palette](#the-colour-palette) if people should choose their own colours.
+6. Draw. **Clear drawing** wipes the wall; **Save as PNG…** keeps a copy.
 
 ## Touch the dots
 
@@ -47,10 +48,28 @@ The projector goes black and shows 9 numbered targets (or 4). The current one is
 
 **Show hand cursors on the wall** turns the rings on or off.
 
+## Spray graffiti
+
+The **Brush** can be a **Marker** (the original soft solid line) or a **Spray** can. Spray is a soft airbrush: a speckled cone of paint that is see-through, so passing over the same spot again **builds it up**, darker and more solid — hold the can still and the spot saturates, just like the real thing. It turns the wall into a digital graffiti wall.
+
+- **Size** is the width of the line (or the core of the spray), in metres.
+- **Spread** (Spray only) sets how wide and feathered the cone is: low is a tight dot, high is a broad, soft mist.
+- **Let heavy paint drip** (Spray only, off by default) lets a few thin runs trickle down and dry where paint has pooled.
+
+Marker is the default, so walls made before this stay exactly as they were.
+
+## The colour palette
+
+Turn on **Colour palette on the wall** to show a strip of colour swatches along the bottom (or top) edge of the wall. A hand that hovers over a swatch picks that colour for its next strokes — the picked swatch gets a white frame. Each hand keeps its own colour, so two people can paint in different colours at once. Picking never paints a stroke.
+
+- **Strip** puts the palette along the **Bottom** or the **Top**.
+- **Add colour** / **Remove last** and the colour buttons edit the swatches (1 to 16). The default set is a graffiti palette including black and white.
+- With the palette off, left hands paint in colour A and right hands in colour B (the surface's two colours), as before. A hand that has not picked yet also uses those.
+
 ## Several people
 
 - Each hand of each person draws its own stroke, keyed by the tracker's id for that person, so strokes never jump between people when they cross. If two people swap ids anyway, the stroke ends rather than drawing a line across the wall.
-- Left hands paint in colour A, right hands in colour B (the surface's two colours).
+- Colours come from the [palette](#the-colour-palette) each hand picked, or, with the palette off, colour A for left hands and colour B for right hands.
 - Up to 9 cursors show at once.
 
 ## Commands
@@ -62,6 +81,12 @@ fx 1 draw-camera default           # the first camera found
 fx 1 draw-camera auto              # back to each wall's own camera
 fx 1 draw-when auto|touching|held
 fx 1 cursor on|off
+fx 1 brush-style spray             # or marker (the default)
+fx 1 spread 0.6                    # spray cone width/softness, 0..1
+fx 1 drips on|off                  # spray paint runs downward
+fx 1 palette on|off                # the on-wall colour swatches
+fx 1 palette position bottom|top
+fx 1 palette colors #ffffff #000000 #ff2222 #22cc44 #2233ff
 align-camera 1 Wall cam touch      # Touch the dots, 9 targets (touch 4 for four)
 clear 1
 ```

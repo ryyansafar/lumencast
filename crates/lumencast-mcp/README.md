@@ -134,6 +134,12 @@ with `run_command` `role 2 mask`) and `world` (`size`: `null` or `[width, height
 Camera access is always granted by a person in the editor (or when the player starts); an agent
 can switch a surface to a camera, but it shows a dim test card until access is granted.
 
+Drawable wall: make a surface a drawing wall with `run_command` `source <id> drawing`, then pick
+the drawing camera (`fx <id> draw-camera <name>`) and when hands draw (`fx <id> draw-when
+touching|held`). For a spray-paint wall: `fx <id> brush-style spray`, `fx <id> spread <0..1>`,
+`fx <id> drips on|off`, and an on-wall colour palette people pick from with `fx <id> palette on`,
+`fx <id> palette position bottom|top` and `fx <id> palette colors <#rrggbb> ...`.
+
 Phones as cameras: `run_command` `phone-camera on` turns on the editor's phone camera page and
 replies with its address and PIN (a person scans the QR code in Cameras ▸ Add phone camera and
 taps Start camera on the phone); `phone-camera` alone lists the phones sending, and `list_people`

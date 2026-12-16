@@ -195,20 +195,23 @@ impl EventsConfig {
         *self == Self::default()
     }
 
-    /// A warning if events are being sent to Lumencast's own sensor-bus OSC input on this
-    /// machine (a loopback host on [`SENSOR_BUS_OSC_PORT`], which is also the default target):
-    /// the bus rejects those packets, so the music software they were meant for never hears
-    /// them and the bus logs a stream of malformed input. `None` when events are off or every
-    /// target is elsewhere. Pure, so callers (editor Health, the CLI) decide how to surface it.
-    pub fn loopback_warning(&self) -> Option<String> {
+    /// A warning if events are being sent to a port Lumencast's own sensor-bus OSC input is
+    /// actually listening on, on this machine — the bus rejects those packets, so the music
+    /// software they were meant for never hears them. `bus_osc_port` is the port the bus's OSC
+    /// input is bound to right now, or `None` when the bus is not running or its OSC input is
+    /// off: so there is no warning for the common case of sending to TouchDesigner on
+    /// 127.0.0.1:9000 without running the bus. Pure, so callers (editor Health, the `status`
+    /// reply) decide how to surface it. [`SENSOR_BUS_OSC_PORT`] is the bus's default port.
+    pub fn loopback_warning(&self, bus_osc_port: Option<u16>) -> Option<String> {
         if !self.enabled {
             return None;
         }
-        let clashes = self.osc_targets.iter().any(|t| t.port == SENSOR_BUS_OSC_PORT && is_loopback_host(&t.host));
+        let bus_port = bus_osc_port?;
+        let clashes = self.osc_targets.iter().any(|t| t.port == bus_port && is_loopback_host(&t.host));
         clashes.then(|| {
             format!(
-                "events are sent to this computer on port {SENSOR_BUS_OSC_PORT}, which is also Lumencast's own \
-                 sensor input; point them at your music software's OSC port instead"
+                "Music events are being sent to port {bus_port}, which Lumencast's own sensor input is also \
+                 using — your music app won't receive them. Change the events port or the sensor port."
             )
         })
     }
@@ -655,36 +658,43 @@ mod tests {
     }
 
     #[test]
-    fn loopback_warning_flags_the_sensor_bus_port() {
+    fn loopback_warning_fires_only_on_a_real_overlap() {
+        assert_eq!(SENSOR_BUS_OSC_PORT, DEFAULT_OSC_PORT);
         // Off by default, so nothing until events are turned on.
         let mut config = EventsConfig::default();
-        assert!(config.loopback_warning().is_none(), "events off: no warning");
+        assert!(config.loopback_warning(Some(SENSOR_BUS_OSC_PORT)).is_none(), "events off: no warning");
         config.enabled = true;
-        // The default target is this machine on the sensor-bus port, so defaults loop.
+        // The default target is this machine on the bus's default port, but it only warns when
+        // the bus is actually listening there.
         assert_eq!(config.osc_targets[0], OscTarget::default());
-        assert_eq!(SENSOR_BUS_OSC_PORT, DEFAULT_OSC_PORT);
-        assert!(config.loopback_warning().is_some(), "the default target loops into Lumencast's own sensor input");
+        assert!(config.loopback_warning(None).is_none(), "bus not running: no warning on the default target");
+        assert!(
+            config.loopback_warning(Some(SENSOR_BUS_OSC_PORT)).is_some(),
+            "events loop into the bus when it listens on the same port"
+        );
         let on = |host: &str, port: u16| EventsConfig {
             enabled: true,
             osc_targets: vec![OscTarget { host: host.into(), port }],
             ..EventsConfig::default()
         };
         for host in ["127.0.0.1", "127.0.0.5", "localhost", "LocalHost", "::1", "[::1]"] {
-            assert!(on(host, SENSOR_BUS_OSC_PORT).loopback_warning().is_some(), "{host} on the bus port is a loop");
+            assert!(on(host, 9000).loopback_warning(Some(9000)).is_some(), "{host} loops when the bus is on 9000");
         }
-        // Another port on this machine, or the bus port on another machine, is fine.
-        assert!(on("127.0.0.1", 7000).loopback_warning().is_none(), "a different local port is fine");
-        assert!(on("192.168.1.50", SENSOR_BUS_OSC_PORT).loopback_warning().is_none(), "a remote host is fine");
-        // One safe target does not excuse a second that loops.
+        // Sending to the convention port while the bus listens elsewhere (or not at all) is fine.
+        assert!(on("127.0.0.1", 9000).loopback_warning(Some(9100)).is_none(), "a different bus port is fine");
+        assert!(on("127.0.0.1", 9000).loopback_warning(None).is_none(), "no bus is running: fine");
+        // Another machine never loops into this machine's bus.
+        assert!(on("192.168.1.50", 9000).loopback_warning(Some(9000)).is_none(), "a remote host is fine");
+        // Any one looping target warns, even beside a safe one.
         let mixed = EventsConfig {
             enabled: true,
             osc_targets: vec![
-                OscTarget { host: "192.168.1.50".into(), port: SENSOR_BUS_OSC_PORT },
-                OscTarget { host: "localhost".into(), port: SENSOR_BUS_OSC_PORT },
+                OscTarget { host: "192.168.1.50".into(), port: 9000 },
+                OscTarget { host: "localhost".into(), port: 9000 },
             ],
             ..EventsConfig::default()
         };
-        assert!(mixed.loopback_warning().is_some(), "any looping target warns");
+        assert!(mixed.loopback_warning(Some(9000)).is_some(), "any looping target warns");
     }
 
     #[test]

@@ -1254,6 +1254,38 @@ mod tests {
     }
 
     #[test]
+    fn draw_palette_hit_test_boundaries() {
+        let p = DrawPalette { on: true, position: PalettePos::Bottom, colors: vec![[0.0; 3]; 4] };
+        let y = 1.0 - PALETTE_BAND / 2.0; // inside the bottom band
+        assert_eq!(p.hit(Vec2::new(0.0, y)), Some(0), "left edge picks the first swatch");
+        assert_eq!(p.hit(Vec2::new(0.5, y)), Some(2), "the middle picks a middle swatch");
+        assert_eq!(p.hit(Vec2::new(0.999, y)), Some(3), "near the right edge: the last swatch");
+        assert_eq!(p.hit(Vec2::new(1.0, y)), Some(3), "exactly x=1 never overflows past the last swatch");
+        // Outside the band or off the wall: nothing.
+        assert_eq!(p.hit(Vec2::new(0.5, 1.0 - PALETTE_BAND - 0.01)), None, "above the bottom band");
+        assert_eq!(p.hit(Vec2::new(0.5, 0.2)), None, "the middle of the wall is not the strip");
+        assert_eq!(p.hit(Vec2::new(-0.01, y)), None, "left of the wall");
+        assert_eq!(p.hit(Vec2::new(1.01, y)), None, "right of the wall");
+        assert_eq!(p.hit(Vec2::new(f32::NAN, y)), None, "a non-finite x picks nothing");
+        assert_eq!(p.hit(Vec2::new(0.5, f32::INFINITY)), None, "a non-finite y picks nothing");
+        // Off, or with no swatches: nothing.
+        assert_eq!(
+            DrawPalette { on: false, ..p.clone() }.hit(Vec2::new(0.5, y)),
+            None,
+            "a hidden palette picks nothing"
+        );
+        assert_eq!(DrawPalette { colors: vec![], ..p.clone() }.hit(Vec2::new(0.5, y)), None, "no swatches: nothing");
+        // Top position: the band is at the top.
+        let top = DrawPalette { position: PalettePos::Top, ..p.clone() };
+        assert_eq!(top.hit(Vec2::new(0.5, PALETTE_BAND / 2.0)), Some(2), "the top band picks");
+        assert_eq!(top.hit(Vec2::new(0.5, PALETTE_BAND + 0.01)), None, "below the top band");
+        assert_eq!(top.hit(Vec2::new(0.5, y)), None, "the top palette ignores the bottom band");
+        // More colours than are shown: a hit never indexes past the shown swatches.
+        let many = DrawPalette { on: true, position: PalettePos::Bottom, colors: vec![[0.0; 3]; MAX_SWATCHES + 8] };
+        assert_eq!(many.hit(Vec2::new(0.999, y)), Some(MAX_SWATCHES - 1), "only the shown swatches are hittable");
+    }
+
+    #[test]
     fn spray_and_palette_round_trip_when_on() {
         let fx = DrawingFx {
             style: BrushStyle::Spray,

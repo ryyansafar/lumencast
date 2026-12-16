@@ -199,6 +199,34 @@ mod tests {
     }
 
     #[test]
+    fn people_events_output_never_drives_the_bus_input() {
+        // lumencast-core's events-out feature defaults to sending OSC to 127.0.0.1:9000, the
+        // same port the bus listens on here (DEFAULT_OSC_PORT == this crate's OSC_PORT). Document
+        // that none of the addresses it emits are taken as a person update or a cue, so even when
+        // it loops straight back into the bus, the output can never actuate the input. (The one
+        // shared name, /lumencast/people, needs a leading device string; the output's bare float
+        // count is rejected, not mistaken for people.)
+        let emitted: Vec<(&str, Vec<OscType>)> = vec![
+            ("/lumencast/person/enter", vec![1i32.into()]),
+            ("/lumencast/person/leave", vec![1i32.into()]),
+            ("/lumencast/count", vec![3i32.into()]),
+            ("/lumencast/zone/door-side/enter", vec![1i32.into()]),
+            ("/lumencast/zone/door-side/leave", vec![1i32.into()]),
+            ("/lumencast/zone/door-side/count", vec![2i32.into()]),
+            ("/lumencast/empty", vec![]),
+            ("/lumencast/first", vec![]),
+            ("/lumencast/people", vec![2.0f32.into()]),
+        ];
+        for (addr, args) in emitted {
+            let out = parse_osc(&packet(addr, args));
+            assert!(
+                out.iter().all(|m| m.is_err()) && !out.is_empty(),
+                "{addr} must be rejected by the bus, got {out:?}"
+            );
+        }
+    }
+
+    #[test]
     fn cue_triggers() {
         let cue = |addr: &str, args: Vec<OscType>| parse_osc(&packet(addr, args));
         let action = |r: &[Result<Message, ProtocolError>]| match r {

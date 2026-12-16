@@ -276,8 +276,15 @@ impl App {
                             };
                             let phones =
                                 self.remote.phone_camera.describe().map(|p| format!("; {p}")).unwrap_or_default();
+                            let events_loop = self
+                                .st
+                                .project
+                                .events
+                                .loopback_warning(self.remote.osc_input_port())
+                                .map(|w| format!("; {w}"))
+                                .unwrap_or_default();
                             format!(
-                                "{reply}; {} people seen by {} camera(s){sim}{held}{bg}{masks}{aware}{phones}",
+                                "{reply}; {} people seen by {} camera(s){sim}{held}{bg}{masks}{aware}{phones}{events_loop}",
                                 f.count(),
                                 f.cameras.len()
                             )

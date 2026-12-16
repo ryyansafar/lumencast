@@ -231,6 +231,12 @@ impl Remote {
         self.bus.as_ref().and_then(|b| b.local_addr(Transport::WebSocket)).map_or(0, |a| a.port())
     }
 
+    /// The port the bus's OSC input is listening on right now, or `None` when the bus is not
+    /// running or its OSC input is off. Used to warn when events-out loops into our own input.
+    pub fn osc_input_port(&self) -> Option<u16> {
+        self.bus.as_ref().and_then(|b| b.local_addr(Transport::Osc)).map(|a| a.port())
+    }
+
     /// What is listening, in words, e.g. `OSC 9000 · WebSocket 9101 · phone 9102`.
     pub fn listening(&self) -> Option<String> {
         let bus = self.bus.as_ref()?;

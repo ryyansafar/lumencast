@@ -289,7 +289,12 @@ impl App {
             untitled: self.st.path.is_none(),
             dirty: self.st.dirty,
             people_masks: self.pmask.warnings().into_iter().chain(self.projection.warnings()).collect(),
-            events_out: self.events_out.problem(&self.st.project.events).into_iter().collect(),
+            events_out: self
+                .events_out
+                .problem(&self.st.project.events)
+                .into_iter()
+                .chain(self.st.project.events.loopback_warning(self.remote.osc_input_port()))
+                .collect(),
         });
         items.extend(self.phone_camera_health().into_iter().map(|text| health::Item {
             text,

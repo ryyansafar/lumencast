@@ -702,10 +702,11 @@ impl Command {
                     format!(", shadow outline on {}", outlines.join(" "))
                 };
                 Ok(format!(
-                    "{} projector(s), {} surface(s), {} blacked out{masks}{outlines}",
+                    "{} projector(s), {} surface(s), {} blacked out{masks}{outlines}; {}",
                     project.projectors.len(),
                     project.surface_count(),
-                    project.projectors.iter().filter(|p| p.blackout).count()
+                    project.projectors.iter().filter(|p| p.blackout).count(),
+                    project.events.summary()
                 ))
             }
             Command::Help => Ok(HELP.into()),
@@ -953,5 +954,6 @@ fn list(project: &Project) -> String {
     out.extend(project.people.masks.iter().map(|m| m.describe()));
     out.extend(project.people.outlines.iter().map(|o| o.describe()));
     out.extend(project.people.drawing.iter().map(|d| d.describe()));
+    out.push(project.events.summary());
     out.join("\n")
 }

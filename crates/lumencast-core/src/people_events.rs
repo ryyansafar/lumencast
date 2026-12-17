@@ -216,6 +216,17 @@ impl EventsConfig {
         })
     }
 
+    /// One line for `list` and `status`: `events on → osc 127.0.0.1:9000, midi Lumencast
+    /// (virtual), zones: dancefloor, stage` (or `events off → …`: what would be sent).
+    pub fn summary(&self) -> String {
+        let osc: Vec<String> = self.osc_targets.iter().map(|t| format!("{}:{}", t.host, t.port)).collect();
+        let osc = if osc.is_empty() { "osc none".to_string() } else { format!("osc {}", osc.join(" ")) };
+        let zones: Vec<&str> = self.zones.iter().map(|z| z.name.as_str()).collect();
+        let zones = if zones.is_empty() { "no zones".to_string() } else { format!("zones: {}", zones.join(", ")) };
+        let state = if self.enabled { "on" } else { "off" };
+        format!("events {state} → {osc}, midi {}, {zones}", self.midi_label())
+    }
+
     /// The MIDI output in words, for menus and replies.
     pub fn midi_label(&self) -> String {
         if self.midi_virtual {
@@ -602,6 +613,24 @@ mod tests {
         let events = d.update(&[outside], 0.4, &zones);
         assert!(events.contains(&PeopleEvent::ZoneLeft { zone: "Door side".into(), id: 3 }));
         assert!(events.contains(&PeopleEvent::ZoneCount { zone: "Screen left".into(), count: 0 }), "{events:?}");
+    }
+
+    #[test]
+    fn the_summary_says_where_events_go() {
+        let mut c = EventsConfig { midi_virtual: false, ..Default::default() };
+        assert_eq!(c.summary(), "events off → osc 127.0.0.1:9000, midi off, no zones");
+        c.enabled = true;
+        c.midi_virtual = true;
+        c.zones =
+            vec![EventZone::floor("dancefloor", 0.0, 0.0, 1.0, 1.0), EventZone::floor("stage", 1.0, 0.0, 2.0, 1.0)];
+        assert_eq!(c.summary(), "events on → osc 127.0.0.1:9000, midi Lumencast (virtual), zones: dancefloor, stage");
+        c.midi_virtual = false;
+        c.midi_port = Some("IAC Bus 1".into());
+        c.osc_targets.push(OscTarget { host: "10.0.0.5".into(), port: 8000 });
+        assert_eq!(
+            c.summary(),
+            "events on → osc 127.0.0.1:9000 10.0.0.5:8000, midi IAC Bus 1, zones: dancefloor, stage"
+        );
     }
 
     #[test]

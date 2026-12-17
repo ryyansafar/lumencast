@@ -281,6 +281,17 @@ impl LumencastServer {
         self.exec(crate::tools_mask::set_people_hold(&p)).await
     }
 
+    #[tool(description = "Listen for sensors: people from radars, phones and tools on the sensor bus (UDP \
+        9100 JSON lines, OSC on 9000, WebSocket 9101), the Cameras panel's \"Listen for sensors\". on: true or \
+        false; without it, report it. A project setting, refused while the show is locked. With music events \
+        sent to 127.0.0.1:9000 this clashes with the bus's OSC port; status then warns.")]
+    async fn set_sensors(
+        &self,
+        Parameters(p): Parameters<crate::tools_mask::SetSensors>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.exec(Ok(crate::tools_mask::set_sensors(&p))).await
+    }
+
     #[tool(description = "Shadow outline on a projector: draws around the shadows people cast on the wall, live, \
         just outside their bodies (past the people mask's grow margin, so it never lights people), with or \
         without the people mask on. on: true/false (allowed during the locked show). style: glow (soft halo), \

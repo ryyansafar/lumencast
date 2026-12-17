@@ -66,7 +66,7 @@ Command: `simulate on 3 walk`, `simulate off`.
 - When a camera tracks people with **Pose** on, the calibration wizards' [tap mode](13-calibration.md#tap-mode) and live check use that same pose model, so one camera never runs two.
 - Two or more calibrated cameras that see the same person triangulate the head and hands from their rays (to about a centimetre in tests), which also fixes jumping and sitting.
 - A person is counted once however many cameras see them, even when one camera's picture cuts off their feet (a camera low or close to them): that view is matched by where its ray through the body passes over the floor, and the other cameras' feet decide where they stand.
-- **Listen for sensors** in the Cameras panel merges people reported over the sensor bus (ESP32 mmWave radar, phones, MediaPipe or TouchDesigner on UDP 9100, WebSocket 9101, OSC 9000) with the cameras' people. Positions are smoothed and predicted 80 ms ahead, and the person nearest the sweet spot becomes the **primary viewer** for head-coupled scenes ([Trompe-l'œil](08-trompe-loeil.md#head-coupled-viewer)).
+- **Listen for sensors** in the Cameras panel (or `sensors on`) merges people reported over the sensor bus (ESP32 mmWave radar, phones, MediaPipe or TouchDesigner on UDP 9100, WebSocket 9101, OSC 9000) with the cameras' people. Positions are smoothed and predicted 80 ms ahead, and the person nearest the sweet spot becomes the **primary viewer** for head-coupled scenes ([Trompe-l'œil](08-trompe-loeil.md#head-coupled-viewer)).
 
 ## Setting up the space
 

@@ -72,6 +72,11 @@ pub enum PeopleCmd {
     Hold {
         seconds: Option<f32>,
     },
+    /// Listen for sensors (people from radars, phones and tools on the sensor bus): on, off,
+    /// or `None` to report it. A project setting (the Cameras panel's "Listen for sensors").
+    Sensors {
+        on: Option<bool>,
+    },
     /// Live: list the people seen.
     People,
     /// Live: the editor's phone camera page on or off (`None`: report it). An editor setting,
@@ -256,6 +261,10 @@ pub(crate) fn parse_people(verb: &str, line: &str, words: &[&str]) -> Option<Res
                 let (lo, hi) = crate::people_hold::HOLD_RANGE;
                 ranged(words, 1, "hold people for (s)", lo, hi).map(|s| PeopleCmd::Hold { seconds: Some(s) })
             }
+        },
+        "sensors" | "sensor-bus" => match words.get(1) {
+            None => Ok(PeopleCmd::Sensors { on: None }),
+            w => on_off(w).map(|on| PeopleCmd::Sensors { on: Some(on) }),
         },
         "phone-camera" | "phone-cam" => match words.get(1) {
             None => Ok(PeopleCmd::PhoneCamera { on: None }),
@@ -630,6 +639,17 @@ pub(crate) fn apply_people(cmd: &PeopleCmd, project: &mut Project) -> Result<Str
         return Err(CoreError::Invalid(NEEDS_EDITOR.into()));
     }
     match cmd {
+        PeopleCmd::Sensors { on } => {
+            if let Some(on) = on {
+                project.people.sensors = *on;
+            }
+            let state = if project.people.sensors {
+                "on: people from radars, phones and tools on UDP 9100, OSC 9000 and WebSocket 9101 (running editor)"
+            } else {
+                "off"
+            };
+            Ok(format!("{}sensors {state}", if on.is_some() { "ok " } else { "" }))
+        }
         PeopleCmd::Hold { seconds } => {
             if let Some(s) = seconds {
                 project.people.hold_s = *s;

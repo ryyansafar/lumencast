@@ -162,3 +162,30 @@ fn ui_snapshots_people() {
         save(&mut h, "54_spray_graffiti.png");
     }
 }
+
+#[test]
+fn two_cameras_on_the_same_people_count_each_person_once_in_the_room_and_events() {
+    if !gpu_available() {
+        return;
+    }
+    // "Cam 1 (SIM)" at the back of the room and "At P1 (SIM)" at the projector's lens, low,
+    // so it cuts off the feet of people near it: the room (and events-out) still counts each
+    // person once.
+    for (n, motion) in [(4, "mixed"), (6, "mixed"), (4, "walk"), (6, "stand")] {
+        let mut h = people_harness(motion);
+        command(&mut h, "simulate at-projector 1");
+        command(&mut h, &format!("simulate on {n} {motion}"));
+        let mut counts = Vec::new();
+        for _ in 0..12 {
+            animate(&mut h, 1, 1.0 / 30.0);
+            let app = h.state();
+            let frame = app.people.frame();
+            assert_eq!(frame.cameras.iter().filter(|c| c.simulated).count(), 2, "both virtual cameras");
+            counts.push((frame.room.len(), crate::events_out::event_people(&app.st.project, frame).len()));
+        }
+        // Once the room tracker confirmed them (a few frames), every frame counts each once.
+        for (room, events) in &counts[6..] {
+            assert_eq!((*room, *events), (n, n), "{n} {motion} people: {counts:?}");
+        }
+    }
+}

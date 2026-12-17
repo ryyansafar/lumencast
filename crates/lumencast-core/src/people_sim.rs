@@ -467,4 +467,40 @@ mod tests {
         assert!(fused[0].triangulated);
         assert!(fused[0].head.distance(people[0].head()) < 0.02, "{:?} vs {:?}", fused[0].head, people[0].head());
     }
+
+    #[test]
+    fn two_cameras_watching_the_same_people_count_each_person_once() {
+        // The default camera at the back of the room and one at P1's lens (low, so it cuts off
+        // the feet of people near it): every person once, standing about where they are.
+        let project = crate::Project::default();
+        let p = &project.projectors[0];
+        let (k, pose) = crate::space::placement_pinhole(&p.placement, p.width, p.height);
+        let at = VirtualCamera::at_projector("At P1".into(), &k, &pose, p.aspect());
+        let cams = [VirtualCamera::default(), at];
+        let mut cut_off = 0;
+        for motion in SimMotion::ALL {
+            for n in 1..=6u32 {
+                for t in [0.0f32, 1.0, 2.5, 5.0, 8.0, 11.5] {
+                    let people = Crowd { people: n, motion, width: project.space.wall_width() }.at(t);
+                    let mut obs = Vec::new();
+                    for (i, c) in cams.iter().enumerate() {
+                        let view = virtual_view(c, &people, 1);
+                        let cal = view.calibration.clone().unwrap();
+                        obs.extend(view.people.iter().filter_map(|pp| Observation::of(i, &cal, pp)));
+                    }
+                    cut_off += obs.iter().filter(|o| !o.estimate.feet_seen).count();
+                    let fused = fuse(&obs);
+                    assert_eq!(fused.len() as u32, n, "{motion:?}, {n} people at {t} s: {fused:?}");
+                    // Mid-jump the ankles are off the floor, so the feet land further away: only
+                    // the count is checked then.
+                    for f in fused.iter().filter(|_| motion != SimMotion::Jump) {
+                        let near = people.iter().map(|pp| f.feet.distance(pp.feet())).fold(f32::MAX, f32::min);
+                        // Within the fusion gate (a stride spreads the ankles).
+                        assert!(near < crate::people::FUSE_GATE, "{motion:?} {n} at {t}: {:?} is {near} m off", f.feet);
+                    }
+                }
+            }
+        }
+        assert!(cut_off > 20, "the camera at the lens does cut feet off: {cut_off}");
+    }
 }

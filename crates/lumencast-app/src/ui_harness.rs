@@ -93,6 +93,18 @@ pub fn command(h: &mut Harness<'static, App>, line: &str) {
     lumencast_core::Command::parse(line).and_then(|c| c.apply(&mut app.st.project)).unwrap();
 }
 
+/// Sends one line through the control port's handler (as the CLI or an agent would) and
+/// returns the reply.
+pub fn control(h: &mut Harness<'static, App>, line: &str) -> String {
+    use std::time::Duration;
+    let (handler, rx) = lumencast_control::channel_handler(|| {}, Duration::from_secs(10));
+    let owned = line.to_string();
+    let client = std::thread::spawn(move || handler(&owned));
+    let req = rx.recv_timeout(Duration::from_secs(5)).expect("the control request arrives");
+    h.state_mut().handle_control(req);
+    client.join().expect("the control client finishes")
+}
+
 /// Queues a mouse click (move + press + release) at a logical position.
 pub fn click(h: &Harness<'static, App>, pos: egui::Pos2) {
     h.event(egui::Event::PointerMoved(pos));

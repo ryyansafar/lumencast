@@ -33,14 +33,26 @@ fn ignoring_the_projection_asks_for_the_alignment_then_the_light() {
     }
     let mut h = people_harness("stand");
     command(&mut h, "add-projector");
-    command(&mut h, "people-mask 1 ignore-projection on");
+    let reply = control(&mut h, "people-mask 1 ignore-projection on");
+    assert!(reply.starts_with("ok "), "accepted: {reply}");
+    assert!(reply.contains("needs the camera aligned first: align-camera 1 default start"), "{reply}");
     h.run_steps(2);
     assert_eq!(h.state().projection.state(1), AwareState::NotAligned);
-    assert!(health(&h)[0].contains("align the camera first"), "{:?}", health(&h));
+    assert!(health(&h)[0].contains("needs the camera aligned first: align-camera 1 default start"), "{:?}", health(&h));
     align(&mut h);
+    let reply = control(&mut h, "people-mask 1 ignore-projection on");
+    assert!(
+        reply.ends_with("\nIgnore the projection needs a light calibration first: align-camera 1 default light"),
+        "{reply}"
+    );
     h.run_steps(2);
+    let status = control(&mut h, "status");
+    assert!(
+        status.contains("; ignore the projection P1 needs a light calibration first: align-camera 1 default light"),
+        "{status}"
+    );
     assert_eq!(h.state().projection.state(1), AwareState::NeedsLight);
-    assert!(health(&h)[0].contains("learn how the projection looks"));
+    assert_eq!(health(&h)[0], "Ignore the projection needs a light calibration first: align-camera 1 default light");
     // Learning shows the patterns: black first on P1, and P2 black too.
     let light = lumencast_core::Command::parse("align-camera 1 default light").unwrap();
     let reply = h.state_mut().apply_live(&light).unwrap();

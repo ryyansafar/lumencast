@@ -15,13 +15,13 @@ use crate::app::App;
 use crate::ui_harness::*;
 use crate::ui_people::people_harness;
 
-fn output(h: &Harness<'static, App>) -> (Vec<u8>, [u32; 2]) {
+pub(crate) fn output(h: &Harness<'static, App>) -> (Vec<u8>, [u32; 2]) {
     let app = h.state();
     let out = app.engine.clean_output(1).expect("projector 1 renders");
     (lumencast_render::snapshot::read_rgba(&app.rs.device, &app.rs.queue, out).unwrap(), out.size)
 }
 
-fn luma(rgba: &[u8], size: [u32; 2], uv: Vec2) -> u32 {
+pub(crate) fn luma(rgba: &[u8], size: [u32; 2], uv: Vec2) -> u32 {
     let x = ((uv.x * size[0] as f32) as u32).min(size[0] - 1);
     let y = ((uv.y * size[1] as f32) as u32).min(size[1] - 1);
     let i = ((y * size[0] + x) * 4) as usize;
@@ -29,7 +29,7 @@ fn luma(rgba: &[u8], size: [u32; 2], uv: Vec2) -> u32 {
 }
 
 /// Where the simulated people's bodies (chest and hips) are on projector 1's image.
-fn bodies(h: &Harness<'static, App>) -> Vec<Vec2> {
+pub(crate) fn bodies(h: &Harness<'static, App>) -> Vec<Vec2> {
     let app = h.state();
     let p = app.st.project.projector(1).unwrap();
     let (k, pose) = placement_pinhole(&p.placement, p.width, p.height);
@@ -50,7 +50,7 @@ fn bodies(h: &Harness<'static, App>) -> Vec<Vec2> {
 }
 
 /// People standing in front of a bright pattern on P1, a virtual camera at P1's lens.
-fn mask_harness() -> Harness<'static, App> {
+pub(crate) fn mask_harness() -> Harness<'static, App> {
     let mut h = people_harness("stand");
     command(&mut h, "pattern 1 plasma");
     command(&mut h, "speed 1 0");
@@ -92,7 +92,7 @@ fn simulated_people_seen_from_the_projector_are_not_lit() {
     let app = h.state();
     let live = &app.pmask.masks[&1];
     assert!(live.mapping.is_some(), "the virtual camera at the lens maps onto P1");
-    assert_eq!(live.warning(1), None, "{}", live.status(1, std::time::Instant::now()));
+    assert_eq!(live.warning(1), None, "{}", live.status(1));
     assert!(live.camera_label.contains("At P1"), "follows the camera at the projector: {}", live.camera_label);
     let (after, size) = output(&h);
     renders("people_mask_after.png", &h);

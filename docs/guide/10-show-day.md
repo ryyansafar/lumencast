@@ -167,8 +167,8 @@ Stay calm. If the picture is wrong or embarrassing, press **B** first. You can b
 
 ### People are lit, or the mask is in the wrong place
 
-- Health says `People mask on P1: camera lost`: the camera stopped; the mask faded out so the show keeps playing. Check the cable, or switch it off with `people-mask 1 off` (allowed in Show).
-- Health says it `covered most of the image, so it is paused`: the camera sees the projection or the light changed. It resumes by itself; if not, switch it off.
+- Health says `People mask on P1: camera lost — holding (…)` / `fading (…)`, then `no picture from its camera` (or `camera lost`): the camera stopped; the mask was held, then faded out so the show keeps playing. Check the cable, or switch it off with `people-mask 1 off` (allowed in Show).
+- Health says `paused: coverage jumped …` or `paused: covers too much …`: the camera sees the projection or the light changed. It resumes by itself; if not, switch it off.
 - The black is offset from people: the camera or projector moved. After the show (or in a break, unlocked), run **Align webcam to projector…** again. See [Keep light off people](15-keep-light-off-people.md).
 
 ### The app crashed

@@ -62,6 +62,21 @@ fn live_commands_never_mutate_and_need_an_editor() {
 }
 
 #[test]
+fn sensors_switch_the_sensor_bus_and_are_refused_in_show() {
+    let mut p = Project::default();
+    assert_eq!(run(&mut p, "sensors").unwrap(), "sensors off");
+    assert!(!Command::parse("sensors").unwrap().mutates(), "the report changes nothing");
+    let on = run(&mut p, "sensors on").unwrap();
+    assert!(on.starts_with("ok sensors on: people from radars") && on.contains("OSC 9000"), "{on}");
+    assert!(p.people.sensors);
+    assert!(Command::parse("sensors on").unwrap().mutates());
+    assert!(!Command::parse("sensors off").unwrap().allowed_in_show(), "a people setting: refused while locked");
+    assert!(Command::parse("sensors maybe").is_err());
+    run(&mut p, "sensors off").unwrap();
+    assert!(!p.people.sensors);
+}
+
+#[test]
 fn silhouette_settings_are_parsed_ranged_and_applied() {
     let mut p = Project::default();
     let id = first(&p);

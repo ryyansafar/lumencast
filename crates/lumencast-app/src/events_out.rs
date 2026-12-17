@@ -541,13 +541,27 @@ mod tests {
         out.tick(&project, &frame(None), 1.51);
 
         let mut addrs = Vec::new();
+        let mut counts = Vec::new();
         while addrs.len() < 10 {
             let mut buf = [0u8; 2048];
             let (n, _) = receiver.recv_from(&mut buf).expect("an OSC packet");
             let (_, packet) = rosc::decoder::decode_udp(&buf[..n]).expect("valid OSC");
             let rosc::OscPacket::Message(msg) = packet else { continue };
+            // Every count carries its value as an int on the wire (the continuous
+            // /lumencast/people as a float).
+            if msg.addr.ends_with("/count") {
+                assert!(
+                    matches!(msg.args[..], [rosc::OscType::Int(_)]),
+                    "{} without its count: {:?}",
+                    msg.addr,
+                    msg.args
+                );
+                counts.push((msg.addr.clone(), msg.args[0].clone().int().unwrap()));
+            }
             if msg.addr != "/lumencast/people" {
                 addrs.push(msg.addr);
+            } else {
+                assert!(matches!(msg.args[..], [rosc::OscType::Float(_)]), "/lumencast/people: {:?}", msg.args);
             }
         }
         assert_eq!(
@@ -565,5 +579,8 @@ mod tests {
                 "/lumencast/empty",
             ]
         );
+        let count = |a: &str| counts.iter().filter(|(addr, _)| addr == a).map(|(_, n)| *n).collect::<Vec<i32>>();
+        assert_eq!(count("/lumencast/count"), [1, 0]);
+        assert_eq!(count("/lumencast/zone/door/count"), [1, 0]);
     }
 }

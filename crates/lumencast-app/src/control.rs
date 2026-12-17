@@ -262,13 +262,14 @@ impl App {
                             let short: String = line.chars().take(80).collect();
                             self.st.status = format!("Agent: {short}");
                         }
+                        let reply = self.with_ignore_projection_advice(reply, &cmds);
                         let help = verb == "help" || verb == "?";
                         let reply = if verb == "status" {
                             let f = self.people.frame();
                             let sim = if f.cameras.iter().any(|c| c.simulated) { " (simulated)" } else { "" };
                             let now = std::time::Instant::now();
                             let bg = self.bg.status_suffix(&self.out.rates, now);
-                            let masks = self.pmask.status_suffix(now);
+                            let masks = self.pmask.status_suffix();
                             let aware = self.projection.status_suffix(&self.st.project);
                             let held = match self.people.held() {
                                 0 => String::new(),
@@ -283,8 +284,9 @@ impl App {
                                 .loopback_warning(self.remote.osc_input_port())
                                 .map(|w| format!("; {w}"))
                                 .unwrap_or_default();
+                            let blackout = if self.st.blackout { "BLACKOUT (all projectors); " } else { "" };
                             format!(
-                                "{reply}; {} people seen by {} camera(s){sim}{held}{bg}{masks}{aware}{phones}{events_loop}",
+                                "{blackout}{reply}; {} people seen by {} camera(s){sim}{held}{bg}{masks}{aware}{phones}{events_loop}",
                                 f.count(),
                                 f.cameras.len()
                             )
@@ -297,6 +299,22 @@ impl App {
                 }
             }
         }
+    }
+
+    /// `people-mask <P> ignore-projection on` is accepted even when it cannot work yet (no
+    /// alignment, no light calibration): the reply then says what to do, with the command.
+    fn with_ignore_projection_advice(&mut self, reply: String, cmds: &[Command]) -> String {
+        use lumencast_core::command::MaskChange;
+        let mut out = reply;
+        for c in cmds {
+            if let Command::PeopleMask { projector, change: MaskChange::IgnoreProjection(true) } = c {
+                if let Some(advice) = self.projection.advice_now(&self.st.project, *projector) {
+                    out.push('\n');
+                    out.push_str(&advice);
+                }
+            }
+        }
+        out
     }
 
     /// Answers a live people or video command (`play`, `pause`, `people`, `clear`, ...): they

@@ -148,7 +148,7 @@ and is reopened every two seconds until it is back.
 
 ```sh
 $ lumencast-cli send status
-2 projector(s), 2 surface(s), 0 blacked out
+2 projector(s), 2 surface(s), 0 blacked out; events off → osc 127.0.0.1:9000, midi Lumencast (virtual), no zones
 $ lumencast-cli send opacity 2 0.5        # words are joined, quotes optional
 ok surface 2
 $ lumencast-cli send --addr 192.168.1.20:7878 "blackout on"
@@ -270,6 +270,8 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                stroke; cursor = a ring where each hand points
   clear <surface>              wipe a Drawable wall (live)
   people                       list the people the cameras see (live)
+  sensors [on|off]             listen for sensors: people from radars, phones and
+                               tools on UDP 9100, OSC 9000 and WebSocket 9101
   phone-camera [on|off]        the phone camera page: phones send their camera to
                                Lumencast over Wi-Fi (live; alone: its address,
                                PIN and the phones sending)

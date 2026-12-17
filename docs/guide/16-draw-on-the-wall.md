@@ -60,7 +60,9 @@ Marker is the default, so walls made before this stay exactly as they were.
 
 ## The colour palette
 
-Turn on **Colour palette on the wall** to show a strip of colour swatches along the bottom (or top) edge of the wall. A hand that hovers over a swatch picks that colour for its next strokes — the picked swatch gets a white frame. Each hand keeps its own colour, so two people can paint in different colours at once. Picking never paints a stroke.
+Turn on **Colour palette on the wall** to show a strip of colour swatches along the bottom (or top) edge of the wall. A hand that hovers over a swatch picks that colour for its next strokes — the picked swatch gets a bold white frame, and every swatch has a thin frame that contrasts with it, so even the black swatch shows on a black wall. Each hand keeps its own colour, so two people can paint in different colours at once. Picking never paints a stroke.
+
+With **Don't light people** on the same projector, the palette strip and the hand cursors stay lit on top of the people mask, so a hand reaching for a swatch never erases it; the paint itself stays under the mask, so people are still not lit.
 
 - **Strip** puts the palette along the **Bottom** or the **Top**.
 - **Add colour** / **Remove last** and the colour buttons edit the swatches (1 to 16). The default set is a graffiti palette including black and white.

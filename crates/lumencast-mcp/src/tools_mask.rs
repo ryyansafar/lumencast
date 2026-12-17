@@ -49,6 +49,14 @@ pub struct SetPeopleMask {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct SetSensors {
+    /// Listen for sensors (people from radars, phones and tools on UDP 9100, OSC 9000 and
+    /// WebSocket 9101): true or false. None: report it.
+    #[serde(default)]
+    pub on: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct SetPeopleHold {
     /// How long a person the camera loses is kept where they were heading, with their
     /// silhouette, 0..3 seconds (default 1; 0 drops them at once). None: report it.
@@ -178,6 +186,14 @@ pub fn set_people_mask(p: &SetPeopleMask) -> Result<String, String> {
         return Ok(format!("people-mask {id}"));
     }
     Ok(batch(lines))
+}
+
+pub fn set_sensors(p: &SetSensors) -> String {
+    match p.on {
+        Some(true) => "sensors on".into(),
+        Some(false) => "sensors off".into(),
+        None => "sensors".into(),
+    }
 }
 
 pub fn set_people_hold(p: &SetPeopleHold) -> Result<String, String> {
@@ -363,6 +379,9 @@ mod tests {
     #[test]
     fn hold_tool_maps_to_commands() {
         assert_eq!(set_people_hold(&SetPeopleHold { seconds: Some(0.5) }).unwrap(), "people-hold 0.5");
+        assert_eq!(set_sensors(&SetSensors { on: Some(true) }), "sensors on");
+        assert_eq!(set_sensors(&SetSensors { on: Some(false) }), "sensors off");
+        assert_eq!(set_sensors(&SetSensors { on: None }), "sensors");
         assert_eq!(set_people_hold(&SetPeopleHold { seconds: None }).unwrap(), "people-hold");
         assert!(set_people_hold(&SetPeopleHold { seconds: Some(5.0) }).is_err());
         let mut project = Project::default();

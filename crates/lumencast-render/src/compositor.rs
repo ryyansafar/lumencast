@@ -104,6 +104,13 @@ struct SurfaceGpu {
     eye: Option<glam::Vec3>,
 }
 
+/// What [`Compositor::draw_overlays`] draws with.
+struct OverlayPass {
+    pipeline: wgpu::RenderPipeline,
+    mask_pipeline: wgpu::RenderPipeline,
+    edge_fade: EdgeFadePass,
+}
+
 /// The second set of GPU resources of a surface in a crossfade (its incoming look).
 struct LayerGpu {
     gpu: SurfaceGpu,
@@ -136,6 +143,9 @@ pub struct Compositor {
     surfaces: HashMap<u32, SurfaceGpu>,
     /// Incoming looks of surfaces in a crossfade.
     layers: HashMap<u32, LayerGpu>,
+    /// Drawable walls' palette strips and hand cursors above "Don't light people", then the
+    /// masks and edge fade again over them (single-sampled: drawn straight onto the output).
+    overlay: OverlayPass,
     /// MSAA sample count of the surface pass: [`MSAA_SAMPLES`], or 1 without support.
     samples: u32,
     /// Per projector: the multisampled texture the surface pass draws into, and its size.
@@ -190,22 +200,26 @@ impl Compositor {
                 shader_location: 0,
             }],
         };
-        let surf_pipeline = gpu::pipeline(
-            device,
-            PipelineDesc {
-                label: "surfaces",
-                module: &surf_module,
-                entries: ["vs_main", "fs_main"],
-                layout: &surf_layout,
-                buffers: &[Some(vertex_layout.clone())],
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                depth: DepthMode::None,
-                format: COLOR_FORMAT,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                samples,
-                constants: &[],
-            },
-        );
+        let surface_pipeline = |label: &str, entry: &str, samples: u32| {
+            gpu::pipeline(
+                device,
+                PipelineDesc {
+                    label,
+                    module: &surf_module,
+                    entries: ["vs_main", entry],
+                    layout: &surf_layout,
+                    buffers: &[Some(vertex_layout.clone())],
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    depth: DepthMode::None,
+                    format: COLOR_FORMAT,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    samples,
+                    constants: &[],
+                },
+            )
+        };
+        let surf_pipeline = surface_pipeline("surfaces", "fs_main", samples);
+        let overlay_pipeline = surface_pipeline("drawable wall overlays", "fs_overlay", 1);
         let mask_module = device.create_shader_module(wgpu::include_wgsl!("shaders/mask.wgsl"));
         let mask_layout = wgpu::VertexBufferLayout {
             array_stride: 12,
@@ -215,24 +229,33 @@ impl Compositor {
                 wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 8, shader_location: 1 },
             ],
         };
-        let mask_pipeline = gpu::pipeline(
-            device,
-            PipelineDesc {
-                label: "masks",
-                module: &mask_module,
-                entries: ["vs_main", "fs_main"],
-                layout: &surf_layout,
-                buffers: &[Some(mask_layout)],
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                depth: DepthMode::None,
-                format: COLOR_FORMAT,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                samples,
-                constants: &[],
-            },
-        );
+        let masks_pipeline = |samples: u32| {
+            gpu::pipeline(
+                device,
+                PipelineDesc {
+                    label: "masks",
+                    module: &mask_module,
+                    entries: ["vs_main", "fs_main"],
+                    layout: &surf_layout,
+                    buffers: &[Some(mask_layout.clone())],
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    depth: DepthMode::None,
+                    format: COLOR_FORMAT,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    samples,
+                    constants: &[],
+                },
+            )
+        };
+        let mask_pipeline = masks_pipeline(samples);
+        let overlay = OverlayPass {
+            pipeline: overlay_pipeline,
+            mask_pipeline: masks_pipeline(1),
+            edge_fade: EdgeFadePass::new(device, 1),
+        };
         Self {
             mask_pipeline,
+            overlay,
             passes: Passes {
                 gen_pipeline,
                 gen_layout,
@@ -319,7 +342,8 @@ impl Compositor {
     /// Drops the multisampled textures of projectors that no longer exist.
     pub fn retain_projectors(&mut self, alive: impl Fn(u32) -> bool) {
         self.msaa.retain(|id, _| alive(*id));
-        self.edge_fade.retain(alive);
+        self.edge_fade.retain(&alive);
+        self.overlay.edge_fade.retain(alive);
     }
 
     /// Renders one projector's surfaces into its output texture.
@@ -418,6 +442,60 @@ impl Compositor {
         }
         if fade {
             self.edge_fade.draw(&mut pass, projector.id);
+        }
+    }
+}
+
+impl Compositor {
+    /// After "Don't light people" darkened projector `projector`'s output: draws its Drawable
+    /// walls' palette strips and hand cursors again on top (so a hand reaching for a swatch never
+    /// erases it), then its masks and edge fade over them as in the surface pass. The paint stays
+    /// under the people mask. Nothing happens without a Drawable wall overlay.
+    pub fn draw_overlays(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        projector: &Projector,
+        output: &RenderTarget,
+    ) {
+        if projector.blackout {
+            return;
+        }
+        let shown = |s: &Surface| s.enabled && (s.is_mask() || s.opacity > 0.0);
+        let visible: Vec<&Surface> = projector.draw_order().filter(|s| shown(s)).collect();
+        let mut binds = Vec::new();
+        for s in visible.iter().filter(|s| matches!(s.source.kind, lumencast_core::SourceKind::Drawing(_))) {
+            let Some(g) = self.surfaces.get(&s.id).filter(|g| g.vertex_count > 0) else { continue };
+            let Some(view) = g.fx.as_ref().and_then(|fx| fx.overlay()) else { continue };
+            let bind =
+                gpu::bind_group(device, &self.passes.surf_layout, &g.surf_uniform, Some((view, &self.passes.sampler)));
+            binds.push((s.id, bind));
+        }
+        if binds.is_empty() {
+            return;
+        }
+        let fade = self.overlay.edge_fade.prepare(device, queue, projector);
+        let mut pass = gpu::begin_pass(enc, &output.view, None, None);
+        pass.set_pipeline(&self.overlay.pipeline);
+        for (id, bind) in &binds {
+            let g = &self.surfaces[id];
+            pass.set_bind_group(0, bind, &[]);
+            pass.set_vertex_buffer(0, g.vertices.slice(..));
+            pass.draw(0..g.vertex_count, 0..1);
+        }
+        pass.set_pipeline(&self.overlay.mask_pipeline);
+        for s in visible.iter().filter(|s| s.is_mask()) {
+            let Some(g) = self.surfaces.get(&s.id).filter(|g| g.vertex_count > 0) else { continue };
+            pass.set_bind_group(0, &g.surf_bind, &[]);
+            match &g.mask_vertices {
+                Some(buffer) => pass.set_vertex_buffer(0, buffer.slice(..)),
+                None => pass.set_vertex_buffer(0, g.vertices.slice(..)),
+            }
+            pass.draw(0..g.vertex_count, 0..1);
+        }
+        if fade {
+            self.overlay.edge_fade.draw(&mut pass, projector.id);
         }
     }
 }

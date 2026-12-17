@@ -43,3 +43,18 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     let rgb = textureSampleLevel(content, samp, clamp(c, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
     return vec4<f32>(rgb * u.params.y, u.params.x * soft_level(in.uv));
 }
+
+// A Drawable wall's palette strip and hand cursors drawn again above "Don't light people": the
+// overlay texture carries their coverage in alpha, so only they are drawn.
+@fragment
+fn fs_overlay(in: VOut) -> @location(0) vec4<f32> {
+    let q = u.inv_h * vec4<f32>(in.uv, 1.0, 0.0);
+    if q.z <= 1e-6 { discard; }
+    var c = q.xy / q.z;
+    if any(c < vec2<f32>(-0.001)) || any(c > vec2<f32>(1.001)) { discard; }
+    if u.params.z > 0.5 { c.x = 1.0 - c.x; }
+    let o = textureSampleLevel(content, samp, clamp(c, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0);
+    let a = o.a * u.params.x * soft_level(in.uv);
+    if a <= 0.0 { discard; }
+    return vec4<f32>(o.rgb * u.params.y, a);
+}

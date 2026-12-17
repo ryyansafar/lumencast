@@ -74,6 +74,11 @@ pub const WALL_REACH: f32 = 0.9;
 const ARM_REACH: f32 = 1.1;
 /// Observations of one person by different cameras are at most this far apart on the floor.
 pub const FUSE_GATE: f32 = 0.6;
+/// A silhouette whose bottom reaches this far down the picture, without ankles, has its feet
+/// cut off by the picture's edge: where it meets the floor is behind the person.
+const FEET_CUT_OFF: f32 = 0.98;
+/// Two cameras' head rays pass at most this close to the head they both see (metres).
+const HEAD_MEET: f32 = 0.15;
 /// Rays closer than this to parallel (sine of the angle) cannot be triangulated.
 const MIN_RAY_ANGLE_SIN: f64 = 0.035;
 
@@ -310,6 +315,10 @@ pub struct RoomEstimate {
     pub hands: [Option<Vec3>; 2],
     /// The head height was measured (not [`DEFAULT_HEAD_HEIGHT`]).
     pub head_measured: bool,
+    /// The feet were in the picture (ankles seen, or the silhouette ends above the picture's
+    /// bottom edge). False when they are cut off: `feet` then comes from the lowest part in view
+    /// and lies behind the person, seen from the camera.
+    pub feet_seen: bool,
 }
 
 /// Turns one person seen by a calibrated camera into room points: the feet where the ankles (or
@@ -333,7 +342,10 @@ pub fn person_in_room(cal: &CameraCalibration, p: &Person2D) -> Option<RoomEstim
     let head = measured.unwrap_or(feet + Vec3::Y * DEFAULT_HEAD_HEIGHT);
     let shoulders = Vec3::new(feet.x, (head.y - 0.3).max(0.5), feet.z);
     let hands = p.hands().map(|h| hand_point(&camera_ray(cal, h?)?, feet, shoulders));
-    Some(RoomEstimate { feet, head, hands, head_measured: measured.is_some() })
+    // Without ankles the feet are only seen in a silhouette (no keypoints) that ends above the
+    // picture's bottom edge; a pose without ankles has its feet out of view (or hidden).
+    let feet_seen = ankles || (p.keypoints.is_none() && p.feet_point().y < FEET_CUT_OFF);
+    Some(RoomEstimate { feet, head, hands, head_measured: measured.is_some(), feet_seen })
 }
 
 fn hand_point(ray: &Ray, feet: Vec3, shoulders: Vec3) -> Option<Vec3> {
@@ -373,6 +385,9 @@ pub struct Observation {
     pub estimate: RoomEstimate,
     /// The rays through the head keypoint and the wrists, when the camera saw them.
     pub head_ray: Option<Ray>,
+    /// The ray through the middle of the body: where the person stands lies under it, so an
+    /// observation whose feet are cut off still finds its person seen by another camera.
+    pub body_ray: Option<Ray>,
     pub hand_rays: [Option<Ray>; 2],
     /// 0..1.
     pub weight: f32,
@@ -384,7 +399,8 @@ impl Observation {
         let estimate = person_in_room(cal, p)?;
         let head_ray = p.head_keypoint().and_then(|h| camera_ray(cal, h));
         let hand_rays = p.hands().map(|h| camera_ray(cal, h?));
-        Some(Observation { camera, estimate, head_ray, hand_rays, weight: p.confidence.clamp(0.05, 1.0) })
+        let body_ray = camera_ray(cal, p.centroid);
+        Some(Observation { camera, estimate, head_ray, body_ray, hand_rays, weight: p.confidence.clamp(0.05, 1.0) })
     }
 }
 
@@ -402,23 +418,28 @@ pub struct Fused {
     pub triangulated: bool,
 }
 
-/// Groups the observations of the same person by different cameras (feet within
-/// [`FUSE_GATE`] on the floor) and merges each group: the feet are averaged, the head and the
-/// hands are triangulated from the rays when two or more cameras saw them (and the result is
-/// plausible), else averaged.
+/// Groups the observations of the same person by different cameras and merges each group: the
+/// feet are averaged, the head and the hands are triangulated from the rays when two or more
+/// cameras saw them (and the result is plausible), else averaged. Observations whose feet were
+/// seen group by their feet (within [`FUSE_GATE`] on the floor). One whose feet are cut off
+/// (`feet_seen` false: its floor point lies behind the person) joins the group its body ray
+/// passes over (within the gate, on the floor, not beyond its guess), or crosses another cut-off
+/// view's ray, so a person half in one camera's view is still one person; only when it passes
+/// over no group is it a person of its own.
 pub fn fuse(obs: &[Observation]) -> Vec<Fused> {
     let mut order: Vec<usize> = (0..obs.len()).collect();
-    order.sort_by(|&a, &b| obs[b].weight.total_cmp(&obs[a].weight).then(a.cmp(&b)));
+    order.sort_by(|&a, &b| {
+        let seen = |i: usize| obs[i].estimate.feet_seen;
+        seen(b).cmp(&seen(a)).then(obs[b].weight.total_cmp(&obs[a].weight)).then(a.cmp(&b))
+    });
     let mut groups: Vec<Vec<usize>> = Vec::new();
-    let floor = |v: Vec3| Vec2::new(v.x, v.z);
     for i in order {
         let o = &obs[i];
-        let centre = |g: &Vec<usize>| g.iter().map(|&j| floor(obs[j].estimate.feet)).sum::<Vec2>() / g.len() as f32;
         let best = groups
             .iter()
             .enumerate()
             .filter(|(_, g)| !g.iter().any(|&j| obs[j].camera == o.camera))
-            .map(|(gi, g)| (gi, centre(g).distance(floor(o.estimate.feet))))
+            .filter_map(|(gi, g)| Some((gi, group_distance(obs, g, o)?)))
             .filter(|(_, d)| *d < FUSE_GATE)
             .min_by(|a, b| a.1.total_cmp(&b.1));
         match best {
@@ -429,11 +450,100 @@ pub fn fuse(obs: &[Observation]) -> Vec<Fused> {
     groups.iter().map(|g| fuse_group(obs, g)).collect()
 }
 
+fn floor(v: Vec3) -> Vec2 {
+    Vec2::new(v.x, v.z)
+}
+
+/// How far observation `o` is from group `g` on the floor (`None`: it cannot be that person).
+fn group_distance(obs: &[Observation], g: &[usize], o: &Observation) -> Option<f32> {
+    let seen: Vec<Vec2> =
+        g.iter().filter(|&&j| obs[j].estimate.feet_seen).map(|&j| floor(obs[j].estimate.feet)).collect();
+    if seen.is_empty() {
+        // Nobody in the group saw the feet: two cut-off views are one person where their body
+        // rays cross (short of both guesses).
+        return g.iter().find_map(|&j| floor_meeting(&obs[j], o)).map(|_| 0.0);
+    }
+    let centre = seen.iter().sum::<Vec2>() / seen.len() as f32;
+    match (o.estimate.feet_seen, o.body_ray) {
+        (false, Some(ray)) => short_of_guess(&ray, o, centre).then(|| floor_ray_distance(&ray, centre)).flatten(),
+        _ => Some(centre.distance(floor(o.estimate.feet))),
+    }
+}
+
+/// A cut-off view's floor point comes from the lowest part still in the picture (a knee, the
+/// hips), whose ray meets the floor behind the person: they stand nearer the camera, so `p`
+/// must not be (much) further along the ray than the guess.
+fn short_of_guess(ray: &Ray, o: &Observation, p: Vec2) -> bool {
+    let origin = floor(ray.origin);
+    let dir = floor(ray.dir).normalize_or_zero();
+    (p - origin).dot(dir) <= (floor(o.estimate.feet) - origin).dot(dir) + FUSE_GATE
+}
+
+/// Where two cut-off views of one person stand on the floor, if they can be the same person:
+/// their head rays meet (two cameras one above the other see along the same line on the floor),
+/// or else their body rays cross on the floor; short of both guesses either way.
+fn floor_meeting(a: &Observation, b: &Observation) -> Option<Vec2> {
+    let short = |p: Vec2| {
+        a.body_ray.is_none_or(|r| short_of_guess(&r, a, p)) && b.body_ray.is_none_or(|r| short_of_guess(&r, b, p))
+    };
+    let heads = [a.head_ray, b.head_ray];
+    if let [Some(ha), Some(hb)] = heads {
+        let head = closest_point(&[ha, hb]).filter(|h| {
+            (0.3..=2.5).contains(&h.y) && ray_distance(&ha, *h) < HEAD_MEET && ray_distance(&hb, *h) < HEAD_MEET
+        });
+        if let Some(at) = head.map(floor).filter(|p| short(*p)) {
+            return Some(at);
+        }
+    }
+    let (ra, rb) = (a.body_ray?, b.body_ray?);
+    let (pa, da) = (floor(ra.origin), floor(ra.dir).normalize_or_zero());
+    let (pb, db) = (floor(rb.origin), floor(rb.dir).normalize_or_zero());
+    let cross = da.perp_dot(db);
+    if cross.abs() < MIN_RAY_ANGLE_SIN as f32 {
+        return None;
+    }
+    let t = (pb - pa).perp_dot(db) / cross;
+    let at = pa + da * t;
+    (t > 0.0 && short_of_guess(&ra, a, at) && short_of_guess(&rb, b, at)).then_some(at)
+}
+
+/// How far point `p` is from `ray`'s line.
+fn ray_distance(ray: &Ray, p: Vec3) -> f32 {
+    let d = ray.dir.normalize_or_zero();
+    let v = p - ray.origin;
+    (v - d * v.dot(d)).length()
+}
+
+/// How far floor point `p` (x, z) is from where `ray` passes over the floor, in front of the
+/// camera; `None` when `p` is behind it.
+fn floor_ray_distance(ray: &Ray, p: Vec2) -> Option<f32> {
+    let origin = floor(ray.origin);
+    let dir = floor(ray.dir);
+    if dir.length_squared() < 1e-8 {
+        return Some(origin.distance(p));
+    }
+    let dir = dir.normalize();
+    let along = (p - origin).dot(dir);
+    (along > 0.0).then(|| (p - origin - dir * along).length())
+}
+
 fn fuse_group(obs: &[Observation], g: &[usize]) -> Fused {
     let members: Vec<&Observation> = g.iter().map(|&i| &obs[i]).collect();
     let total: f32 = members.iter().map(|o| o.weight).sum::<f32>().max(1e-6);
     let mean = |f: &dyn Fn(&Observation) -> Vec3| members.iter().map(|o| f(o) * o.weight).sum::<Vec3>() / total;
-    let feet = mean(&|o| o.estimate.feet);
+    // Feet cut off by a picture's edge are only a guess: the others' feet decide when there are.
+    let seen: Vec<&Observation> = members.iter().copied().filter(|o| o.estimate.feet_seen).collect();
+    let crossing = || {
+        let cut: Vec<&Observation> = members.iter().copied().filter(|o| o.body_ray.is_some()).collect();
+        let at = floor_meeting(cut.first()?, cut.get(1)?)?;
+        Some(Vec3::new(at.x, 0.0, at.y))
+    };
+    let feet = if seen.is_empty() {
+        crossing().unwrap_or_else(|| mean(&|o| o.estimate.feet))
+    } else {
+        let w: f32 = seen.iter().map(|o| o.weight).sum::<f32>().max(1e-6);
+        seen.iter().map(|o| o.estimate.feet * o.weight).sum::<Vec3>() / w
+    };
     let single_head = mean(&|o| o.estimate.head);
     let head_rays: Vec<Ray> = members.iter().filter_map(|o| o.head_ray).collect();
     let triangulated = closest_point(&head_rays).filter(|h| h.distance(single_head) < 0.8 && h.y > 0.2);

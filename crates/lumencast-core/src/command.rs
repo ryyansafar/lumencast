@@ -96,6 +96,8 @@ commands (projectors P1, P2, ... and surfaces S1, S2, ... are numbered separatel
                                stroke; cursor = a ring where each hand points
   clear <surface>              wipe a Drawable wall (live)
   people                       list the people the cameras see (live)
+  sensors [on|off]             listen for sensors: people from radars, phones and
+                               tools on UDP 9100, OSC 9000 and WebSocket 9101
   phone-camera [on|off]        the phone camera page: phones send their camera to
                                Lumencast over Wi-Fi (live; alone: its address,
                                PIN and the phones sending)
@@ -655,6 +657,7 @@ impl Command {
                 | Command::PeopleMask { change: MaskChange::Report, .. }
                 | Command::ShadowOutline { change: OutlineChange::Report, .. }
                 | Command::People(PeopleCmd::Hold { seconds: None })
+                | Command::People(PeopleCmd::Sensors { on: None })
         ) && !matches!(self, Command::Soft(c) if c.is_report())
             && !self.is_cue_playback()
             && !self.is_live()
@@ -702,10 +705,11 @@ impl Command {
                     format!(", shadow outline on {}", outlines.join(" "))
                 };
                 Ok(format!(
-                    "{} projector(s), {} surface(s), {} blacked out{masks}{outlines}",
+                    "{} projector(s), {} surface(s), {} blacked out{masks}{outlines}; {}",
                     project.projectors.len(),
                     project.surface_count(),
-                    project.projectors.iter().filter(|p| p.blackout).count()
+                    project.projectors.iter().filter(|p| p.blackout).count(),
+                    project.events.summary()
                 ))
             }
             Command::Help => Ok(HELP.into()),
@@ -953,5 +957,6 @@ fn list(project: &Project) -> String {
     out.extend(project.people.masks.iter().map(|m| m.describe()));
     out.extend(project.people.outlines.iter().map(|o| o.describe()));
     out.extend(project.people.drawing.iter().map(|d| d.describe()));
+    out.push(project.events.summary());
     out.join("\n")
 }

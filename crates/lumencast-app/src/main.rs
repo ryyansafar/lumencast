@@ -58,6 +58,7 @@ mod outputs_strip;
 mod people;
 mod people_live;
 mod people_mask_live;
+mod people_mask_status;
 mod people_mask_ui;
 mod people_ui;
 mod phone;
@@ -104,6 +105,8 @@ mod scene_mask_tests;
 mod tests;
 #[cfg(test)]
 mod ui_background;
+#[cfg(test)]
+mod ui_camera_loss;
 #[cfg(test)]
 mod ui_checks;
 #[cfg(test)]

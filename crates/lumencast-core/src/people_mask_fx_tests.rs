@@ -102,13 +102,15 @@ fn a_lost_camera_fades_the_mask_out_over_a_second() {
     while t < 4.0 {
         t += 1.0 / 30.0;
         let f = p.update(t, None, PARAMS);
-        log.push((t, f.envelope, f.health));
+        log.push((t, f.envelope, f.health, f.hold_left_s()));
     }
     // Lost is declared after LOST_AFTER_S, then the mask is held full for LOST_HOLD_S more, then
     // the fade begins and takes FADE_S.
     let lost_at = 20.0 / 30.0 + LOST_AFTER_S;
     let fade_at = lost_at + f64::from(LOST_HOLD_S);
-    for (t, env, health) in &log {
+    for (t, env, health, hold_left) in &log {
+        let want_left = (fade_at - *t).max(0.0) as f32;
+        assert!((hold_left - want_left).abs() < 0.04, "{t}: {hold_left} s of hold left, not {want_left}");
         if *t < lost_at - 0.02 {
             assert!((env - 1.0).abs() < 1e-6 && *health == MaskHealth::Working, "{t}: {env}");
         }
@@ -183,6 +185,7 @@ fn a_mask_covering_most_of_the_image_is_capped_not_blacked_out() {
     assert_eq!(f.envelope, 0.0, "faded out: the show stays lit");
     assert!(MaskHealth::TooMuch.warning().unwrap().contains("paused"));
     assert!(f.coverage > COVERAGE_HARD_CAP, "everything: paused however it got there");
+    assert!(!f.jumped, "the hard cap fired, not the sudden-jump rule");
     // Back to normal.
     for _ in 0..20 {
         t += 1.0 / 30.0;
@@ -236,6 +239,7 @@ fn someone_walking_up_to_the_lens_stays_masked() {
     q.update(0.0, Some(&mask(w, h, 1, |x, _| x < 20)), zero);
     q.update(0.1, Some(&mask(w, h, 2, move |x, _| x < w * 3 / 4)), zero);
     assert_eq!(q.frame().health, MaskHealth::TooMuch);
+    assert!(q.frame().jumped, "the sudden-jump rule fired, not the hard cap");
 }
 
 #[test]

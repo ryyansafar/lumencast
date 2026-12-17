@@ -108,6 +108,19 @@ pub struct MaskFrame {
     pub field: Mask,
     /// How fast the body's edge moves, grid cells per second (0 when it stands still).
     pub motion: f32,
+    /// Seconds since the last new mask arrived (0 before the first).
+    pub stale_s: f32,
+    /// While [`MaskHealth::TooMuch`]: the pause came from a sudden jump past [`COVERAGE_CAP`]
+    /// (false: it covered more than [`COVERAGE_HARD_CAP`]).
+    pub jumped: bool,
+}
+
+impl MaskFrame {
+    /// While the camera is lost: how much longer the mask is held at full strength before the
+    /// fade begins, seconds (0 once fading).
+    pub fn hold_left_s(&self) -> f32 {
+        (LOST_AFTER_S as f32 + LOST_HOLD_S - self.stale_s).max(0.0)
+    }
 }
 
 /// One projector's mask processing state.
@@ -171,6 +184,7 @@ impl MaskProcessor {
             }
         }
         let lost = self.last_new.is_none_or(|t| now - t > LOST_AFTER_S);
+        self.out.stale_s = self.last_new.map_or(0.0, |t| (now - t).max(0.0) as f32);
         self.out.health = match (self.last_new.is_some(), lost, self.too_much) {
             (false, _, _) => MaskHealth::Waiting,
             (true, true, _) => MaskHealth::CameraLost,
@@ -278,6 +292,9 @@ impl MaskProcessor {
         // it works again.
         let was_low = self.recent.iter().any(|(_, c)| *c < COVERAGE_CAP * 0.5);
         if coverage > COVERAGE_HARD_CAP || (coverage > COVERAGE_CAP && was_low) {
+            if !self.too_much {
+                self.out.jumped = coverage <= COVERAGE_HARD_CAP;
+            }
             self.too_much = true;
         } else if coverage < COVERAGE_RESUME {
             self.too_much = false;

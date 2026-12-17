@@ -268,7 +268,7 @@ impl App {
                             let sim = if f.cameras.iter().any(|c| c.simulated) { " (simulated)" } else { "" };
                             let now = std::time::Instant::now();
                             let bg = self.bg.status_suffix(&self.out.rates, now);
-                            let masks = self.pmask.status_suffix(now);
+                            let masks = self.pmask.status_suffix();
                             let aware = self.projection.status_suffix(&self.st.project);
                             let held = match self.people.held() {
                                 0 => String::new(),

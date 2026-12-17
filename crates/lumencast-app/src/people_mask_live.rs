@@ -9,18 +9,16 @@
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::time::Instant;
 
 use glam::{DMat3, DVec2};
 use lumencast_core::people::{CameraPeople, PeopleFrame};
 use lumencast_core::people_mask::{cells_per_projector_px, mapping, CameraToProjector, PeopleMask, REFERENCE_LINES};
-use lumencast_core::people_mask_fx::{MaskFrame, MaskHealth, MaskParams, MaskProcessor};
+use lumencast_core::people_mask_fx::{MaskFrame, MaskParams, MaskProcessor};
 use lumencast_core::space::{placement_pinhole, ProjectorCalibration};
 use lumencast_core::{Homography, Project};
 use lumencast_render::people_mask::{PeopleMaskInput, PeopleMasks};
 use lumencast_render::shadow_outline::ShadowOutlines;
 
-use crate::background::RateMeter;
 use crate::mask_worker::{MaskBatch, MaskJob, MaskWorker, WAIT};
 use crate::shadow_outline_live::{LiveOutline, OutlineFrame};
 
@@ -35,8 +33,8 @@ pub struct LiveMask {
     /// The camera picture the mask comes from (its frame key), and its label.
     pub camera: Option<Option<String>>,
     pub camera_label: String,
-    /// New masks per second.
-    pub rate: RateMeter,
+    /// New masks over the last second, in frame time.
+    pub(crate) rate: MaskRate,
     last_counter: Option<u64>,
     /// CPU time of the last processing step, milliseconds.
     pub cost_ms: f32,
@@ -46,90 +44,119 @@ pub struct LiveMask {
     pub mask_on: bool,
     /// The shadow outline, while it is on.
     pub outline: Option<LiveOutline>,
+    /// What the layers were last drawn with: kept so that when the camera (or its mapping)
+    /// disappears the held, then fading mask is still drawn where it was.
+    last_step: Option<Step>,
+    /// Frame time the camera (or its mapping) went, while the last step is still drawn.
+    lost_at: Option<f64>,
+    /// What reached the renderer in the newest frame.
+    pub drawn: Drawn,
+    /// The strength the mask was drawn with (safety envelope times Black / Dim).
+    pub drawn_strength: f32,
+    /// Frame time of the newest frame.
+    pub(crate) now: f64,
+    /// Frame time the mask thread was last too late (the last masks were used).
+    pub(crate) late_at: Option<f64>,
+}
+
+/// What a projector's people layers drew in the newest frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Drawn {
+    /// Nothing reached the renderer.
+    #[default]
+    Nothing,
+    /// Drawn from the camera's current mapping.
+    Live,
+    /// The camera (or its mapping) is gone: drawn where it last was, holding then fading.
+    Held,
+}
+
+/// New masks per second, counted over the last second of frame time.
+#[derive(Default)]
+pub(crate) struct MaskRate {
+    times: std::collections::VecDeque<f64>,
+    since: Option<f64>,
+}
+
+impl MaskRate {
+    pub(crate) fn note(&mut self, now: f64) {
+        self.since.get_or_insert(now);
+        while self.times.front().is_some_and(|t| now - *t >= 1.0) {
+            self.times.pop_front();
+        }
+    }
+
+    pub(crate) fn tick(&mut self, now: f64) {
+        self.note(now);
+        self.times.push_back(now);
+    }
+
+    pub fn rate(&self, now: f64) -> f32 {
+        let n = self.times.iter().filter(|t| now - **t < 1.0).count();
+        let span = self.since.map_or(1.0, |s| (now - s).clamp(0.25, 1.0));
+        n as f32 / span as f32
+    }
 }
 
 impl LiveMask {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             frame: MaskFrame::default(),
             grid: None,
             mapping: None,
             camera: None,
             camera_label: String::new(),
-            rate: RateMeter::new(Instant::now()),
+            rate: MaskRate::default(),
             last_counter: None,
             cost_ms: 0.0,
             models: String::new(),
             mask_on: false,
             outline: None,
+            last_step: None,
+            lost_at: None,
+            drawn: Drawn::Nothing,
+            drawn_strength: 0.0,
+            now: 0.0,
+            late_at: None,
         }
     }
 
-    /// What the Health line calls it: the people mask, or the outline when only it is on.
-    fn what(&self) -> &'static str {
-        if self.mask_on {
-            "People mask"
-        } else {
-            "Shadow outline"
+    /// This frame's step: the fresh one (remembered), or without one (no camera or mapping)
+    /// the last one, so the held and fading mask stays where it was.
+    fn retain_step(&mut self, fresh: Option<Step>, now: f64) -> Option<Step> {
+        match fresh {
+            Some(step) => {
+                self.last_step = Some(step.clone());
+                self.lost_at = None;
+                Some(step)
+            }
+            None => {
+                let step = self.last_step.clone()?;
+                self.lost_at.get_or_insert(now);
+                Some(step)
+            }
         }
     }
 
-    /// The Health line for projector `id`, if something is wrong.
-    pub fn warning(&self, id: u32) -> Option<String> {
-        let what = self.what();
-        if self.camera.is_none() {
-            return Some(format!("{what} on P{id}: no picture from its camera"));
+    /// After the mask thread's result: whether this frame's (possibly held) step is drawn. A
+    /// held step is dropped once its mask has faded out.
+    fn keep_drawing(&mut self) -> bool {
+        if self.frame.mask.width == 0 {
+            self.drawn = Drawn::Nothing;
+            return false;
         }
-        if self.mapping.is_none() {
-            return Some(format!("{what} on P{id}: the camera is not aligned to the projector yet"));
+        if self.lost_at.is_none() {
+            self.drawn = Drawn::Live;
+            return true;
         }
-        let health = self.frame.health;
-        let text = match health {
-            MaskHealth::CameraLost => "camera lost".to_string(),
-            other => other.warning()?.to_string(),
-        };
-        Some(format!("{what} on P{id}: {text}"))
-    }
-
-    fn state(&self) -> &'static str {
-        match (&self.mapping, self.frame.health) {
-            (None, _) => "not aligned",
-            (_, MaskHealth::Working) => "working",
-            (_, MaskHealth::Waiting) => "waiting for the camera",
-            (_, MaskHealth::CameraLost) => "camera lost",
-            (_, MaskHealth::TooMuch) => "paused (covers too much)",
+        if self.frame.envelope > 0.0 {
+            self.drawn = Drawn::Held;
+            return true;
         }
-    }
-
-    /// The people mask's line: state, rate, cost, coverage.
-    pub fn mask_status(&self, id: u32, now: Instant) -> String {
-        let f = &self.frame;
-        let source = if self.models.is_empty() { String::new() } else { format!(" [{}]", self.models) };
-        format!(
-            "people mask P{id} {} ({}{source}, {:.0} masks/s, {:.2} ms, covers {:.0}%, strength {:.2})",
-            self.state(),
-            self.camera_label,
-            self.rate.rate(now),
-            self.cost_ms,
-            f.coverage * 100.0,
-            f.envelope
-        )
-    }
-
-    /// The shadow outline's line, while it is on.
-    pub fn outline_status(&self, id: u32) -> Option<String> {
-        let o = self.outline.as_ref()?;
-        Some(format!("shadow outline P{id} {} ({}, {})", self.state(), self.camera_label, o.describe()))
-    }
-
-    /// One line for `status`: the people mask's and the outline's, whichever are on.
-    pub fn status(&self, id: u32, now: Instant) -> String {
-        let mask = self.mask_on.then(|| self.mask_status(id, now));
-        let lines: Vec<String> = mask.into_iter().chain(self.outline_status(id)).collect();
-        if lines.is_empty() {
-            return self.mask_status(id, now);
-        }
-        lines.join("; ")
+        self.last_step = None;
+        self.lost_at = None;
+        self.drawn = Drawn::Nothing;
+        false
     }
 }
 
@@ -228,6 +255,7 @@ pub fn mapping_for(project: &Project, frame: &PeopleFrame, id: u32, cam: &Camera
 }
 
 /// One frame's mask processing, for the layers drawn from it.
+#[derive(Clone, Debug, PartialEq)]
 struct Step {
     params: MaskParams,
     /// Grid cells per projector pixel at 1080 lines.
@@ -259,10 +287,15 @@ impl PeopleMaskRuntime {
             if project.people.outline(id).is_none_or(|o| !o.enabled) {
                 live.outline = None;
             }
-            let Some((job, step)) = self.job(project, frame, id, &settings) else { continue };
+            let Some((job, fresh)) = self.job(project, frame, id, &settings, now) else { continue };
             jobs.push(job);
-            if let Some(step) = step {
+            let Some(live) = self.masks.get_mut(&id) else { continue };
+            live.now = now;
+            if let Some(step) = live.retain_step(fresh, now) {
                 steps.insert(id, step);
+            } else {
+                live.drawn = Drawn::Nothing;
+                live.drawn_strength = 0.0;
             }
         }
         let n = self.worker.submit(MaskBatch { now, jobs });
@@ -284,7 +317,14 @@ impl PeopleMaskRuntime {
                     }
                 }
             }
-            None => log::warn!("the people masks took longer than {} ms; using the last ones", WAIT.as_millis()),
+            None => {
+                log::warn!("the people masks took longer than {} ms; using the last ones", WAIT.as_millis());
+                for id in steps.keys() {
+                    if let Some(live) = self.masks.get_mut(id) {
+                        live.late_at = Some(now);
+                    }
+                }
+            }
         }
         Some(self.layers(project, now, &steps))
     }
@@ -296,10 +336,11 @@ impl PeopleMaskRuntime {
             let settings = project.people.mask(*id).cloned().unwrap_or_else(|| PeopleMask::new(*id));
             let outline = project.people.outline(*id).filter(|o| o.enabled);
             let Some(live) = self.masks.get_mut(id) else { continue };
-            let f = &live.frame;
-            if f.mask.width == 0 {
+            live.drawn_strength = 0.0;
+            if !live.keep_drawing() {
                 continue;
             }
+            let f = &live.frame;
             if let Some(o) = outline {
                 let of = OutlineFrame {
                     now,
@@ -315,6 +356,7 @@ impl PeopleMaskRuntime {
             if settings.enabled {
                 let h = Homography(step.to_camera).oriented_at(DVec2::splat(0.5));
                 let strength = f.envelope * settings.strength();
+                live.drawn_strength = strength;
                 out.masks.insert(*id, PeopleMaskInput { mask: f.mask.clone(), cam_from_proj: h.to_gpu(), strength });
             }
         }
@@ -329,8 +371,8 @@ impl PeopleMaskRuntime {
         frame: &PeopleFrame,
         id: u32,
         settings: &PeopleMask,
+        now: f64,
     ) -> Option<(MaskJob, Option<Step>)> {
-        let wall = Instant::now();
         let p = project.projector(id)?;
         let live = self.masks.get_mut(&id)?;
         let cam = frame.camera(settings.camera.as_deref());
@@ -354,10 +396,11 @@ impl PeopleMaskRuntime {
             }
             None => (zero, 0.0),
         };
+        live.rate.note(now);
         if let Some(m) = mask {
             if live.last_counter != Some(m.counter) {
                 live.last_counter = Some(m.counter);
-                live.rate.tick(wall);
+                live.rate.tick(now);
             }
         }
         let job = MaskJob {
@@ -407,9 +450,79 @@ impl PeopleMaskRuntime {
     }
 
     /// `; people mask P1 working (…)` for `status`, empty without masks.
-    pub fn status_suffix(&self, now: Instant) -> String {
+    pub fn status_suffix(&self) -> String {
         let mut ids: Vec<&u32> = self.masks.keys().collect();
         ids.sort();
-        ids.into_iter().map(|id| format!("; {}", self.masks[id].status(*id, now))).collect()
+        ids.into_iter().map(|id| format!("; {}", self.masks[id].status(*id))).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumencast_core::people::Mask;
+
+    fn step(k: f64) -> Step {
+        Step {
+            params: MaskParams { grow_cells: 2.0, feather_cells: 1.0 },
+            cells_per_px: 0.5,
+            to_camera: DMat3::from_scale(DVec2::splat(k)),
+        }
+    }
+
+    fn with_mask(live: &mut LiveMask, envelope: f32) {
+        live.frame.mask = Mask { width: 4, height: 4, alpha: std::sync::Arc::new(vec![255; 16]), counter: 1 };
+        live.frame.envelope = envelope;
+    }
+
+    #[test]
+    fn without_a_fresh_step_the_last_one_is_drawn_until_the_mask_has_faded() {
+        let mut live = LiveMask::new();
+        assert_eq!(live.retain_step(None, 0.0), None, "nothing to hold before the first step");
+        assert_eq!(live.retain_step(Some(step(1.0)), 0.1), Some(step(1.0)));
+        with_mask(&mut live, 1.0);
+        assert!(live.keep_drawing());
+        assert_eq!(live.drawn, Drawn::Live);
+        // The camera disappears: the last step is used, held while the envelope lasts.
+        assert_eq!(live.retain_step(None, 0.2), Some(step(1.0)));
+        assert!(live.keep_drawing());
+        assert_eq!(live.drawn, Drawn::Held);
+        assert_eq!(live.lost_at, Some(0.2));
+        with_mask(&mut live, 0.3);
+        assert_eq!(live.retain_step(None, 1.5), Some(step(1.0)));
+        assert!(live.keep_drawing(), "still fading");
+        assert_eq!(live.lost_at, Some(0.2), "lost since the first frame without it");
+        // Faded out: dropped, and nothing is drawn any more.
+        with_mask(&mut live, 0.0);
+        assert_eq!(live.retain_step(None, 2.5), Some(step(1.0)));
+        assert!(!live.keep_drawing());
+        assert_eq!(live.drawn, Drawn::Nothing);
+        assert_eq!(live.retain_step(None, 2.6), None);
+        // The camera comes back with another mapping: drawn live from it.
+        assert_eq!(live.retain_step(Some(step(2.0)), 3.0), Some(step(2.0)));
+        assert_eq!(live.lost_at, None);
+        with_mask(&mut live, 0.1);
+        assert!(live.keep_drawing());
+        assert_eq!(live.drawn, Drawn::Live);
+    }
+
+    #[test]
+    fn nothing_is_drawn_before_the_first_mask() {
+        let mut live = LiveMask::new();
+        live.retain_step(Some(step(1.0)), 0.0);
+        assert!(!live.keep_drawing());
+        assert_eq!(live.drawn, Drawn::Nothing);
+    }
+
+    #[test]
+    fn the_rate_counts_new_masks_over_the_last_second_of_frame_time() {
+        let mut r = MaskRate::default();
+        assert_eq!(r.rate(0.0), 0.0);
+        for k in 0..40 {
+            r.tick(f64::from(k) / 20.0);
+        }
+        assert!((r.rate(39.0 / 20.0) - 20.0).abs() < 1.01, "{}", r.rate(39.0 / 20.0));
+        r.note(5.0);
+        assert_eq!(r.rate(5.0), 0.0, "none for a while: 0");
     }
 }

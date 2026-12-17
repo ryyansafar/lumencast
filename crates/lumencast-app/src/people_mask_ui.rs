@@ -147,7 +147,7 @@ impl App {
         ui.checkbox(&mut self.pmask.preview, "Show mask")
             .on_hover_text("Tints the mask over the editor's picture and the Cameras panel (never on the projector)");
         let line = match self.pmask.masks.get(&id) {
-            Some(live) => live.warning(id).unwrap_or_else(|| live.mask_status(id, std::time::Instant::now())),
+            Some(live) => live.warning(id).unwrap_or_else(|| live.mask_status(id)),
             None => "Starting…".into(),
         };
         ui.label(RichText::new(line).font(caption()).color(TEXT_2));

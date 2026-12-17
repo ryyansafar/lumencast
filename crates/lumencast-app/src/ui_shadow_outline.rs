@@ -80,8 +80,8 @@ fn simulated_people_at_the_projector_get_an_outline_around_them() {
     assert!(app.engine.shadow_outlines.contains_key(&1), "the outline reaches the renderer");
     assert!(!app.engine.people_masks.contains_key(&1), "the people mask stays off");
     let live = &app.pmask.masks[&1];
-    assert_eq!(live.warning(1), None, "{}", live.status(1, std::time::Instant::now()));
-    let status = app.pmask.status_suffix(std::time::Instant::now());
+    assert_eq!(live.warning(1), None, "{}", live.status(1));
+    let status = app.pmask.status_suffix();
     assert!(status.contains("shadow outline P1 working (") && status.contains("neon"), "{status}");
     assert!(!status.contains("people mask P1"), "the mask is off: {status}");
     let (after, size) = output(&h);

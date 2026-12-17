@@ -382,6 +382,12 @@ fn fx_range(name: &str) -> Option<(f32, f32)> {
 /// command takes.
 fn parse_hex(s: &str) -> Option<[f32; 3]> {
     let h = s.trim().trim_start_matches('#');
+    // Only ASCII hex digits: guarantees `h.len()` is a char count so the byte slices below land on
+    // char boundaries (a multi-byte char like '€' used to panic here), and rejects the leading `+`
+    // that `u8::from_str_radix` would otherwise accept.
+    if h.is_empty() || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     let bytes = match h.len() {
         3 => h.chars().map(|c| u8::from_str_radix(&format!("{c}{c}"), 16)).collect::<Result<Vec<_>, _>>().ok()?,
         6 => (0..3).map(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16)).collect::<Result<Vec<_>, _>>().ok()?,
@@ -757,4 +763,35 @@ fn apply_drawing_camera(project: &mut Project, id: u32, setting: &FxSetting) -> 
         reply.push_str(&format!(" (note: align it first: align-camera {p} {cam} touch)"));
     }
     Ok(reply)
+}
+
+#[cfg(test)]
+mod hex_tests {
+    use super::parse_hex;
+
+    #[test]
+    fn multibyte_input_is_rejected_not_a_panic() {
+        // `fx <S> palette colors €€` used to slice a byte string on a non-char boundary and panic
+        // on the UI thread, taking down the whole show. It must now just be refused.
+        assert_eq!(parse_hex("€€"), None);
+        assert_eq!(parse_hex("aéaaa"), None);
+        assert_eq!(parse_hex("#€€€€€€"), None);
+        assert_eq!(parse_hex("naïve!"), None);
+    }
+
+    #[test]
+    fn leading_sign_and_non_hex_are_rejected() {
+        assert_eq!(parse_hex("+f+f+f"), None);
+        assert_eq!(parse_hex("gggggg"), None);
+        assert_eq!(parse_hex(""), None);
+        assert_eq!(parse_hex("#"), None);
+    }
+
+    #[test]
+    fn valid_hex_still_parses() {
+        assert_eq!(parse_hex("#ffffff"), Some([1.0, 1.0, 1.0]));
+        assert_eq!(parse_hex("000000"), Some([0.0, 0.0, 0.0]));
+        assert_eq!(parse_hex("#f00"), Some([1.0, 0.0, 0.0]));
+        assert_eq!(parse_hex("  #00ff00  "), Some([0.0, 1.0, 0.0]));
+    }
 }

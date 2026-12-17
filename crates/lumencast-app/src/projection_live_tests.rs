@@ -103,11 +103,18 @@ fn states_follow_the_alignment_and_the_saved_light() {
     project.people.mask_mut(1).ignore_projection = true;
     rt.begin_frame(&project);
     assert_eq!(rt.state(1), AwareState::NotAligned);
-    assert!(rt.warnings()[0].contains("align the camera first"));
+    assert!(rt.warnings()[0].contains("needs the camera aligned first"));
     aligned(&mut project);
     rt.begin_frame(&project);
     assert_eq!(rt.state(1), AwareState::NeedsLight);
     assert!(rt.state(1).line().contains("Needs light calibration"));
+    assert_eq!(
+        rt.warnings(),
+        vec!["Ignore the projection needs a light calibration first: align-camera 1 default light".to_string()]
+    );
+    assert!(rt
+        .status_suffix(&project)
+        .contains("; ignore the projection P1 needs a light calibration first: align-camera 1 default light"));
     // Learned and saved: it survives a restart (a new runtime reads it back).
     let key = alignment_key(&project.space.alignment(1, None).unwrap().matrix().unwrap());
     let mut m = model();

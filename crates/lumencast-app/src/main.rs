@@ -138,6 +138,8 @@ mod ui_soft_edges;
 #[cfg(test)]
 mod ui_space;
 #[cfg(test)]
+mod ui_status;
+#[cfg(test)]
 mod ui_touch;
 
 use std::path::PathBuf;

@@ -128,6 +128,11 @@ pub struct FxState {
     drawn_generation: u64,
     /// Smoothed hand tips of a drawing camera.
     tips: lumencast_core::hand_tip::TipTracker,
+    /// A Drawable wall's palette strip and hand cursors alone (coverage in alpha), drawn again
+    /// above "Don't light people" so a hand reaching for a swatch never erases it.
+    overlay: Option<crate::gpu::RenderTarget>,
+    /// The overlay holds this frame's strip or cursors.
+    overlay_on: bool,
 }
 
 fn kind_key(kind: &SourceKind) -> u8 {
@@ -202,7 +207,7 @@ impl PeoplePass {
         let module = device.create_shader_module(wgpu::include_wgsl!("shaders/people.wgsl"));
         let layout = layout(device);
         let mut pipelines = HashMap::new();
-        let targets: [(&'static str, wgpu::TextureFormat); 9] = [
+        let targets: [(&'static str, wgpu::TextureFormat); 10] = [
             ("fs_mask", SIM_FORMAT),
             ("fs_echo_copy", ECHO_FORMAT),
             ("fs_wave", SIM_FORMAT),
@@ -212,6 +217,7 @@ impl PeoplePass {
             ("fs_steps", COLOR_FORMAT),
             ("fs_draw", SIM_FORMAT),
             ("fs_draw_show", COLOR_FORMAT),
+            ("fs_draw_overlay", COLOR_FORMAT),
         ];
         for (entry, format) in targets {
             let p = gpu::pipeline(
@@ -256,6 +262,8 @@ impl PeoplePass {
             drawing: Drawing::default(),
             drawn_generation: 0,
             tips: Default::default(),
+            overlay: None,
+            overlay_on: false,
         }
     }
 
@@ -313,6 +321,7 @@ impl PeoplePass {
         }
         let dt = st.last_time.map_or(1.0 / 60.0, |t| (input.time - t).clamp(0.0, 0.25));
         st.last_time = Some(input.time);
+        st.overlay_on = false;
         let Some(view) = s.source.kind.camera_view() else { return };
         let draw = crate::people_draw::drawing_camera(input.project, s);
         let camera = input.people.camera(draw.map_or(view.camera.as_deref(), |d| d.camera.as_deref()));
@@ -555,10 +564,21 @@ impl PeoplePass {
         self.pass(device, enc, "fs_draw", canvas.write(), &st.uniform, [None, Some(canvas.read()), None, None], None);
         canvas.flip();
         self.pass(device, enc, "fs_draw_show", content, &st.uniform, [Some(canvas.read()), None, None, None], None);
+        if (fx.palette.on && !swatches.is_empty()) || !cursors.is_empty() {
+            let size = crate::compositor::CONTENT_SIZE;
+            let overlay = st.overlay.get_or_insert_with(|| crate::gpu::RenderTarget::new(device, size, false));
+            self.pass(device, enc, "fs_draw_overlay", &overlay.view, &st.uniform, [None; 4], None);
+            st.overlay_on = true;
+        }
     }
 }
 
 impl FxState {
+    /// This frame's palette strip and hand cursors alone (coverage in alpha), if it has any.
+    pub fn overlay(&self) -> Option<&wgpu::TextureView> {
+        self.overlay.as_ref().filter(|_| self.overlay_on).map(|o| &o.view)
+    }
+
     /// True once after [`Drawing::clear`] was called (the canvas must be wiped).
     fn generation_changed(&mut self) -> bool {
         let changed = self.drawing.generation != self.drawn_generation;

@@ -176,5 +176,9 @@ impl Engine {
         for id in drawn {
             self.outline_pass.draw(device, queue, enc, id, &self.outputs[&id], &outlines[&id], time);
         }
+        // A Drawable wall's palette strip and hand cursors stay above the people mask.
+        for p in project.projectors.iter().filter(|p| lit.contains(&p.id) && masks.contains_key(&p.id)) {
+            self.compositor.draw_overlays(device, queue, enc, p, &self.outputs[&p.id]);
+        }
     }
 }

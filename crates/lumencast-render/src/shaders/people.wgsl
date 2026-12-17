@@ -596,18 +596,12 @@ fn cursor_colour(i: f32) -> vec3<f32> {
     return vec3<f32>(1.0, 0.55, 0.05);
 }
 
-// Drawable wall picture: the canvas with a soft glow, then the hand cursors (a ring while a
-// hand hovers, a filled disc while it draws). tex_a: canvas.
-@fragment
-fn fs_draw_show(in: VOut) -> @location(0) vec4<f32> {
-    let c = textureSampleLevel(tex_a, samp, in.uv, 0.0);
-    let t = texel() * 2.5;
-    var g = vec3<f32>(0.0);
-    for (var i = 0; i < 8; i++) {
-        let a = f32(i) * TAU / 8.0;
-        g += textureSampleLevel(tex_a, samp, in.uv + vec2<f32>(cos(a), sin(a)) * t, 0.0).rgb;
-    }
-    var col = c.rgb + g / 8.0 * 0.45;
+// The on-wall palette strip and the hand cursors over a Drawable wall, as colour and coverage
+// (alpha 0 where neither is). Shared by the picture (fs_draw_show) and the overlay drawn above
+// "Don't light people" (fs_draw_overlay), so a hand reaching for a swatch never erases it.
+fn draw_overlay(uv: vec2<f32>) -> vec4<f32> {
+    var col = vec3<f32>(0.0);
+    var cover = 0.0;
     // The on-wall palette strip: a row of swatches along one edge, the picked one framed in white.
     // The band height matches PALETTE_BAND in the core so a hand picks the swatch it is over.
     if u.draw1.y > 0.5 {
@@ -617,29 +611,36 @@ fn fs_draw_show(in: VOut) -> @location(0) vec4<f32> {
         var inband = false;
         var v = 0.0;
         if top {
-            inband = in.uv.y <= band;
-            v = in.uv.y / band;
+            inband = uv.y <= band;
+            v = uv.y / band;
         } else {
-            inband = in.uv.y >= 1.0 - band;
-            v = (in.uv.y - (1.0 - band)) / band;
+            inband = uv.y >= 1.0 - band;
+            v = (uv.y - (1.0 - band)) / band;
         }
         if inband && sw_n > 0 {
-            let fx = in.uv.x * f32(sw_n);
+            let fx = uv.x * f32(sw_n);
             let idx = clamp(i32(fx), 0, sw_n - 1);
             // Swatches live in the reserved tail of `items` (last 16 slots), away from segments.
             let sw = u.items[112 + idx];
             let edgex = min(fract(fx), 1.0 - fract(fx));
             let inside = step(0.06, edgex);
             var sc = sw.rgb * inside;
+            // Every swatch gets a thin frame that contrasts with it (light on dark colours, dark
+            // on light ones), so a black swatch still shows on a black wall.
+            let luma = dot(sw.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let thin = vec3<f32>(select(0.12, 0.62, luma < 0.4));
+            let rim = inside * f32(edgex < 0.1 || v < 0.08 || v > 0.92);
+            sc = mix(sc, thin, rim);
             // The picked swatch gets a bold white frame so you can see which colour is active.
             if sw.w > 0.5 {
                 let frame = f32(edgex < 0.14 || v < 0.22 || v > 0.9);
                 sc = mix(sc, vec3<f32>(1.0), frame);
             }
             col = sc;
+            cover = 1.0;
         }
     }
-    let p = aspect_uv(in.uv);
+    let p = aspect_uv(uv);
     let n = min(i32(u.counts.x), 9);
     for (var i = 0; i < n; i++) {
         let k = cursor(i);
@@ -647,7 +648,38 @@ fn fs_draw_show(in: VOut) -> @location(0) vec4<f32> {
         let r = max(k.z, 1e-3);
         let ring = 1.0 - smoothstep(r * 0.12, r * 0.22, abs(d - r));
         let disc = 1.0 - smoothstep(r * 0.85, r, d);
-        col = mix(col, cursor_colour(u.counts.y), select(ring, disc, k.w > 0.5));
+        // The cursor over what is covered so far (straight alpha "over").
+        let a = select(ring, disc, k.w > 0.5);
+        let next = a + cover * (1.0 - a);
+        if next > 1e-5 {
+            col = (cursor_colour(u.counts.y) * a + col * cover * (1.0 - a)) / next;
+        }
+        cover = next;
     }
+    return vec4<f32>(col, cover);
+}
+
+// Drawable wall picture: the canvas with a soft glow, then the palette strip and the hand
+// cursors (a ring while a hand hovers, a filled disc while it draws). tex_a: canvas.
+@fragment
+fn fs_draw_show(in: VOut) -> @location(0) vec4<f32> {
+    let c = textureSampleLevel(tex_a, samp, in.uv, 0.0);
+    let t = texel() * 2.5;
+    var g = vec3<f32>(0.0);
+    for (var i = 0; i < 8; i++) {
+        let a = f32(i) * TAU / 8.0;
+        g += textureSampleLevel(tex_a, samp, in.uv + vec2<f32>(cos(a), sin(a)) * t, 0.0).rgb;
+    }
+    let paint = c.rgb + g / 8.0 * 0.45;
+    let o = draw_overlay(in.uv);
+    let col = mix(paint, o.rgb, o.a);
     return vec4<f32>(col * u.color_a.w, 1.0);
+}
+
+// Only the palette strip and the cursors, with their coverage in alpha, for the overlay above
+// "Don't light people".
+@fragment
+fn fs_draw_overlay(in: VOut) -> @location(0) vec4<f32> {
+    let o = draw_overlay(in.uv);
+    return vec4<f32>(o.rgb * u.color_a.w, o.a);
 }

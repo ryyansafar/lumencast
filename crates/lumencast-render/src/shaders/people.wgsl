@@ -555,14 +555,18 @@ fn fs_draw(in: VOut) -> @location(0) vec4<f32> {
             c = vec4<f32>(mix(c.rgb, col, ink), max(c.a, ink));
         }
     }
-    // Drips: where spray paint has pooled, let it trickle down a few thin runs and dry. Each
-    // frame a pixel inherits a little of the heavier paint just above it, so a run creeps down.
+    // Drips: where spray paint has pooled, let it trickle down a few thin runs and thin out. Each
+    // frame a pixel inherits the heavier paint just above it, so a run creeps down and tapers.
+    // Only a few narrow columns ever run (so it reads as organic runs, not fixed stripes); only
+    // genuinely pooled paint starts one; the <1 taper self-limits the run length even when the
+    // canvas never fades; colour and alpha blend by the SAME factor so a run keeps its hue.
     if spray && u.draw0.z > 0.5 {
         let up = textureSampleLevel(tex_b, samp, in.uv - vec2<f32>(0.0, texel().y * 1.5), 0.0);
-        let colsel = hash12(vec2<f32>(floor(in.uv.x / (texel().x * 4.0)), 3.0));
-        let run = step(0.78, colsel);
-        if run > 0.5 && up.a > 0.3 && up.a > c.a + 0.02 {
-            c = vec4<f32>(mix(c.rgb, up.rgb, 0.3 * up.a), max(c.a, up.a * 0.975));
+        let colsel = hash12(vec2<f32>(floor(in.uv.x / (texel().x * 3.0)), 7.0));
+        let narrow = step(0.90, colsel);
+        if narrow > 0.5 && up.a > 0.55 && up.a > c.a + 0.02 {
+            let keep = up.a * 0.97;
+            c = vec4<f32>(mix(c.rgb, up.rgb, keep), keep);
         }
     }
     return c;

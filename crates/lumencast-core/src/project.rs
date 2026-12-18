@@ -287,12 +287,18 @@ impl Project {
         if before == self.projectors.len() {
             return Err(CoreError::NoProjector(id));
         }
-        // Drop the people-mask, shadow-outline and drawing-camera settings that belonged to the
-        // removed projector, so they don't linger as orphans keeping a camera alive and failing
-        // later `people-mask <id>` / `shadow-outline <id>` calls with NoProjector.
+        // Drop everything keyed to the removed projector so nothing lingers as an orphan: the
+        // people-mask / shadow-outline / drawing-camera settings (which keep a camera alive and
+        // make later `people-mask <id>` / `shadow-outline <id>` calls fail with NoProjector), the
+        // `At P<id>` simulation camera (which otherwise stays the default sim camera), and its
+        // calibration and touch alignments (which keep showing in `list`). Ids are never reused.
         self.people.masks.retain(|m| m.projector != id);
         self.people.outlines.retain(|o| o.projector != id);
         self.people.drawing.retain(|d| d.projector != id);
+        let sim_cam = format!("At P{id}");
+        self.people.sim.cameras.retain(|c| c.name != sim_cam);
+        self.space.projectors.retain(|p| p.projector != id);
+        self.space.alignments.retain(|a| a.projector != id);
         Ok(())
     }
 
@@ -524,9 +530,27 @@ impl Project {
 
     pub fn from_ron(text: &str) -> Result<Self, CoreError> {
         let mut p: Project = ron::from_str(text).map_err(|e| CoreError::Format(e.to_string()))?;
+        p.prune_orphans();
         p.validate()?;
         p.fix_counters();
         Ok(p)
+    }
+
+    /// Drops people/space settings that name a projector no longer in the project. `remove_projector`
+    /// keeps a live edit tidy; this heals a file saved before that pruning (or hand-edited), so an
+    /// orphan mask/outline/drawing/alignment can never load, show in `list`, or keep a camera open
+    /// for a projector that is gone.
+    fn prune_orphans(&mut self) {
+        let ids: std::collections::HashSet<u32> = self.projectors.iter().map(|p| p.id).collect();
+        self.people.masks.retain(|m| ids.contains(&m.projector));
+        self.people.outlines.retain(|o| ids.contains(&o.projector));
+        self.people.drawing.retain(|d| ids.contains(&d.projector));
+        self.space.projectors.retain(|p| ids.contains(&p.projector));
+        self.space.alignments.retain(|a| ids.contains(&a.projector));
+        self.people.sim.cameras.retain(|c| {
+            // Keep every camera but an `At P<id>` one whose projector is gone.
+            c.name.strip_prefix("At P").and_then(|s| s.parse::<u32>().ok()).is_none_or(|id| ids.contains(&id))
+        });
     }
 
     pub fn save(&self, path: &Path) -> Result<(), CoreError> {

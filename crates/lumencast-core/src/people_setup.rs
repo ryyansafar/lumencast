@@ -13,6 +13,10 @@ use crate::surface::check_range;
 
 /// Camera names starting with this are movie files played as cameras.
 pub const VIDEO_CAMERA: &str = "video:";
+/// Most cameras a project may name. A generous ceiling that still stops a looping control client
+/// (`tracking cam-1 on`, `tracking cam-2 on`, …) from growing the project — and the threads and
+/// decoders each named camera would open — without bound.
+pub const MAX_CAMERAS: usize = 64;
 /// Camera names starting with this are the simulation's virtual cameras.
 pub const VIRTUAL_CAMERA: &str = "sim:";
 
@@ -269,11 +273,13 @@ impl VirtualCamera {
         cam
     }
 
-    /// Turns it to look at `target`.
+    /// Turns it to look at `target`. Pitch is kept just off the poles (±89°, the range `check`
+    /// allows) so aiming straight down — a projector pointing at the floor — cannot build a camera
+    /// that then fails validation and blocks saving the project.
     pub fn aim_at(&mut self, target: Vec3) {
         let d = (target - self.position).normalize_or(Vec3::NEG_Z);
         self.yaw_deg = d.x.atan2(-d.z).to_degrees();
-        self.pitch_deg = d.y.clamp(-1.0, 1.0).asin().to_degrees();
+        self.pitch_deg = d.y.clamp(-1.0, 1.0).asin().to_degrees().clamp(-89.0, 89.0);
     }
 
     pub fn check(&self) -> Result<(), String> {
@@ -429,6 +435,9 @@ impl PeopleSetup {
     pub fn check(&self) -> Result<(), String> {
         let (lo, hi) = crate::people_hold::HOLD_RANGE;
         check_range("hold people for (s)", self.hold_s, lo, hi)?;
+        if self.cameras.len() > MAX_CAMERAS {
+            return Err(format!("a project may name at most {MAX_CAMERAS} cameras"));
+        }
         for c in &self.cameras {
             if c.camera.as_deref().is_some_and(|n| n.trim().is_empty() || n.chars().any(char::is_control)) {
                 return Err("a camera name must not be empty and must be on one line".into());

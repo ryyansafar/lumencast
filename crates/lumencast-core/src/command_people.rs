@@ -688,6 +688,10 @@ pub(crate) fn apply_people(cmd: &PeopleCmd, project: &mut Project) -> Result<Str
             };
             let name = format!("At P{projector}");
             let cam = crate::people_setup::VirtualCamera::at_projector(name.clone(), &k, &pose, p.aspect());
+            // Reject a camera that could not be saved (e.g. a projector calibrated far from the
+            // room origin), so the command fails cleanly instead of leaving a project that errors
+            // on the next save.
+            cam.check().map_err(CoreError::Invalid)?;
             let sim = &mut project.people.sim;
             sim.cameras.retain(|c| c.name != name);
             sim.cameras.insert(0, cam);

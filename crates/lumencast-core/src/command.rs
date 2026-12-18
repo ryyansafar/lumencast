@@ -689,6 +689,19 @@ impl Command {
         matches!(self, Command::People(PeopleCmd::Clear { .. }))
     }
 
+    /// Live commands a locked show refuses because they disrupt a running performance the way the
+    /// editor already disables them in its UI while locked: wiping the wall (`clear`), relearning
+    /// the camera background over the audience (`learn-background`, which has no undo), starting or
+    /// stopping a phone camera feed (`phone-camera on|off`, which also persists a preference), and
+    /// firing a round of test events at the music rig (`events test`). The report-only
+    /// `phone-camera` form (no on/off) is still allowed.
+    pub fn disrupts_locked_show(&self) -> bool {
+        self.wipes_drawing()
+            || matches!(self, Command::People(PeopleCmd::LearnBackground { .. }))
+            || matches!(self, Command::People(PeopleCmd::PhoneCamera { on: Some(_) }))
+            || matches!(self, Command::Events(EventsCmd::Test))
+    }
+
     /// GO, Back, jump and Release: answered by a running show's cue player, and allowed while
     /// the show is locked (that is what the Show view is for).
     pub fn is_cue_playback(&self) -> bool {

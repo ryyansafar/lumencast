@@ -467,6 +467,64 @@ fn removing_a_projector_drops_its_people_settings() {
 }
 
 #[test]
+fn removing_a_projector_also_drops_its_sim_camera_and_alignments() {
+    let mut p = Project::default();
+    let p1 = first_projector(&p);
+    let p2 = p.add_projector();
+    run(&mut p, &format!("simulate at-projector {p2}")).unwrap();
+    p.space.alignments.push(crate::people_mask::CameraAlignment::new(p2, None));
+    p.space.alignments.push(crate::people_mask::CameraAlignment::new(p1, None));
+    assert!(p.people.sim.cameras.iter().any(|c| c.name == format!("At P{p2}")), "the sim camera exists first");
+    p.remove_projector(p2).unwrap();
+    assert!(p.people.sim.cameras.iter().all(|c| c.name != format!("At P{p2}")), "the At P2 sim camera is gone");
+    assert!(p.space.alignments.iter().all(|a| a.projector != p2), "P2's touch alignment is gone");
+    assert!(p.space.alignments.iter().any(|a| a.projector == p1), "P1's alignment stays");
+    assert!(p.validate().is_ok(), "the project is still valid");
+}
+
+#[test]
+fn aiming_a_camera_straight_down_stays_a_saveable_camera() {
+    // A projector pointing at the floor gives a near-vertical aim; the pitch must be kept off the
+    // pole so the virtual camera validates and does not block the next save.
+    let mut cam = crate::people_setup::VirtualCamera {
+        name: "At P1".into(),
+        position: glam::Vec3::new(0.0, 3.0, 0.0),
+        ..Default::default()
+    };
+    cam.aim_at(glam::Vec3::ZERO);
+    assert!(cam.pitch_deg.abs() <= 89.0, "pitch is clamped off the pole, got {}", cam.pitch_deg);
+    assert!(cam.check().is_ok(), "and the camera validates: {:?}", cam.check());
+}
+
+#[test]
+fn a_project_caps_its_camera_count() {
+    use crate::people_setup::MAX_CAMERAS;
+    let mut p = Project::default();
+    for i in 0..MAX_CAMERAS {
+        p.people.camera_mut(Some(&format!("cam-{i}")));
+    }
+    assert!(p.validate().is_ok(), "at the cap it is still valid");
+    p.people.camera_mut(Some("one-too-many"));
+    assert!(p.validate().is_err(), "past the cap validation refuses it, not an unbounded grow");
+}
+
+#[test]
+fn loading_a_project_heals_orphan_people_settings() {
+    let mut p = Project::default();
+    let p2 = p.add_projector();
+    p.people.mask_mut(p2);
+    p.people.outline_mut(p2);
+    // Drop the projector WITHOUT the pruning path, as an older save or a hand edit would, leaving
+    // the mask and outline orphaned.
+    p.projectors.retain(|x| x.id != p2);
+    let text = p.to_ron().unwrap();
+    assert!(text.contains("masks"), "the orphan mask is in the written file");
+    let loaded = Project::from_ron(&text).unwrap();
+    assert!(loaded.people.masks.iter().all(|m| m.projector != p2), "loading drops the orphan mask");
+    assert!(loaded.people.outlines.iter().all(|o| o.projector != p2), "and the orphan outline");
+}
+
+#[test]
 fn points_command_replaces_the_outline() {
     let mut p = Project::default();
     let id = first_surface(&p);

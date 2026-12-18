@@ -116,12 +116,13 @@ pub fn gate(line: &str, locked: bool) -> Gate {
             return Gate::Allow;
         }
     }
-    // `clear` is a live command (it never changes the project) but it wipes a Drawable wall's
-    // artwork, so a locked show refuses it just like a project edit — a stray command must not
-    // erase the audience's work mid-show.
+    // Some live commands (they never change the project) still disrupt a running show — wiping the
+    // wall, relearning the camera background over the audience, toggling a phone-camera feed, or
+    // firing test events. A locked show refuses them, matching what the editor disables in its UI
+    // while locked, so a stray command cannot derail the performance.
     if locked {
         if let Ok(HostCommand::Core(cmds)) = &parsed {
-            if cmds.iter().any(Command::wipes_drawing) {
+            if cmds.iter().any(Command::disrupts_locked_show) {
                 return Gate::Refuse(LOCKED_REPLY.into());
             }
         }
@@ -469,11 +470,17 @@ mod tests {
             "batch opacity 1 0.2 ; blackout on",
             "clear 1",
             "batch clear 1 ; blackout on",
+            "learn-background",
+            "phone-camera on",
+            "phone-camera off",
+            "events test",
             "save",
         ] {
             assert_eq!(gate(line, true), Gate::Refuse(LOCKED_REPLY.into()), "{line}");
             assert!(!matches!(gate(line, false), Gate::Refuse(_)), "{line} is fine when unlocked");
         }
+        // The report-only phone-camera form (no on/off) still works while locked.
+        assert_eq!(gate("phone-camera", true), Gate::Allow, "phone-camera (report) only reads");
         for line in ["list", "status", "help", "get-project", "displays json", "batch list ; status"] {
             assert_eq!(gate(line, true), Gate::Allow, "{line} only reads");
         }

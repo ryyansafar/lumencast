@@ -682,6 +682,13 @@ impl Command {
             || matches!(self, Command::ShadowOutline { change: OutlineChange::On(_) | OutlineChange::Report, .. })
     }
 
+    /// `clear`: wipes a Drawable wall's live artwork. Though it never changes the project (so it
+    /// is "live"), it is destructive to the audience's work, so a locked show refuses it — a stray
+    /// command from a script or a bumped control must not erase the wall mid-show.
+    pub fn wipes_drawing(&self) -> bool {
+        matches!(self, Command::People(PeopleCmd::Clear { .. }))
+    }
+
     /// GO, Back, jump and Release: answered by a running show's cue player, and allowed while
     /// the show is locked (that is what the Show view is for).
     pub fn is_cue_playback(&self) -> bool {

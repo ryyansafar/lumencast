@@ -434,6 +434,39 @@ fn add_surface_command_builds_quads_and_polygons() {
 }
 
 #[test]
+fn a_project_caps_its_surface_count() {
+    use crate::project::MAX_SURFACES;
+    let mut p = Project::default();
+    let pid = first_projector(&p);
+    let corners = Shape::default_quad_corners();
+    while p.surface_count() < MAX_SURFACES {
+        p.add_quad(pid, "", corners).unwrap();
+    }
+    assert_eq!(p.surface_count(), MAX_SURFACES);
+    assert!(
+        matches!(p.add_quad(pid, "", corners), Err(CoreError::Invalid(_))),
+        "adding past the cap is refused, not an unbounded grow or a panic"
+    );
+}
+
+#[test]
+fn removing_a_projector_drops_its_people_settings() {
+    let mut p = Project::default();
+    let p1 = first_projector(&p);
+    let p2 = p.add_projector();
+    // People-mask, shadow-outline and drawing-camera settings on both projectors.
+    p.people.mask_mut(p1);
+    p.people.mask_mut(p2);
+    p.people.outline_mut(p2);
+    p.people.draw_mut(p2, None);
+    p.remove_projector(p2).unwrap();
+    assert!(p.people.masks.iter().all(|m| m.projector != p2), "the removed projector's mask is gone");
+    assert!(p.people.outlines.iter().all(|o| o.projector != p2), "its shadow outline is gone");
+    assert!(p.people.drawing.iter().all(|d| d.projector != p2), "its drawing camera is gone");
+    assert!(p.people.masks.iter().any(|m| m.projector == p1), "the surviving projector keeps its own mask");
+}
+
+#[test]
 fn points_command_replaces_the_outline() {
     let mut p = Project::default();
     let id = first_surface(&p);

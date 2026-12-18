@@ -17,6 +17,9 @@ pub const PROJECT_FORMAT: u32 = 2;
 pub const MIN_OUTPUT_SIZE: u32 = 64;
 pub const MAX_OUTPUT_SIZE: u32 = 8192;
 pub const MAX_PROJECTORS: usize = 16;
+/// Most surfaces a project may hold, across all projectors — a generous ceiling that still stops a
+/// looping or malicious control client from growing the project without bound.
+pub const MAX_SURFACES: usize = 1024;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
@@ -284,6 +287,12 @@ impl Project {
         if before == self.projectors.len() {
             return Err(CoreError::NoProjector(id));
         }
+        // Drop the people-mask, shadow-outline and drawing-camera settings that belonged to the
+        // removed projector, so they don't linger as orphans keeping a camera alive and failing
+        // later `people-mask <id>` / `shadow-outline <id>` calls with NoProjector.
+        self.people.masks.retain(|m| m.projector != id);
+        self.people.outlines.retain(|o| o.projector != id);
+        self.people.drawing.retain(|d| d.projector != id);
         Ok(())
     }
 
@@ -310,6 +319,9 @@ impl Project {
     fn add_surface(&mut self, projector: u32, name: &str, shape: Shape) -> Result<u32, CoreError> {
         if self.projector(projector).is_none() {
             return Err(CoreError::NoProjector(projector));
+        }
+        if self.surface_count() >= MAX_SURFACES {
+            return Err(CoreError::Invalid(format!("a project already has the most surfaces ({MAX_SURFACES})")));
         }
         let id = self.take_surface_id();
         let name = if name.trim().is_empty() { format!("Surface {id}") } else { name.to_string() };

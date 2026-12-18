@@ -116,6 +116,16 @@ pub fn gate(line: &str, locked: bool) -> Gate {
             return Gate::Allow;
         }
     }
+    // `clear` is a live command (it never changes the project) but it wipes a Drawable wall's
+    // artwork, so a locked show refuses it just like a project edit — a stray command must not
+    // erase the audience's work mid-show.
+    if locked {
+        if let Ok(HostCommand::Core(cmds)) = &parsed {
+            if cmds.iter().any(Command::wipes_drawing) {
+                return Gate::Refuse(LOCKED_REPLY.into());
+            }
+        }
+    }
     let writes = verb == "save" || parsed.as_ref().is_ok_and(HostCommand::mutates);
     if locked && writes {
         return Gate::Refuse(LOCKED_REPLY.into());
@@ -457,6 +467,8 @@ mod tests {
             "output 1 room",
             "source 1 camera",
             "batch opacity 1 0.2 ; blackout on",
+            "clear 1",
+            "batch clear 1 ; blackout on",
             "save",
         ] {
             assert_eq!(gate(line, true), Gate::Refuse(LOCKED_REPLY.into()), "{line}");

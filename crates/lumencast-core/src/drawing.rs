@@ -120,14 +120,19 @@ impl Drawing {
             let key = (h.person, h.hand);
             self.seen.insert(key, now);
             // Picking a colour from the palette: select it, start no stroke, end any in progress.
-            if let Some(i) = opts.palette.and_then(|p| p.hit(h.at)) {
-                if let Some(c) = opts.palette.and_then(|p| p.shown().get(i).copied()) {
-                    self.current.insert(key, c);
-                    self.selected.insert(key, i);
+            // A hand known not to be touching (Touching mode, hand off the wall) does not pick — a
+            // passer-by waving in front of the swatches must not change someone's colour; the pick
+            // needs a touch, just like painting does. In Held mode (touching unknown) it still picks.
+            if h.touching != Some(false) {
+                if let Some(i) = opts.palette.and_then(|p| p.hit(h.at)) {
+                    if let Some(c) = opts.palette.and_then(|p| p.shown().get(i).copied()) {
+                        self.current.insert(key, c);
+                        self.selected.insert(key, i);
+                    }
+                    self.active.remove(&key);
+                    self.holding.remove(&key);
+                    continue;
                 }
-                self.active.remove(&key);
-                self.holding.remove(&key);
-                continue;
             }
             // A render gap (the surface was hidden, blacked out or at zero opacity, so `update`
             // was not called) must not join the pre-gap point to the post-gap one with a line

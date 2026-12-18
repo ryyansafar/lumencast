@@ -504,7 +504,11 @@ fn floor_meeting(a: &Observation, b: &Observation) -> Option<Vec2> {
     }
     let t = (pb - pa).perp_dot(db) / cross;
     let at = pa + da * t;
-    (t > 0.0 && short_of_guess(&ra, a, at) && short_of_guess(&rb, b, at)).then_some(at)
+    // The crossing must be in front of BOTH cameras. Checking only ray a's parameter let a crossing
+    // that sits behind camera b pass (b cannot see a person behind it), so two unrelated cut-off
+    // people whose rays happen to cross behind one camera were fused into one.
+    let tb = (at - pb).dot(db);
+    (t > 0.0 && tb > 0.0 && short_of_guess(&ra, a, at) && short_of_guess(&rb, b, at)).then_some(at)
 }
 
 /// How far point `p` is from `ray`'s line.
@@ -899,6 +903,34 @@ mod tests {
         let fused = fuse(&[one, two, far]);
         assert_eq!(fused.len(), 3, "{fused:?}");
         assert!(closest_point(&[one.head_ray.unwrap()]).is_none(), "one ray is not enough");
+    }
+
+    #[test]
+    fn two_cut_off_views_crossing_behind_a_camera_are_not_one_person() {
+        // A looks +z from the origin; B looks +x from (4,2) — away from where their floor lines
+        // cross, (0,2), which is behind B. A camera cannot see a person behind it, so this is not a
+        // meeting; the old code checked only A's ray parameter and fused the two cut-off people.
+        let ray = |o: Vec3, d: Vec3| Ray { origin: o, dir: d.normalize() };
+        let est = |feet: Vec3| RoomEstimate {
+            feet,
+            head: feet + Vec3::Y * 1.6,
+            hands: [None, None],
+            head_measured: false,
+            feet_seen: false,
+        };
+        let obs = |camera: usize, feet: Vec3, body: Ray| Observation {
+            camera,
+            estimate: est(feet),
+            head_ray: None,
+            body_ray: Some(body),
+            hand_rays: [None, None],
+            weight: 1.0,
+        };
+        let a = obs(0, Vec3::new(0.0, 0.0, 2.0), ray(Vec3::new(0.0, 1.5, 0.0), Vec3::new(0.0, -0.2, 1.0)));
+        let b = obs(1, Vec3::new(3.0, 0.0, 2.0), ray(Vec3::new(4.0, 1.5, 2.0), Vec3::new(1.0, -0.2, 0.0)));
+        assert_eq!(floor_meeting(&a, &b), None, "a crossing behind camera B is not a meeting");
+        // fuse keeps them two: each is a lone cut-off view of a different person.
+        assert_eq!(fuse(&[a, b]).len(), 2, "two different people stay apart");
     }
 
     #[test]

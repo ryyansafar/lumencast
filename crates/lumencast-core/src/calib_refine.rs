@@ -245,11 +245,12 @@ fn finish(problem: &Problem, p: &Params) -> Result<Solution, CalibError> {
 /// not all on one plane, else only the focal length (the principal point stays at the prior).
 pub fn solve_auto(matches: &[Match], prior: &LensPrior) -> Result<Solution, CalibError> {
     let room: Vec<DVec3> = matches.iter().map(|m| m.room).collect();
-    let unknowns = if matches.len() >= MIN_POINTS && coplanarity(&room).0 < COPLANAR_RATIO {
-        Unknowns::Focal
-    } else {
-        Unknowns::Lens
-    };
+    // Only run the coplanarity eigensolve on finite points — a NaN/inf match would otherwise reach
+    // nalgebra's `SymmetricEigen` before `solve_pinhole`'s own `check_points` rejects it. Non-finite
+    // input falls through to the full-lens solve, where `check_points` returns a clean error.
+    let coplanar =
+        matches.len() >= MIN_POINTS && room.iter().all(|p| p.is_finite()) && coplanarity(&room).0 < COPLANAR_RATIO;
+    let unknowns = if coplanar { Unknowns::Focal } else { Unknowns::Lens };
     solve_pinhole(matches, prior, unknowns)
 }
 

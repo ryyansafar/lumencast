@@ -509,6 +509,25 @@ fn a_project_caps_its_camera_count() {
 }
 
 #[test]
+fn a_project_caps_its_camera_alignments() {
+    use crate::space::MAX_ALIGNMENTS;
+    let mut p = Project::default();
+    let pid = first_projector(&p);
+    for i in 0..MAX_ALIGNMENTS {
+        run(&mut p, &format!("align-camera {pid} cam-{i} point 0.1 0.1 0.1 0.1")).unwrap();
+    }
+    assert_eq!(p.space.alignments.len(), MAX_ALIGNMENTS, "exactly the cap");
+    assert!(
+        run(&mut p, &format!("align-camera {pid} cam-over point 0.1 0.1 0.1 0.1")).is_err(),
+        "a new alignment past the cap is refused"
+    );
+    assert!(
+        run(&mut p, &format!("align-camera {pid} cam-0 point 0.2 0.2 0.2 0.2")).is_ok(),
+        "but adding a point to an existing alignment still works"
+    );
+}
+
+#[test]
 fn loading_a_project_heals_orphan_people_settings() {
     let mut p = Project::default();
     let p2 = p.add_projector();

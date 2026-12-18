@@ -59,6 +59,22 @@ fn a_hand_over_a_swatch_picks_that_colour_and_paints_no_stroke() {
 }
 
 #[test]
+fn a_hand_not_touching_the_wall_does_not_pick_a_swatch() {
+    let mut d = Drawing::default();
+    let palette = DrawPalette { on: true, position: PalettePos::Bottom, colors: vec![COLOR_A, [1.0, 0.0, 0.0]] };
+    let o = PaintOpts { hold: 0.3, continuous: false, palette: Some(&palette), fallback: [COLOR_A, COLOR_B] };
+    // Touching mode, a hand that is NOT touching, passing over the right swatch.
+    for i in 0..6 {
+        d.update(&[sample(1, 1, Vec2::new(0.75, 0.97), Some(false))], i as f64 / 30.0, &o);
+    }
+    assert_eq!(d.swatch_active(2), vec![false, false], "a hand off the wall picks nothing");
+    assert_eq!(d.current_colour(1, 1, [COLOR_A, COLOR_B]), COLOR_B, "its colour stays the fallback");
+    // A touching hand over the same swatch does pick it.
+    d.update(&[sample(1, 1, Vec2::new(0.75, 0.97), Some(true))], 1.0, &o);
+    assert_eq!(d.swatch_active(2), vec![false, true], "touching the swatch picks it");
+}
+
+#[test]
 fn two_hands_keep_their_own_picked_colours() {
     let mut d = Drawing::default();
     let palette =

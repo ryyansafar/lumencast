@@ -106,6 +106,33 @@ than changed blind.
   split needs per-source counts from the frame.
 - LOW: alignment count uncapped; `console::run` ignores `Gate::Refuse` (unreachable today).
 
+## Follow-up batch (shipped after the round-6 merge)
+
+Five more fixes, each verified by code-read + a unit test (no live rig this session):
+
+- **Sim #3 (partial)** — `floor_meeting` now requires the crossing to be in front of *both*
+  cameras (`tb > 0`), not just ray a. A crossing behind camera b (which cannot see a person
+  behind it) no longer fuses two unrelated cut-off people. Test
+  `two_cut_off_views_crossing_behind_a_camera_are_not_one_person`. The remaining part — the
+  `group_distance` meeting cost is still a flat `0.0`, so two genuinely-crossing-in-front
+  cut-off people can still tie on the wrong group — is left as a tie-break refinement.
+- **Control #8** — `status` now names the virtual and real sides apart while simulating:
+  "N simulated people (M virtual camera(s)); R real seen by K camera(s)", from per-source
+  room/camera counts, instead of one merged total with a "(simulated)" tag.
+- **Caps** — camera touch alignments are capped at `MAX_ALIGNMENTS = 128` at the scriptable
+  `align-camera … point` path, parity with the surface/camera caps. Test
+  `a_project_caps_its_camera_alignments`.
+- **Spray #9** — a swatch pick now needs a touch: a hand known not to be touching the wall
+  (Touching mode) passing over the palette no longer changes anyone's colour; Held mode
+  (touch unknown) still hover-picks. Test `a_hand_not_touching_the_wall_does_not_pick_a_swatch`.
+- **Sim #10** — `solve_auto` only runs the coplanarity eigensolve on finite points; a NaN/inf
+  match now falls through to the full-lens solve, where `check_points` returns a clean error
+  instead of reaching nalgebra's `SymmetricEigen` first.
+
+Still deferred (need a live/visual rig or a larger refactor): Control #6 (per-command batch
+gating), Sim #3 cost tie-break, Sim #9/#11 (degenerate-but-confident calibration rejection),
+and the shader/mask/compositor items.
+
 ## Verified clean / refuted
 - `MAX_PROJECTORS` is enforced on every path; event zones (32), cues (999), batches (64),
   lines (4096 B) are all capped; masks/outlines are bounded by projector count.

@@ -24,6 +24,10 @@ use crate::project::{Placement, Projector};
 /// practice room centres a wall this wide ([`ROOM_ORIGIN`]), and the people simulation, the
 /// virtual cameras and "Aim at the room" assume it too, so everything lines up.
 pub const DEFAULT_ROOM_WALL: f32 = crate::scene::DEFAULT_WALL_WIDTH;
+/// Most camera touch alignments a project may keep. A real setup needs one per projector-camera
+/// pair; this ceiling stops a looping `align-camera P cam-N point …` client from growing the list
+/// without bound.
+pub const MAX_ALIGNMENTS: usize = 128;
 
 /// Where the room frame's origin (the main wall's bottom-left corner on the floor) is in the 3D
 /// practice room: its back wall (z = -3) is the main wall, and a [`DEFAULT_ROOM_WALL`] wide wall

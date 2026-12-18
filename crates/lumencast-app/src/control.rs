@@ -277,7 +277,22 @@ impl App {
                         let help = verb == "help" || verb == "?";
                         let reply = if verb == "status" {
                             let f = self.people.frame();
-                            let sim = if f.cameras.iter().any(|c| c.simulated) { " (simulated)" } else { "" };
+                            // When simulating, name the virtual and real sides apart: one count of
+                            // "N people seen by M cameras" with a "(simulated)" tag hid real
+                            // cameras' own (possibly phantom) detections behind the sim total.
+                            let virtual_cams = f.cameras.iter().filter(|c| c.simulated).count();
+                            let people = if virtual_cams == 0 {
+                                format!("{} people seen by {} camera(s)", f.count(), f.cameras.len())
+                            } else {
+                                let real_cams = f.cameras.len() - virtual_cams;
+                                let sim_people = f.room.iter().filter(|p| p.simulated).count();
+                                let real_people = f.room.iter().filter(|p| !p.simulated).count();
+                                let mut s = format!("{sim_people} simulated people ({virtual_cams} virtual camera(s))");
+                                if real_cams > 0 {
+                                    s += &format!("; {real_people} real seen by {real_cams} camera(s)");
+                                }
+                                s
+                            };
                             let now = std::time::Instant::now();
                             let bg = self.bg.status_suffix(&self.out.rates, now);
                             let masks = self.pmask.status_suffix();
@@ -296,11 +311,7 @@ impl App {
                                 .map(|w| format!("; {w}"))
                                 .unwrap_or_default();
                             let blackout = if self.st.blackout { "BLACKOUT (all projectors); " } else { "" };
-                            format!(
-                                "{blackout}{reply}; {} people seen by {} camera(s){sim}{held}{bg}{masks}{aware}{phones}{events_loop}",
-                                f.count(),
-                                f.cameras.len()
-                            )
+                            format!("{blackout}{reply}; {people}{held}{bg}{masks}{aware}{phones}{events_loop}")
                         } else {
                             reply
                         };

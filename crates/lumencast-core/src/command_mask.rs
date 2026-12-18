@@ -206,6 +206,13 @@ pub(crate) fn apply_align(
             })
         }
         AlignStep::Point(pt) => {
+            let existing = project.space.alignment(projector, camera.as_deref()).is_some();
+            if !existing && project.space.alignments.len() >= crate::space::MAX_ALIGNMENTS {
+                return Err(CoreError::Invalid(format!(
+                    "a project keeps at most {} camera alignments; clear one first",
+                    crate::space::MAX_ALIGNMENTS
+                )));
+            }
             let mut a = project
                 .space
                 .alignment(projector, camera.as_deref())

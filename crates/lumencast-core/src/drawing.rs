@@ -77,6 +77,9 @@ pub const MAX_STROKES: usize = 400;
 pub const LIFT_STILL: f64 = 1.5;
 /// A stroke never joins two points further apart than this in one frame (content units).
 pub const MAX_JUMP: f32 = 0.25;
+/// A hand's palette pick (colour and the swatch highlight) is forgotten this long after the hand
+/// was last seen, so an old pick stops highlighting a swatch once that hand has left.
+pub const PICK_HELD: f64 = 2.0;
 
 struct ActiveStroke {
     index: usize,
@@ -97,6 +100,8 @@ pub struct Drawing {
     current: HashMap<(u64, u8), [f32; 3]>,
     /// Each hand's current swatch index, to show which swatch is active on the wall.
     selected: HashMap<(u64, u8), usize>,
+    /// When each hand was last seen at all, so a departed hand's pick and highlight are forgotten.
+    seen: HashMap<(u64, u8), f64>,
     fresh: Vec<Segment>,
     /// Bumped on [`Drawing::clear`], so the renderer wipes its canvas.
     pub generation: u64,
@@ -110,6 +115,7 @@ impl Drawing {
     pub fn update(&mut self, hands: &[HandSample], now: f64, opts: &PaintOpts) {
         for h in hands.iter().filter(|h| h.at.is_finite()) {
             let key = (h.person, h.hand);
+            self.seen.insert(key, now);
             // Picking a colour from the palette: select it, start no stroke, end any in progress.
             if let Some(i) = opts.palette.and_then(|p| p.hit(h.at)) {
                 if let Some(c) = opts.palette.and_then(|p| p.shown().get(i).copied()) {
@@ -119,6 +125,12 @@ impl Drawing {
                 self.active.remove(&key);
                 self.holding.remove(&key);
                 continue;
+            }
+            // A render gap (the surface was hidden, blacked out or at zero opacity, so `update`
+            // was not called) must not join the pre-gap point to the post-gap one with a line
+            // across the wall: drop the stale stroke so the hand starts a fresh one.
+            if self.active.get(&key).is_some_and(|a| now - a.seen > LOST_HAND) {
+                self.active.remove(&key);
             }
             if self.jumped(key, h.at) || self.lift_if_still(key, h, now) || !self.wants_paint(key, h, now, opts.hold) {
                 self.active.remove(&key);
@@ -134,6 +146,12 @@ impl Drawing {
         self.holding.retain(|_, (_, _, seen)| now - *seen <= LOST_HAND);
         let active = &self.active;
         self.lifted.retain(|k, _| !active.contains_key(k));
+        // Forget a hand's pick and swatch highlight once it has been gone for `PICK_HELD`, so a
+        // swatch stops showing active after the hand that picked it has left.
+        self.seen.retain(|_, t| now - *t <= PICK_HELD);
+        let seen = &self.seen;
+        self.selected.retain(|k, _| seen.contains_key(k));
+        self.current.retain(|k, _| seen.contains_key(k));
     }
 
     /// The colour `key` paints with: its palette pick, else the fallback for that hand.
@@ -228,7 +246,11 @@ impl Drawing {
             None => {
                 if self.strokes.len() >= MAX_STROKES {
                     self.strokes.remove(0);
-                    self.active.values_mut().for_each(|a| a.index = a.index.saturating_sub(1));
+                    // Drop any hand still painting the evicted stroke (index 0) — otherwise its
+                    // saturating index would alias the next stroke and merge two hands' paint; the
+                    // rest shift down by one, which never underflows once index 0 is gone.
+                    self.active.retain(|_, a| a.index != 0);
+                    self.active.values_mut().for_each(|a| a.index -= 1);
                 }
                 let rgb = self.current_colour(key.0, key.1, opts.fallback);
                 self.strokes.push(Stroke { points: vec![h.at], rgb, started: now, last: now });
@@ -264,6 +286,7 @@ impl Drawing {
         self.active.clear();
         self.holding.clear();
         self.lifted.clear();
+        self.selected.clear();
         self.fresh.clear();
         self.generation += 1;
     }

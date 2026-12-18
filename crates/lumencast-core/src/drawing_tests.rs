@@ -146,3 +146,77 @@ fn a_held_stroke_lifts_when_the_hand_stays_still() {
     }
     assert_eq!(d.strokes().len(), 2, "moved away and held again: a new stroke");
 }
+
+#[test]
+fn a_render_gap_starts_a_new_stroke_not_a_line_across_the_wall() {
+    // The surface is hidden / blacked out / at zero opacity, so `update` is not called for a
+    // while; when it resumes, the hand's new point must not be joined to the pre-gap point.
+    let mut d = Drawing::default();
+    let o = opts(0.3);
+    for i in 0..6 {
+        d.update(&[sample(1, 0, Vec2::new(0.30 + 0.01 * i as f32, 0.30), Some(true))], i as f64 / 30.0, &o);
+    }
+    assert_eq!(d.strokes().len(), 1, "one stroke before the gap");
+    let _ = d.take_segments();
+    // Long gap (> LOST_HAND), then the hand reappears < MAX_JUMP away (so `jumped` would not fire).
+    d.update(&[sample(1, 0, Vec2::new(0.40, 0.30), Some(true))], 2.0, &o);
+    assert_eq!(d.strokes().len(), 2, "the resumed hand starts a fresh stroke");
+    assert_eq!(d.strokes()[1].points, vec![Vec2::new(0.40, 0.30)], "it begins at the new point, not joined");
+    let fresh = d.take_segments();
+    assert!(fresh.iter().all(|s| s.a == s.b), "no line segment spans the gap");
+}
+
+#[test]
+fn evicting_the_oldest_stroke_never_merges_into_an_active_hand() {
+    // Hand A keeps its (oldest) stroke active while a stream of one-touch hands fills the cap, so
+    // the eviction removes A's stroke at index 0. That must not alias A onto a foreign stroke, and
+    // must never underflow an active index.
+    // Hand A is hand 0 (colour A) and keeps moving, so its stroke is the oldest and keeps growing.
+    // Each foreign hand is a fresh person's hand 1 (colour B) that touches exactly once.
+    let mut d = Drawing::default();
+    let o = opts(0.3);
+    let mut t = 0.0;
+    d.update(&[sample(1, 0, Vec2::new(0.10, 0.10), Some(true))], t, &o);
+    for p in 0..(MAX_STROKES as u64 + 5) {
+        t += 1.0 / 60.0;
+        // A moves exactly MIN_STEP each frame within a small band, so it appends a point and stays
+        // touching (active) and the oldest.
+        let ax = 0.10 + MIN_STEP * (p % 20) as f32;
+        d.update(
+            &[sample(1, 0, Vec2::new(ax, 0.10), Some(true)), sample(1000 + p, 1, Vec2::new(0.50, 0.50), Some(true))],
+            t,
+            &o,
+        );
+    }
+    // The old code left A's active index at 0 after the eviction, aliasing A onto the colour-B
+    // stroke that slid into slot 0 and appending A's points to it. Each foreign hand touched once,
+    // so no colour-B stroke may have grown past a single point.
+    assert!(d.strokes().len() <= MAX_STROKES, "the cap holds");
+    let foreign_grew = d.strokes().iter().filter(|s| s.rgb == COLOR_B && s.points.len() > 1).count();
+    assert_eq!(foreign_grew, 0, "no one-touch colour-B stroke was aliased into and grown");
+}
+
+#[test]
+fn a_departed_hands_pick_stops_highlighting_its_swatch() {
+    let mut d = Drawing::default();
+    let palette =
+        DrawPalette { on: true, position: PalettePos::Bottom, colors: vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] };
+    let o = PaintOpts { hold: 0.3, continuous: false, palette: Some(&palette), fallback: [COLOR_A, COLOR_B] };
+    d.update(&[sample(1, 1, Vec2::new(0.75, 0.97), Some(true))], 0.0, &o);
+    assert_eq!(d.swatch_active(2), vec![false, true], "right swatch active while the hand is present");
+    d.update(&[], 0.1, &o);
+    d.update(&[], 0.1 + PICK_HELD + 0.1, &o);
+    assert_eq!(d.swatch_active(2), vec![false, false], "no swatch stays active after the hand has left");
+}
+
+#[test]
+fn clear_also_resets_the_swatch_highlight() {
+    let mut d = Drawing::default();
+    let palette =
+        DrawPalette { on: true, position: PalettePos::Bottom, colors: vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] };
+    let o = PaintOpts { hold: 0.3, continuous: false, palette: Some(&palette), fallback: [COLOR_A, COLOR_B] };
+    d.update(&[sample(1, 1, Vec2::new(0.75, 0.97), Some(true))], 0.0, &o);
+    assert_eq!(d.swatch_active(2), vec![false, true]);
+    d.clear();
+    assert_eq!(d.swatch_active(2), vec![false, false], "clear wipes the highlight too");
+}

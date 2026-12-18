@@ -168,9 +168,9 @@ fn a_render_gap_starts_a_new_stroke_not_a_line_across_the_wall() {
 
 #[test]
 fn evicting_the_oldest_stroke_never_merges_into_an_active_hand() {
-    // Hand A keeps its (oldest) stroke active while a stream of one-touch hands fills the cap, so
-    // the eviction removes A's stroke at index 0. That must not alias A onto a foreign stroke, and
-    // must never underflow an active index.
+    // Hand A keeps its (oldest) stroke active while a stream of one-touch hands fills the cap. The
+    // eviction must never alias A onto a foreign stroke, never underflow an index, and never drop
+    // A itself — it evicts the oldest stroke no hand is still painting.
     // Hand A is hand 0 (colour A) and keeps moving, so its stroke is the oldest and keeps growing.
     // Each foreign hand is a fresh person's hand 1 (colour B) that touches exactly once.
     let mut d = Drawing::default();
@@ -188,12 +188,12 @@ fn evicting_the_oldest_stroke_never_merges_into_an_active_hand() {
             &o,
         );
     }
-    // The old code left A's active index at 0 after the eviction, aliasing A onto the colour-B
-    // stroke that slid into slot 0 and appending A's points to it. Each foreign hand touched once,
-    // so no colour-B stroke may have grown past a single point.
+    // No colour-B (one-touch) stroke may have grown past a single point (that would be A's paint
+    // aliased in), and A itself must still be painting (it is never the eviction victim).
     assert!(d.strokes().len() <= MAX_STROKES, "the cap holds");
     let foreign_grew = d.strokes().iter().filter(|s| s.rgb == COLOR_B && s.points.len() > 1).count();
     assert_eq!(foreign_grew, 0, "no one-touch colour-B stroke was aliased into and grown");
+    assert!(d.is_painting(1, 0), "the hand on the oldest stroke keeps painting; eviction skips active strokes");
 }
 
 #[test]
@@ -217,6 +217,44 @@ fn clear_also_resets_the_swatch_highlight() {
     let o = PaintOpts { hold: 0.3, continuous: false, palette: Some(&palette), fallback: [COLOR_A, COLOR_B] };
     d.update(&[sample(1, 1, Vec2::new(0.75, 0.97), Some(true))], 0.0, &o);
     assert_eq!(d.swatch_active(2), vec![false, true]);
+    assert_eq!(
+        d.current_colour(1, 1, [COLOR_A, COLOR_B]),
+        [0.0, 1.0, 0.0],
+        "picked the right swatch (green) before the clear"
+    );
     d.clear();
     assert_eq!(d.swatch_active(2), vec![false, false], "clear wipes the highlight too");
+    assert_eq!(
+        d.current_colour(1, 1, [COLOR_A, COLOR_B]),
+        COLOR_B,
+        "and the pick itself: the colour reverts to the fallback, so highlight and colour agree"
+    );
+}
+
+#[test]
+fn a_held_hand_resumes_without_re_holding_after_a_render_gap() {
+    // Held mode (touching unknown): a hand is mid-stroke, a long render gap passes, then the hand
+    // reappears moving. It must paint again at once (a fresh stroke, no line across the gap), not
+    // have to hold still for `hold` seconds all over again.
+    let mut d = Drawing::default();
+    let o = opts(0.5);
+    let mut t = 0.0;
+    // Hold still to start, then paint a moving held stroke.
+    for _ in 0..20 {
+        d.update(&[sample(7, 1, Vec2::new(0.30, 0.30), None)], t, &o);
+        t += 1.0 / 30.0;
+    }
+    for i in 1..6 {
+        d.update(&[sample(7, 1, Vec2::new(0.30 + 0.02 * i as f32, 0.30), None)], t, &o);
+        t += 1.0 / 30.0;
+    }
+    assert!(d.is_painting(7, 1), "painting a held stroke before the gap");
+    let before = d.strokes().len();
+    let _ = d.take_segments();
+    // Long gap (> LOST_HAND), then the hand reappears moving, at a new spot.
+    d.update(&[sample(7, 1, Vec2::new(0.60, 0.30), None)], t + 2.0, &o);
+    assert_eq!(d.strokes().len(), before + 1, "a fresh stroke, started at once");
+    assert!(d.is_painting(7, 1), "it is painting again immediately, with no new hold");
+    let fresh = d.take_segments();
+    assert!(fresh.iter().all(|s| s.a == s.b), "no line segment spans the gap");
 }

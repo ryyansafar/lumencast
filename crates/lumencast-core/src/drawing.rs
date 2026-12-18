@@ -78,8 +78,11 @@ pub const LIFT_STILL: f64 = 1.5;
 /// A stroke never joins two points further apart than this in one frame (content units).
 pub const MAX_JUMP: f32 = 0.25;
 /// A hand's palette pick (colour and the swatch highlight) is forgotten this long after the hand
-/// was last seen, so an old pick stops highlighting a swatch once that hand has left.
-pub const PICK_HELD: f64 = 2.0;
+/// was last *sampled*, so an old pick stops highlighting a swatch once that hand has left. It is
+/// generous because in Held mode a hand resting by the side is not sampled at all: a shorter window
+/// would drop a present person's pick during a brief arm-rest. (The exact fix is to key forgetting
+/// on the tracked person's presence, not on hand samples — see the round-6 findings.)
+pub const PICK_HELD: f64 = 8.0;
 
 struct ActiveStroke {
     index: usize,
@@ -131,6 +134,14 @@ impl Drawing {
             // across the wall: drop the stale stroke so the hand starts a fresh one.
             if self.active.get(&key).is_some_and(|a| now - a.seen > LOST_HAND) {
                 self.active.remove(&key);
+                // A held hand (touching unknown) was mid-stroke before the gap; start a fresh
+                // stroke at once rather than making it hold still again to resume. A touching hand
+                // falls through and repaints this frame anyway.
+                if h.touching.is_none() && inside(h.at) {
+                    self.holding.remove(&key);
+                    self.paint(key, h, now, opts);
+                    continue;
+                }
             }
             if self.jumped(key, h.at) || self.lift_if_still(key, h, now) || !self.wants_paint(key, h, now, opts.hold) {
                 self.active.remove(&key);
@@ -152,6 +163,9 @@ impl Drawing {
         let seen = &self.seen;
         self.selected.retain(|k, _| seen.contains_key(k));
         self.current.retain(|k, _| seen.contains_key(k));
+        // `lifted` is the one per-hand map not tied to `active`; without this a hand that lifts and
+        // then vanishes (never returning to clear itself) leaves an entry behind for good.
+        self.lifted.retain(|k, _| seen.contains_key(k));
     }
 
     /// The colour `key` paints with: its palette pick, else the fallback for that hand.
@@ -245,12 +259,19 @@ impl Drawing {
             }
             None => {
                 if self.strokes.len() >= MAX_STROKES {
-                    self.strokes.remove(0);
-                    // Drop any hand still painting the evicted stroke (index 0) — otherwise its
-                    // saturating index would alias the next stroke and merge two hands' paint; the
-                    // rest shift down by one, which never underflows once index 0 is gone.
-                    self.active.retain(|_, a| a.index != 0);
-                    self.active.values_mut().for_each(|a| a.index -= 1);
+                    // Evict the oldest stroke no hand is still painting, so no active hand loses
+                    // its stroke or gets aliased onto another. With far fewer live hands than the
+                    // cap there is always such a stroke; the fallback keeps us safe if somehow
+                    // every stroke is active.
+                    let victim =
+                        (0..self.strokes.len()).find(|i| self.active.values().all(|a| a.index != *i)).unwrap_or(0);
+                    self.strokes.remove(victim);
+                    self.active.retain(|_, a| a.index != victim);
+                    self.active.values_mut().for_each(|a| {
+                        if a.index > victim {
+                            a.index -= 1;
+                        }
+                    });
                 }
                 let rgb = self.current_colour(key.0, key.1, opts.fallback);
                 self.strokes.push(Stroke { points: vec![h.at], rgb, started: now, last: now });
@@ -280,13 +301,17 @@ impl Drawing {
         self.active.len()
     }
 
-    /// Forgets every stroke ("Clear drawing").
+    /// Forgets every stroke ("Clear drawing"), and resets each hand's palette pick so the colour
+    /// and the swatch highlight go together — otherwise a hand keeps painting a now-hidden pick
+    /// with no swatch lit.
     pub fn clear(&mut self) {
         self.strokes.clear();
         self.active.clear();
         self.holding.clear();
         self.lifted.clear();
         self.selected.clear();
+        self.current.clear();
+        self.seen.clear();
         self.fresh.clear();
         self.generation += 1;
     }
